@@ -5,7 +5,7 @@ import { ProviderSelect } from "./provider-select";
 import type { ProviderOption } from "@/lib/providers";
 import {
   addDays, bangkokToday, daysBetween, DEFAULT_CLINIC_HOURS, DEFAULT_SLOT_ID, defaultSeriesLabel, isClosedDate, isWithinOpenHours, nextOpenDate, offsetForExactDays,
-  offsetFromDays, pastDate, planFromTemplate, relativeDate, slotsForDate, thaiMediumDate,
+  offsetFromDays, pastDate, planFromTemplate, relativeDate, bookableSlotsForDate, thaiMediumDate, withAllDay,
   type Appointment, type ClinicSchedule, type DateUnit, type SeriesFrom, type TimeMode,
 } from "@/lib/appointment-rules";
 import type { ChannelType } from "@/lib/types";
@@ -119,7 +119,7 @@ export function DateOffsetField({ offset, onOffset, label, ask = "อีกก�
 /** วันที่ที่เลือก ตัวใหญ่ + นัดไว้แล้วกี่ราย + เตือนวันปิด */
 function DateSummary({ date, schedule, counts, onMove }: { date: string; schedule: ClinicSchedule; counts: DayCounts; onMove: (d: string) => void }) {
   if (!date) return <div className="appt-date-big muted">ยังไม่ได้เลือกวัน</div>;
-  const slots = slotsForDate(date, schedule);
+  const slots = bookableSlotsForDate(date, schedule);
   const dayCount = counts[date];
   const closed = isClosedDate(date, schedule);
   const reason = schedule.closures[date];
@@ -155,7 +155,7 @@ function TimeChoice({ date, schedule, counts, mode, slotId, timeStart, notice, o
   notice?: string;
   onChange: (p: { time_mode?: TimeMode; slot_id?: string; time_start?: string }) => void;
 }) {
-  const slots = date ? slotsForDate(date, schedule) : [];
+  const slots = date ? bookableSlotsForDate(date, schedule) : [];
   const dayCount = date ? counts[date] : undefined;
   return (
     <>
@@ -181,10 +181,10 @@ function TimeChoice({ date, schedule, counts, mode, slotId, timeStart, notice, o
 
 /** ช่วงที่เลือกไม่มีในวันนั้น → ช่วงเช้า (หรือช่วงแรกของวัน) พร้อมข้อความแจ้ง */
 function fallbackSlot(date: string, schedule: ClinicSchedule, slotId: string): { slot_id: string; notice: string } | null {
-  const slots = date ? slotsForDate(date, schedule) : [];
+  const slots = date ? bookableSlotsForDate(date, schedule) : [];
   if (!slots.length || slots.some((s) => s.slot_id === slotId)) return null;
   const next = slots.find((s) => s.slot_id === DEFAULT_SLOT_ID) ?? slots[0];
-  const old = Object.values(schedule.hours).flat().find((s) => s.slot_id === slotId)?.label ?? "ช่วงเดิม";
+  const old = Object.values(schedule.hours).flatMap(withAllDay).find((s) => s.slot_id === slotId)?.label ?? "ช่วงเดิม";
   return { slot_id: next.slot_id, notice: `วันนี้ไม่มี${old} — เปลี่ยนเป็น${next.label}ให้แล้ว` };
 }
 
@@ -317,7 +317,7 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
   }, [offset, today]);
 
   const schedule: ClinicSchedule = data?.schedule ?? { hours: DEFAULT_CLINIC_HOURS, closures: {} };
-  const slots = form.appoint_date ? slotsForDate(form.appoint_date, schedule) : [];
+  const slots = form.appoint_date ? bookableSlotsForDate(form.appoint_date, schedule) : [];
   const seriesMode = creating && (seriesOn || blocks.length > 0 || !!templateId);
   // วันฉีดเข็ม 1: วันนี้ถ้าวันนี้ฉีดเข็ม 1 ไม่งั้นตามที่กรอก (ว่าง = ใช้วันนี้ และเตือนให้ตรวจ)
   const firstDose = doseToday === 1 ? today : firstDoseDate || today;

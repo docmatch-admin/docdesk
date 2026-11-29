@@ -1,7 +1,7 @@
 import {
   addDays, appointmentFlex, callQueue, frequentTexts, lineOaMessageUrl, appointmentText, bangkokToday, chooseDelivery, DELIVERY_FAILURE_TEXT, generateLinkCode,
   metaAppointmentMessage, normalizeAppointmentSettings, OPEN_STATUSES, parseDate, pickExactNameMatches, parseTime, parseAppointmentPostback, pickLanguage, REPLY_TEXT, replyFor,
-  parseRescheduleChoice, rescheduleData, callQueueKind, type CallQueueKind, rescheduleDays, dayButtonLabel, slotButtonLabel, callMeLabel, localDate, slotsForDate, thaiFullDate,
+  parseRescheduleChoice, rescheduleData, callQueueKind, type CallQueueKind, rescheduleDays, dayButtonLabel, slotButtonLabel, callMeLabel, localDate, slotsForDate, thaiFullDate, withAllDay,
   type RescheduleChoice, type LanguagePack,
   reminderDecision, TEST_APPOINTMENT_ID, thaiShortDate, timeShort, weekdayOf,
   canRestore, CANCEL_REASON_LABEL, DELIVERY_SKIP_TEXT, type DeliverySkip, defaultSeriesLabel, notifiesOnCancel, shiftFollowing,
@@ -529,7 +529,7 @@ async function resolveFields(b: AppointmentInput, today: string) {
   if (b.time_mode === "slot") {
     const slotId = clip(b.slot_id, 30);
     const schedule = await loadClinicSchedule(appoint_date, appoint_date);
-    const slot: ClinicSlot | undefined = (schedule.hours[weekdayOf(appoint_date)] ?? []).find((s) => s.slot_id === slotId);
+    const slot: ClinicSlot | undefined = withAllDay(schedule.hours[weekdayOf(appoint_date)] ?? []).find((s) => s.slot_id === slotId);
     if (!slot) throw new AppointmentError("วันนั้นไม่มีช่วงเวลานี้ เลือกช่วงใหม่หรือระบุเวลา");
     time = { time_mode: "slot", slot_id: slot.slot_id, time_start: slot.start, time_end: slot.end };
   } else {
@@ -744,7 +744,7 @@ async function shiftSeriesFollowers(seriesId: string, editedSeq: number, newDate
     let time: Record<string, unknown> = {};
     if (a.time_mode === "slot") {
       const schedule = await loadClinicSchedule(m.date, m.date);
-      const slots = schedule.hours[weekdayOf(m.date)] ?? [];
+      const slots = withAllDay(schedule.hours[weekdayOf(m.date)] ?? []);
       const slot = slots.find((s) => s.slot_id === a.slot_id) ?? slots[0];
       if (slot) time = { slot_id: slot.slot_id, time_start: slot.start, time_end: slot.end };
     }

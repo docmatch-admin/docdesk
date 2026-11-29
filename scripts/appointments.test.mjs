@@ -1960,3 +1960,24 @@ test("ฟอร์มนัด: ไม่มี input type=date · ปุ่ม�
   assert.match(drawer, /✓ <b>\{x\.series_label\}<\/b> · \{thaiShortDateFull\(x\.appoint_date\)\}<span className="muted small"> · ฉีดแล้ว<\/span>/);
   assert.match(drawer, /<b>\{x\.series_label\}<\/b> · \{thaiShortDateFull\(x\.appoint_date\)\} · \{timeShort\(x\)\} น\.<span className="muted small"> · \{STATUS_LABEL\[x\.status\]\}<\/span>/);
 });
+
+test("ปุ่มทั้งวัน: ตั้งแต่ช่วงแรกเริ่มถึงช่วงสุดท้ายจบ ระบบคิดเวลาเอง และไม่เพิ่มในวันปิด/ปุ่มเลื่อนนัดของคนไข้", async () => {
+  const sched = { hours: rules.DEFAULT_CLINIC_HOURS, closures: {} };
+  const tue = nextWeekday(2), sat = nextWeekday(6);
+  assert.deepEqual(rules.bookableSlotsForDate(tue, sched).at(-1), { slot_id: "allday", label: "ทั้งวัน", start: "08:00", end: "18:00" });
+  assert.deepEqual(rules.bookableSlotsForDate(sat, sched).map((s) => [s.slot_id, s.start, s.end]), [["morning", "08:00", "12:00"], ["allday", "08:00", "12:00"]]);
+  assert.deepEqual(rules.bookableSlotsForDate(tue, { ...sched, closures: { [tue]: "หยุด" } }), []);
+  assert.ok(!rules.slotsForDate(tue, sched).some((s) => s.slot_id === "allday"), "ช่วงของคลินิก (ปุ่มเลื่อนนัด LINE) ไม่มีทั้งวัน");
+
+  const { appointment } = await store.createAppointment({
+    patient_name: "ทั้งวัน", appoint_date: tue, time_mode: "slot", slot_id: "allday", time_start: "03:00", conversation_id: "conv-line",
+  }, "agent");
+  const a = appt(appointment.id);
+  assert.deepEqual([a.time_mode, a.slot_id, a.time_start, a.time_end], ["slot", "allday", "08:00", "18:00"]);
+  assert.match(linePosts().at(-1).body.messages[0].altText, /เวลา 08:00–18:00 น\. \(ตรวจตามลำดับคิว\)/);
+  const { appointment: s } = await store.createAppointment({ patient_name: "เสาร์", appoint_date: sat, time_mode: "slot", slot_id: "allday" }, "agent");
+  assert.deepEqual([appt(s.id).time_start, appt(s.id).time_end], ["08:00", "12:00"]);
+
+  const form = readFileSync("src/app/(staff)/appointments/appointment-form.tsx", "utf8");
+  assert.doesNotMatch(form, /[^e]slotsForDate\(/, "ฟอร์มใช้ bookableSlotsForDate ทุกที่");
+});

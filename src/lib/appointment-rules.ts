@@ -317,6 +317,19 @@ export function slotsForDate(date: string, s: ClinicSchedule): ClinicSlot[] {
 
 export const isClosedDate = (date: string, s: ClinicSchedule) => slotsForDate(date, s).length === 0;
 
+/** ช่วง "ทั้งวัน": ตั้งแต่ช่วงแรกเริ่มถึงช่วงสุดท้ายจบของวันนั้น (ไม่ได้อยู่ใน clinic_hours) */
+export const ALL_DAY_SLOT_ID = "allday";
+export const ALL_DAY_LABEL = "ทั้งวัน";
+
+/** ช่วงที่นัดได้ของวันนั้น = ช่วงของคลินิก + ทั้งวัน (วันที่มีช่วงเปิดอย่างน้อย 1 ช่วง) */
+export function withAllDay(slots: ClinicSlot[]): ClinicSlot[] {
+  if (!slots.length || slots.some((s) => s.slot_id === ALL_DAY_SLOT_ID)) return slots;
+  const sorted = [...slots].sort((a, b) => a.start.localeCompare(b.start));
+  const end = sorted.reduce((m, s) => (s.end > m ? s.end : m), sorted[0].end);
+  return [...sorted, { slot_id: ALL_DAY_SLOT_ID, label: ALL_DAY_LABEL, start: sorted[0].start, end }];
+}
+export const bookableSlotsForDate = (date: string, s: ClinicSchedule) => withAllDay(slotsForDate(date, s));
+
 /** วันเปิดถัดไปหลังวันนี้ (ไม่รวมวันที่ส่งมา) ภายใน 1 ปี */
 export function nextOpenDate(date: string, s: ClinicSchedule): string | null {
   for (let i = 1; i <= 366; i++) {
