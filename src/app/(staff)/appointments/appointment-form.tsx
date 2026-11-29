@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { ProviderSelect } from "./provider-select";
 import type { ProviderOption } from "@/lib/providers";
 import {
-  bangkokToday, DEFAULT_CLINIC_HOURS, DEFAULT_SLOT_ID, defaultSeriesLabel, isClosedDate, isWithinOpenHours, nextOpenDate, offsetFromDays, planFromTemplate,
-  relativeDate, slotsForDate, thaiMediumDate,
+  addDays, bangkokToday, daysBetween, DEFAULT_CLINIC_HOURS, DEFAULT_SLOT_ID, defaultSeriesLabel, isClosedDate, isWithinOpenHours, nextOpenDate, offsetForExactDays,
+  offsetFromDays, pastDate, planFromTemplate, relativeDate, slotsForDate, thaiMediumDate,
   type Appointment, type ClinicSchedule, type DateUnit, type SeriesFrom, type TimeMode,
 } from "@/lib/appointment-rules";
 import type { ChannelType } from "@/lib/types";
@@ -90,7 +90,11 @@ const UNITS: [DateUnit, string][] = [["day", "วัน"], ["week", "สัป�
 export const offsetDate = (base: string, o: Offset | null) =>
   o && o.value !== "" && base ? relativeDate(base, Number(o.value), o.unit) : null;
 
-export function DateOffsetField({ offset, onOffset, label }: { offset: Offset | null; onOffset: (o: Offset | null) => void; label: string }) {
+export function DateOffsetField({ offset, onOffset, label, ask = "อีกกี่" }: {
+  offset: Offset | null; onOffset: (o: Offset | null) => void; label: string;
+  /** คำถามของช่อง (aria-label) เช่น "อีกกี่" วัน หรือ "ฉีดมาแล้วกี่" วัน */
+  ask?: string;
+}) {
   const valueOf = (u: DateUnit) => (offset?.unit === u ? offset.value : "");
   const step = (u: DateUnit, d: number) => {
     const cur = offset?.unit === u && offset.value !== "" ? Number(offset.value) : 0;
@@ -101,7 +105,7 @@ export function DateOffsetField({ offset, onOffset, label }: { offset: Offset | 
       {UNITS.map(([u, name]) => (
         <div key={u} className={`offset-field ${offset?.unit === u ? "on" : ""}`}>
           <button type="button" className="offset-step" aria-label={`ลด${name}`} onClick={() => step(u, -1)}>−</button>
-          <input type="number" inputMode="numeric" min={0} max={999} aria-label={`อีกกี่${name}`} value={valueOf(u)} placeholder="0"
+          <input type="number" inputMode="numeric" min={0} max={999} aria-label={`${ask}${name}`} value={valueOf(u)} placeholder="0"
             onFocus={() => { if (offset?.unit !== u) onOffset({ unit: u, value: "" }); }}
             onChange={(e) => onOffset({ unit: u, value: e.target.value === "" ? "" : Math.max(0, Math.min(999, Math.floor(Number(e.target.value)))) })} />
           <button type="button" className="offset-step" aria-label={`เพิ่ม${name}`} onClick={() => step(u, 1)}>+</button>
@@ -251,6 +255,11 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
   const [doseToday, setDoseToday] = useState(1);
   const [firstDoseDate, setFirstDoseDate] = useState("");
   const [firstLabel, setFirstLabel] = useState("");
+  // ฉีดเข็ม 1 มาแล้วกี่วัน/สัปดาห์/เดือน (นับย้อนจากวันนี้) หรือเลือกจากปฏิทิน
+  const [firstAgo, setFirstAgo] = useState<Offset | null>(null);
+  const [firstCal, setFirstCal] = useState<string | null>(null);
+  // ปฏิทินของนัดถัดไปในชุด: เปิดได้ทีละบล็อก
+  const [blockCal, setBlockCal] = useState<{ key: number; month: string } | null>(null);
   const [templateId, setTemplateId] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -330,6 +339,7 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
     for (const d of [form.appoint_date, ...dates]) if (d) loadMonth(monthOf(d));
   }, [form.appoint_date, dates, loadMonth]);
   useEffect(() => { if (showCalendar) loadMonth(calendarMonth); }, [showCalendar, calendarMonth, loadMonth]);
+  useEffect(() => { if (blockCal) loadMonth(blockCal.month); }, [blockCal, loadMonth]);
 
   // ล้างข้อความแจ้งเดิมก่อน (effect ด้านล่างอาจตั้งใหม่ในรอบเดียวกัน)
   useEffect(() => { setSlotNotice((n) => ({ ...n, main: "" })); }, [form.appoint_date]);
@@ -413,6 +423,25 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
   useEffect(() => { if (templateId) fillFromTemplate(templateId, doseToday, firstDoseDate); }, [doseToday, firstDoseDate]);
 
   const setBlock = (key: number, patch: Partial<SeriesBlock>) => setBlocks((bs) => bs.map((b) => (b.key === key ? { ...b, ...patch } : b)));
+  /** วันฐานของบล็อก: วันฉีดเข็ม 1 หรือนัดก่อนหน้า */
+  const blockBase = (b: SeriesBlock, i: number) => (b.from === "first" ? firstDose : i === 0 ? form.appoint_date : dates[i - 1]);
+  /** วันที่เลือก (ปฏิทิน / เลื่อนไปวันเปิด) → จำนวนวัน/สัปดาห์ที่คำนวณกลับได้วันเดิม */
+  function pickBlockDate(b: SeriesBlock, i: number, d: string) {
+    const base = blockBase(b, i);
+    if (!base) return;
+    const days = daysBetween(base, d);
+    if (days < 0) return;
+    setBlock(b.key, { offset: offsetForExactDays(days) });
+  }
+  function setFirstAgoOffset(o: Offset | null) {
+    setFirstAgo(o);
+    const d = o && o.value !== "" ? pastDate(today, Number(o.value), o.unit) : null;
+    setFirstDoseDate(d ?? "");
+  }
+  function pickFirstDose(d: string) {
+    setFirstDoseDate(d);
+    setFirstAgo(offsetForExactDays(daysBetween(d, today)));
+  }
   const outside = form.time_mode === "exact" && !!form.appoint_date && !!form.time_start && !isWithinOpenHours(form.appoint_date, form.time_start, schedule);
   const willSend = !!conversationId || !!data?.linked;
   const moved = !creating && (form.appoint_date !== initial.appoint_date || form.time_mode !== initial.time_mode || form.slot_id !== initial.slot_id || form.time_start !== initial.time_start);
@@ -513,12 +542,24 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
                 <input type="number" min={1} max={39} inputMode="numeric" value={doseToday}
                   onChange={(e) => setDoseToday(Math.max(1, Math.min(39, Math.floor(Number(e.target.value)) || 1)))} />
               </label>
-              <label>วันที่ฉีดเข็ม 1
-                <input type="date" max={today} value={doseToday === 1 ? today : firstDoseDate} disabled={doseToday === 1}
-                  onChange={(e) => setFirstDoseDate(e.target.value)} />
-              </label>
               <span className="muted small">นัดแรกคือ{mainLabel} · บันทึกเข็ม {doseToday}{doseToday > 1 && firstDoseDate ? " และเข็ม 1" : ""} เป็น "ฉีดแล้ว"</span>
             </div>
+          )}
+          {seriesMode && doseToday > 1 && (
+            <fieldset className="appt-field appt-first-dose">
+              <legend>ฉีดเข็ม 1 เมื่อ</legend>
+              <div className="appt-date-row">
+                <span className="muted small">ฉีดมาแล้ว</span>
+                <DateOffsetField label="ฉีดเข็ม 1 มาแล้วกี่วัน สัปดาห์ หรือเดือน นับย้อนจากวันนี้" ask="ฉีดมาแล้วกี่" offset={firstAgo} onOffset={setFirstAgoOffset} />
+                <button type="button" className={`appt-chip ${firstCal ? "on" : ""}`} aria-expanded={!!firstCal}
+                  onClick={() => setFirstCal(firstCal ? null : monthOf(firstDoseDate || today))}>ปฏิทิน</button>
+              </div>
+              {firstCal && (
+                <MonthCalendar plain label="ปฏิทินเลือกวันที่ฉีดเข็ม 1" month={firstCal} onMonth={setFirstCal} selected={firstDoseDate} max={today}
+                  onPick={(d) => { pickFirstDose(d); setFirstCal(null); }} />
+              )}
+              <div className={`appt-date-big ${firstDoseDate ? "" : "muted"}`}>{firstDoseDate ? thaiMediumDate(firstDoseDate) : "ยังไม่ได้เลือกวัน"}</div>
+            </fieldset>
           )}
           {seriesMode && doseToday > 1 && !firstDoseDate && usesFirst && (
             <div className="appt-warn">ยังไม่ได้กรอกวันที่ฉีดเข็ม 1 — นัดที่นับจากเข็ม 1 คำนวณจากวันนี้แทน ตรวจวันอีกครั้ง</div>
@@ -558,6 +599,9 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
           <div className="appt-date-row">
             <span className="muted small">อีก</span>
             <DateOffsetField label={`${blockLabel(b, i)} อีกกี่วัน สัปดาห์ หรือเดือน`} offset={b.offset} onOffset={(o) => setBlock(b.key, { offset: o })} />
+            <button type="button" className={`appt-chip ${blockCal?.key === b.key ? "on" : ""}`} aria-expanded={blockCal?.key === b.key}
+              disabled={!blockBase(b, i)} title={blockBase(b, i) ? undefined : "เลือกวันนัดก่อนหน้าก่อน"}
+              onClick={() => setBlockCal(blockCal?.key === b.key ? null : { key: b.key, month: monthOf(dates[i] || blockBase(b, i) || today) })}>ปฏิทิน</button>
             <label className="raw small">นับจาก
               <select value={b.from} onChange={(e) => setBlock(b.key, { from: e.target.value as SeriesFrom })}>
                 <option value="first">วันฉีดเข็ม 1</option>
@@ -565,7 +609,12 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
               </select>
             </label>
           </div>
-          <DateSummary date={dates[i]} schedule={schedule} counts={counts} onMove={() => {}} />
+          {blockCal?.key === b.key && blockBase(b, i) && (
+            <MonthCalendar month={blockCal.month} onMonth={(m) => setBlockCal({ key: b.key, month: m })} selected={dates[i]}
+              min={blockBase(b, i)} max={addDays(blockBase(b, i), 999)} counts={counts} schedule={schedule}
+              label={`ปฏิทินเลือกวัน${blockLabel(b, i)}`} onPick={(d) => pickBlockDate(b, i, d)} />
+          )}
+          <DateSummary date={dates[i]} schedule={schedule} counts={counts} onMove={(d) => pickBlockDate(b, i, d)} />
           <TimeChoice date={dates[i]} schedule={schedule} counts={counts} mode={b.time_mode} slotId={b.slot_id} timeStart={b.time_start}
             notice={slotNotice[b.key]} onChange={(p) => { setSlotNotice((n) => ({ ...n, [b.key]: "" })); setBlock(b.key, p); }} />
         </fieldset>

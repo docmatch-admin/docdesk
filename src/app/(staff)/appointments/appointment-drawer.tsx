@@ -252,9 +252,9 @@ export function AppointmentDrawer({ id, canOpenChat, isAdmin = false, initialMod
                 <ol>
                   {series.map((x) => (
                     <li key={x.id} className={x.id === a.id ? "current" : ""}>
-                      {x.series_done ? <>✓ <b>{x.series_label}</b> ฉีดแล้ว {thaiShortDateFull(x.appoint_date)}</> : (
-                        <><b>{x.series_label}</b> {thaiShortDateFull(x.appoint_date)} · {timeShort(x)} น.<span className="muted small"> · {STATUS_LABEL[x.status]}</span></>
-                      )}
+                      {x.series_done
+                        ? <>✓ <b>{x.series_label}</b> · {thaiShortDateFull(x.appoint_date)}<span className="muted small"> · ฉีดแล้ว</span></>
+                        : <><b>{x.series_label}</b> · {thaiShortDateFull(x.appoint_date)} · {timeShort(x)} น.<span className="muted small"> · {STATUS_LABEL[x.status]}</span></>}
                     </li>
                   ))}
                 </ol>

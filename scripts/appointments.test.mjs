@@ -1908,3 +1908,55 @@ test("กดป้าย ต้องโทร / ขอเลื่อน: ร�
   assert.equal(callRows.length, counts.mustCall);
   assert.equal(resRows.length, counts.reschedule);
 });
+
+test("ชุดนัด: วันที่เลือกจากปฏิทินแปลงเป็นวัน/สัปดาห์ (ไม่ใช้เดือน) แล้วคำนวณกลับได้วันเดิม", () => {
+  assert.equal(rules.daysBetween("2026-11-30", "2026-12-28"), 28);
+  assert.equal(rules.daysBetween("2026-12-28", "2026-11-30"), -28);
+  assert.equal(rules.daysBetween("2026-02-27", "2026-03-01"), 2);
+  assert.deepEqual(rules.offsetForExactDays(28), { value: 4, unit: "week" });
+  assert.deepEqual(rules.offsetForExactDays(7), { value: 1, unit: "week" });
+  assert.deepEqual(rules.offsetForExactDays(30), { value: 30, unit: "day" });
+  assert.deepEqual(rules.offsetForExactDays(0), { value: 0, unit: "day" });
+  assert.deepEqual(rules.offsetForExactDays(3), { value: 3, unit: "day" });
+  const bases = ["2026-01-31", "2026-02-28", "2026-11-30", "2027-12-31"];
+  for (const base of bases) for (const days of [0, 1, 6, 7, 14, 29, 30, 31, 60, 61, 90, 180, 183, 365, 999]) {
+    const picked = rules.addDays(base, days);
+    const o = rules.offsetForExactDays(rules.daysBetween(base, picked));
+    assert.notEqual(o.unit, "month");
+    assert.equal(rules.relativeDate(base, o.value, o.unit), picked, `${base} +${days}`);
+  }
+});
+
+test("ชุดนัด: ฉีดเข็ม 1 มาแล้ว N วัน/สัปดาห์/เดือน นับย้อนจากวันนี้", () => {
+  assert.equal(rules.pastDate("2026-11-30", 0, "day"), "2026-11-30");
+  assert.equal(rules.pastDate("2026-11-30", 10, "day"), "2026-11-20");
+  assert.equal(rules.pastDate("2026-11-30", 3, "week"), "2026-11-09");
+  assert.equal(rules.pastDate("2026-11-30", 1, "month"), "2026-10-30");
+  assert.equal(rules.pastDate("2026-03-31", 1, "month"), "2026-02-28");
+  assert.equal(rules.pastDate("2026-11-30", 12, "month"), "2025-11-30");
+  assert.equal(rules.pastDate("2026-11-30", -1, "day"), null);
+  assert.equal(rules.pastDate("2026-11-30", 3651, "day"), null);
+  // เลือกวันจากปฏิทิน → แสดงเป็น "ฉีดมาแล้ว" แล้วคำนวณกลับได้วันเดิม
+  for (const d of ["2026-11-29", "2026-11-23", "2026-10-31", "2026-06-01", "2025-12-01"]) {
+    const o = rules.offsetForExactDays(rules.daysBetween(d, "2026-11-30"));
+    assert.equal(rules.pastDate("2026-11-30", o.value, o.unit), d, d);
+  }
+});
+
+test("ฟอร์มนัด: ไม่มี input type=date · ปุ่มปฏิทินของนัดถัดไปและเข็ม 1 · MonthCalendar รองรับ max/plain", () => {
+  const form = readFileSync("src/app/(staff)/appointments/appointment-form.tsx", "utf8");
+  assert.doesNotMatch(form, /type="date"/);
+  assert.match(form, /<legend>ฉีดเข็ม 1 เมื่อ<\/legend>/);
+  assert.match(form, /ask="ฉีดมาแล้วกี่"/);
+  assert.match(form, /<MonthCalendar plain label="ปฏิทินเลือกวันที่ฉีดเข็ม 1"[^>]*max=\{today\}/);
+  assert.match(form, /max=\{addDays\(blockBase\(b, i\), 999\)\}/);
+  assert.match(form, /onMove=\{\(d\) => pickBlockDate\(b, i, d\)\}/);
+  assert.match(form, /offsetForExactDays\(days\)/);
+  const cal = readFileSync("src/app/(staff)/appointments/month-calendar.tsx", "utf8");
+  assert.match(cal, /min\?: string;/);
+  assert.match(cal, /max\?: string;/);
+  assert.match(cal, /disabled=\{!canNext\}/);
+  const drawer = readFileSync("src/app/(staff)/appointments/appointment-drawer.tsx", "utf8");
+  assert.match(drawer, /✓ <b>\{x\.series_label\}<\/b> · \{thaiShortDateFull\(x\.appoint_date\)\}<span className="muted small"> · ฉีดแล้ว<\/span>/);
+  assert.match(drawer, /<b>\{x\.series_label\}<\/b> · \{thaiShortDateFull\(x\.appoint_date\)\} · \{timeShort\(x\)\} น\.<span className="muted small"> · \{STATUS_LABEL\[x\.status\]\}<\/span>/);
+});

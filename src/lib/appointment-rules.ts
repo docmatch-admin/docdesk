@@ -272,6 +272,23 @@ export function relativeDate(today: string, amount: number, unit: DateUnit): str
   return unit === "month" ? addMonths(today, n) : addDays(today, unit === "week" ? n * 7 : n);
 }
 
+/** จำนวนวันจาก a ถึง b (b ก่อน a ได้ค่าติดลบ) */
+export const daysBetween = (a: string, b: string) => Math.round((noon(b) - noon(a)) / 86_400_000);
+
+/**
+ * วันที่เลือกจากปฏิทิน → ตัวเลข + หน่วยที่คำนวณกลับได้วันเดิมเป๊ะ
+ * หาร 7 ลงตัว (≥ 7) เป็นสัปดาห์ ไม่งั้นเป็นวัน — ไม่ใช้เดือน เพราะเดือนยาวไม่เท่ากัน วันจะไม่ตรง
+ */
+export const offsetForExactDays = (days: number): { value: number; unit: DateUnit } =>
+  days >= 7 && days % 7 === 0 ? { value: days / 7, unit: "week" } : { value: days, unit: "day" };
+
+/** วันย้อนหลังจากวันฐาน เช่น ฉีดมาแล้ว 3 สัปดาห์ */
+export function pastDate(base: string, amount: number, unit: DateUnit): string | null {
+  const n = Math.floor(amount);
+  if (!Number.isFinite(n) || n < 0 || n > 3650) return null;
+  return unit === "month" ? addMonths(base, -n) : addDays(base, -(unit === "week" ? n * 7 : n));
+}
+
 // ---------------------------------------------------------------------------
 // เวลาเปิดคลินิก
 // ---------------------------------------------------------------------------
