@@ -215,6 +215,7 @@ function query(name) {
         : op === "not" ? (r[col] ?? null) !== null
         : op === "gt" ? (r[col] ?? 0) > Number(value)
         : op === "eq" ? String(r[col] ?? (value === "false" ? false : "")) === value
+        : op === "lt" && /^-?\d+(\.\d+)?$/.test(value) ? r[col] != null && Number(r[col]) < Number(value)
         : r[col] != null && Date.parse(r[col]) < Date.parse(value)));
       return b;
     },

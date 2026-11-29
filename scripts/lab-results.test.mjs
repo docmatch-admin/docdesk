@@ -1020,3 +1020,49 @@ test("ลำดับหน้าชื่อในหน้าผลแล็�
   assert.match(ui, /<span className="lab-no">\{offset \+ i \+ 1\}\.<\/span> \{r\.patient_name/, "มือถือ: เลขหน้าชื่อ");
   assert.equal(rules.LAB_PAGE_SIZE, 12);
 });
+
+test("ผลเดียวกันมาซ้ำในรอบ sync (หน้าซ้อน): แจ้งคนไข้ครั้งเดียว ใช้ version สูงสุด", async () => {
+  const next = await initialize(Date.now());
+  labPages = [[item("701"), item("702")], [item("702"), item("701", { current_version_number: 2, version_count: 2 })]];
+  pdfVersion["701"] = 2;
+  const s = await store.runLabSync(next);
+  assert.equal(s.created, 2);
+  assert.equal(s.notified, 2);
+  const toPatient = pushes().filter((p) => p.to === LINE_USER);
+  assert.equal(toPatient.length, 2, "สองผล สองข้อความ ไม่ซ้ำ");
+  assert.equal(row("701").version_number, 2);
+  assert.equal(row("701").notified_version, 2);
+  assert.equal(state.tables.messages.filter((m) => m.conversation_id === "conv1").length, 2);
+});
+
+test("แจ้งอัตโนมัติจอง notified_version: ส่งได้ครั้งเดียวต่อ version · ปุ่มเจ้าหน้าที่ส่งซ้ำได้", async () => {
+  const next = await initialize(Date.now());
+  labs = [item("711", { status: "pending" })];
+  await store.runLabSync(next);
+  const id = row("711").id;
+  state.tables.lab_results.find((r) => r.id === id).status = "completed";
+  const [a, b] = await Promise.all([store.notifyLabResult(id, { auto: true }), store.notifyLabResult(id, { auto: true })]);
+  assert.deepEqual([a, b].map((n) => n.sent).sort(), [false, true]);
+  assert.deepEqual([a, b].find((n) => !n.sent), { sent: false, reason: "already_sent" });
+  assert.equal(pushes().filter((p) => p.to === LINE_USER).length, 1);
+  const staff = await store.staffNotifyLabResult(id);
+  assert.equal(staff.notify.sent, true, "ปุ่มเจ้าหน้าที่ไม่จอง");
+  assert.equal(pushes().filter((p) => p.to === LINE_USER).length, 2);
+});
+
+test("แจ้งอัตโนมัติส่งไม่ถึงทุกบัญชี: คืน notified_version เดิม รอบหน้าลองใหม่", async () => {
+  const next = await initialize(Date.now());
+  labs = [item("721", { status: "pending" })];
+  await store.runLabSync(next);
+  const id = row("721").id;
+  state.tables.lab_results.find((r) => r.id === id).status = "completed";
+  const ok = globalThis.fetch;
+  globalThis.fetch = async (url, init) => (String(url).endsWith("/message/push") ? Response.json({ message: "boom" }, { status: 500 }) : ok(url, init));
+  const n = await store.notifyLabResult(id, { auto: true });
+  assert.equal(n.sent, false);
+  assert.equal(n.reason, "failed");
+  assert.equal(row("721").notified_version ?? null, null, "คืนการจอง");
+  globalThis.fetch = ok;
+  assert.equal((await store.notifyLabResult(id, { auto: true })).sent, true, "ลองใหม่ได้");
+  assert.equal(row("721").notified_version, 1);
+});

@@ -156,12 +156,20 @@ export async function runLabSync(now = Date.now()): Promise<LabSyncSummary> {
       cursor = res.next_cursor;
     }
     summary.fetched = items.length;
+    // หน้าซ้อนกัน (ผลใหม่ดันรายการข้ามหน้า) ทำให้ผลเดียวกันมาสองครั้ง: เก็บ version สูงสุดต่อ id
+    const byId = new Map<string, BmlLabItem>();
+    for (const item of items) {
+      const key = String(item.id ?? "").trim();
+      const prev = byId.get(key);
+      if (!prev || versionOf(item.current_version_number) > versionOf(prev.current_version_number)) byId.set(key, item);
+    }
+    const uniqueItems = [...byId.values()];
 
     const touched: { row: LabResult; action: "new" | "updated" | "same" }[] = [];
     // route มีเวลา 60 วินาที: โหลด PDF ไม่เกิน LAB_PDF_PER_RUN ไฟล์และไม่เกิน ~35 วินาที ที่เหลือโหลดรอบถัดไป
     const started = Date.now();
     let pdfs = 0;
-    for (const item of items) {
+    for (const item of uniqueItems) {
       // ระบบเริ่มที่ LN 26129150 (HN 4807): ผลก่อนหน้านั้นไม่นำเข้าเลย
       if (labBeforeStart(item.ln)) continue;
       if (item.order_datetime && (bmlTime(item.order_datetime) ?? "") < cutoff && !backfill) continue;
@@ -172,7 +180,7 @@ export async function runLabSync(now = Date.now()): Promise<LabSyncSummary> {
       if (r.pdfFailed) summary.pdfFailed++;
       if (r.action === "new") summary.created++;
       if (r.action === "updated") summary.updated++;
-      touched.push(r);
+      if (!touched.some((t) => t.row.id === r.row.id)) touched.push(r);
     }
 
     // รอบแรกก็แจ้ง: ผลเก่า (skipped) ไม่ผ่าน shouldAutoNotify และ team_notified_version ตั้งไว้แล้ว จึงไม่ถูกส่ง
@@ -181,7 +189,7 @@ export async function runLabSync(now = Date.now()): Promise<LabSyncSummary> {
         // แจ้งทีม: ผลใหม่ทุกรายการ + ทุกครั้งที่แล็บแก้ผล (เมื่อมีไฟล์แล้ว)
         let reachable: boolean | null = null;
         if (shouldAutoNotify(row, now)) {
-          const n = await notifyLabResult(row.id, { now }).catch(async (e) => { console.error("lab notify failed", errText(e)); return null; });
+          const n = await notifyLabResult(row.id, { now, auto: true }).catch(async (e) => { console.error("lab notify failed", errText(e)); return null; });
           if (n?.sent) summary.notified++;
           if (n && !n.sent && n.reason === "unreachable") summary.unreachable++;
           reachable = n ? n.sent || n.reason !== "unreachable" : null;
@@ -263,10 +271,14 @@ async function clinicName(): Promise<string> {
   return profile?.name?.trim() || DEFAULT_CLINIC_PROFILE.name;
 }
 
-export type NotifyResult = { sent: true; accounts: number } | { sent: false; reason: "unmatched" | "no_pdf" | "unreachable" | "failed" | "no_liff"; error?: string };
+export type NotifyResult = { sent: true; accounts: number } | { sent: false; reason: "unmatched" | "no_pdf" | "unreachable" | "failed" | "no_liff" | "already_sent"; error?: string };
 
 /** ส่ง "ผลแล็บของคุณออกแล้ว" (หรือ "มีการปรับปรุง") ไปทุกบัญชี LINE ที่ผูก HN — ไม่ส่งไฟล์ PDF ในแชท ส่งแค่ปุ่มเปิดผ่าน LIFF */
-export async function notifyLabResult(id: string, opts: { now?: number } = {}): Promise<NotifyResult> {
+/**
+ * opts.auto (รอบ sync): จอง notified_version ก่อนส่ง แถวเดียวกันส่งได้ครั้งเดียวต่อ version แม้มีหลายรอบ/รายการซ้ำพร้อมกัน
+ * ปุ่มเจ้าหน้าที่ไม่จอง ส่งซ้ำได้
+ */
+export async function notifyLabResult(id: string, opts: { now?: number; auto?: boolean } = {}): Promise<NotifyResult> {
   const now = opts.now ?? Date.now();
   const db = supabaseAdmin();
   const r = await loadResult(id);
@@ -289,8 +301,15 @@ export async function notifyLabResult(id: string, opts: { now?: number } = {}): 
     await db.from("lab_results").update({ notify_status: "unreachable", notify_error: "ไม่ได้ผูก LINE", updated_at: nowIso() }).eq("id", r.id);
     return { sent: false, reason: "unreachable" };
   }
-  const [clinic, appointment, settings] = await Promise.all([clinicName(), hearingAppointment(r.patient_id, now), loadAppointmentSettings()]);
+  // อ่านค่าก่อนจอง (การจองเปลี่ยน notified_version)
+  const previousVersion = r.notified_version ?? null;
   const updated = isUpdateNotice(r);
+  if (opts.auto) {
+    const { data: claimed } = await db.from("lab_results").update({ notified_version: r.version_number })
+      .eq("id", r.id).or(`notified_version.is.null,notified_version.lt.${r.version_number}`).select("id");
+    if (!(claimed ?? []).length) return { sent: false, reason: "already_sent" };
+  }
+  const [clinic, appointment, settings] = await Promise.all([clinicName(), hearingAppointment(r.patient_id, now), loadAppointmentSettings()]);
   // ภาษาของแต่ละบัญชี LINE (เหมือนข้อความนัด): ไทย = ฉบับเดิม · อื่น ๆ = pack (แปลครั้งเดียวต่อภาษา AI ล่ม = อังกฤษ ไม่กันการส่ง)
   const packs = new Map<string, LanguagePack>();
   const packOf = async (language: string | null): Promise<LanguagePack | null> => {
@@ -323,7 +342,11 @@ export async function notifyLabResult(id: string, opts: { now?: number } = {}): 
     }
   }
   if (!sent) {
-    await db.from("lab_results").update({ notify_status: "failed", notify_error: errors.at(-1) ?? "ส่งไม่สำเร็จ", updated_at: nowIso() }).eq("id", r.id);
+    // ส่งไม่ถึงสักบัญชี: คืนการจอง รอบ sync ถัดไปลองใหม่
+    await db.from("lab_results").update({
+      notify_status: "failed", notify_error: errors.at(-1) ?? "ส่งไม่สำเร็จ", updated_at: nowIso(),
+      ...(opts.auto ? { notified_version: previousVersion } : {}),
+    }).eq("id", r.id);
     return { sent: false, reason: "failed", error: errors.at(-1) };
   }
   await db.from("lab_results").update({
