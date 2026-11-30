@@ -214,6 +214,31 @@ export function quickDates(today: string): { label: string; date: string }[] {
 export type SeriesFrom = "first" | "previous";
 export const defaultSeriesLabel = (seq: number) => `เข็ม ${seq}`;
 
+export interface SeriesTemplateItem { label: string; offset_value: number; offset_unit: DateUnit; from: SeriesFrom }
+/**
+ * items ของ template จากฐานข้อมูล → รายการเข็มที่ใช้ได้
+ * กันข้อมูลเสีย: สมาชิกที่เป็นข้อความ JSON (migration 071 รอบแรกใส่แบบนี้) แปลงกลับเป็น object · อ่านไม่ได้ = ตัดทิ้ง
+ */
+export function templateItems(raw: unknown): SeriesTemplateItem[] {
+  let list: unknown = raw;
+  if (typeof list === "string") { try { list = JSON.parse(list); } catch { return []; } }
+  if (!Array.isArray(list)) return [];
+  const out: SeriesTemplateItem[] = [];
+  list.forEach((v, i) => {
+    let o: unknown = v;
+    if (typeof o === "string") { try { o = JSON.parse(o); } catch { return; } }
+    if (!o || typeof o !== "object" || Array.isArray(o)) return;
+    const it = o as Record<string, unknown>;
+    const unit = it.offset_unit === "week" || it.offset_unit === "month" ? it.offset_unit : "day";
+    const value = Math.max(0, Math.floor(Number(it.offset_value) || 0));
+    out.push({
+      label: typeof it.label === "string" && it.label.trim() ? it.label : defaultSeriesLabel(i + 1),
+      offset_value: value, offset_unit: unit, from: it.from === "previous" ? "previous" : "first",
+    });
+  });
+  return out;
+}
+
 /** preset ที่มี default_days: หาร 30 ลงตัวใส่ช่องเดือน ไม่งั้นใส่ช่องวัน */
 export const offsetFromDays = (days: number): { value: number; unit: DateUnit } =>
   days % 30 === 0 ? { value: days / 30, unit: "month" } : { value: days, unit: "day" };

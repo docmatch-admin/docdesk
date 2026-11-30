@@ -405,7 +405,7 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
     const t = data?.templates?.find((x) => x.id === id);
     if (!t || !t.items.length) return;
     const plan = planFromTemplate(t.items, n, today, n === 1 ? today : firstDate || null);
-    if (!plan.length) { setErr(`template นี้มี ${t.items.length} เข็ม วันนี้ฉีดครบแล้ว`); setBlocks([]); return; }
+    if (!plan.length) { setErr(`template นี้มี ${t.items.length} เข็ม วันนี้ฉีดครบแล้ว`); setBlocks([]); setFirstLabel(""); return; }
     setErr("");
     const [main, ...rest] = plan;
     setFirstLabel(main.label);
@@ -417,6 +417,8 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
   function applyTemplate(id: string) {
     const had = !!templateId;
     setTemplateId(id);
+    // เปลี่ยนวัคซีน/สูตร: ทิ้งชื่อนัดแรกของ template เดิมก่อนเสมอ (กันค้าง เช่น "D3" ของพิษสุนัขบ้าไปโผล่ที่ไข้เลือดออก)
+    setFirstLabel("");
     // เปลี่ยนวัคซีน/ยกเลิก: ล้างนัดที่ระบบลงจาก template เดิม
     if (!id) { if (had) { setBlocks([]); setFirstLabel(""); } return; }
     setSeriesOn(true);

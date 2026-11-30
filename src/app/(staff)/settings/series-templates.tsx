@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
+import { templateItems } from "@/lib/appointment-rules";
 import { SetGroup, SetLine, useSaveUnit } from "./settings-save";
 
 interface TemplateItem { label: string; offset_value: number; offset_unit: "day" | "week" | "month"; from: "first" | "previous" }
@@ -27,7 +28,8 @@ export function SeriesTemplates() {
       sb.from("appointment_series_templates").select("id, name, purpose_id, items, active, sort_order, vaccine, code, note").order("sort_order"),
       sb.from("appointment_purposes").select("id, name").eq("active", true).order("sort_order"),
     ]);
-    setRows((t ?? []) as Template[]);
+    // items ที่เป็นข้อความ JSON (ข้อมูลเสีย) แปลงกลับก่อนแสดง/แก้
+    setRows(((t ?? []) as Template[]).map((r) => ({ ...r, items: templateItems(r.items) })));
     setPurposes((p ?? []) as { id: string; name: string }[]);
   }, [sb]);
   useEffect(() => { load(); }, [load]);

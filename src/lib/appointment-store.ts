@@ -1,7 +1,7 @@
 import {
   addDays, appointmentFlex, callQueue, frequentTexts, lineOaMessageUrl, appointmentText, bangkokToday, chooseDelivery, DELIVERY_FAILURE_TEXT, generateLinkCode,
   metaAppointmentMessage, normalizeAppointmentSettings, OPEN_STATUSES, parseDate, pickExactNameMatches, parseTime, parseAppointmentPostback, pickLanguage, REPLY_TEXT, replyFor,
-  parseRescheduleChoice, rescheduleData, callQueueKind, type CallQueueKind, rescheduleDays, dayButtonLabel, slotButtonLabel, callMeLabel, localDate, slotsForDate, thaiFullDate, withAllDay,
+  parseRescheduleChoice, rescheduleData, callQueueKind, type CallQueueKind, rescheduleDays, dayButtonLabel, slotButtonLabel, callMeLabel, localDate, slotsForDate, thaiFullDate, templateItems, withAllDay,
   type RescheduleChoice, type LanguagePack,
   reminderDecision, TEST_APPOINTMENT_ID, thaiShortDate, timeShort, weekdayOf,
   canRestore, CANCEL_REASON_LABEL, DELIVERY_SKIP_TEXT, type DeliverySkip, defaultSeriesLabel, notifiesOnCancel, shiftFollowing,
@@ -1155,7 +1155,7 @@ export async function appointmentFormData(hn: string | null, now = Date.now(), c
     patient,
     schedule,
     templates: ((templates ?? []) as { id: string; name: string; purpose_id: string | null; items: unknown; sort_order: number; vaccine: string | null; code: string | null; note: string | null }[])
-      .sort((a, b) => a.sort_order - b.sort_order).map(({ sort_order: _s, ...t }) => t),
+      .sort((a, b) => a.sort_order - b.sort_order).map(({ sort_order: _s, ...t }) => ({ ...t, items: templateItems(t.items) })),
   };
 }
 

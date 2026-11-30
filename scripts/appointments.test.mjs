@@ -2015,3 +2015,31 @@ test("template วัคซีน (migration 071): ตับอักเสบ�
   assert.match(form, /if \(!id\) \{ if \(had\) \{ setBlocks\(\[\]\); setFirstLabel\(""\); \} return; \}/, "ไม่ใช้ = ล้างนัดที่ระบบลง");
   assert.match(form, /className=\{`appt-chip appt-regimen/);
 });
+
+test("template ชุดนัด: items ที่เป็นข้อความ JSON (ข้อมูลเสียจาก 071 รอบแรก) แปลงกลับก่อนใช้ · migration 072 ซ่อม", async () => {
+  const bad = [
+    { label: "เข็ม 1", offset_value: 0, offset_unit: "day", from: "first" },
+    '{"label":"เข็ม 2","offset_value":3,"offset_unit":"month","from":"first"}',
+    "ไม่ใช่ JSON",
+  ];
+  assert.deepEqual(rules.templateItems(bad), [
+    { label: "เข็ม 1", offset_value: 0, offset_unit: "day", from: "first" },
+    { label: "เข็ม 2", offset_value: 3, offset_unit: "month", from: "first" },
+  ]);
+  assert.deepEqual(rules.templateItems(JSON.stringify([bad[0]])), [bad[0]]);
+  assert.deepEqual(rules.templateItems(null), []);
+  // ไข้เลือดออก: วันนี้ฉีดเข็ม 1 → เข็ม 2 อีก 3 เดือน
+  assert.deepEqual(rules.planFromTemplate(rules.templateItems(bad.slice(0, 2)), 1, "2026-11-30", null).map((p) => [p.label, p.date]), [["เข็ม 2", "2027-02-28"]]);
+
+  // ฟอร์มนัดได้ items ที่แปลงแล้วจาก server
+  resetDb({ appointment_series_templates: [{ id: "tpl-dengue", name: "ไข้เลือดออก", purpose_id: null, items: bad.slice(0, 2), sort_order: 1, active: true, vaccine: "ไข้เลือดออก (Qdenga)", code: "0-3M", note: null }] });
+  const data = await store.appointmentFormData(null);
+  assert.deepEqual(data.templates[0].items[1], { label: "เข็ม 2", offset_value: 3, offset_unit: "month", from: "first" });
+
+  const sql = readFileSync("supabase/migrations/072_vaccine_series_repair.sql", "utf8");
+  assert.match(sql, /jsonb_typeof\(e\.v\) = 'string' then \(e\.v #>> '\{\}'\)::jsonb/);
+  const s071 = readFileSync("supabase/migrations/071_vaccine_series_templates.sql", "utf8");
+  assert.doesNotMatch(s071, /"from":"(first|previous)"\}'(,|\))/, "071 ใส่ ::jsonb ทุกเข็มใน jsonb_build_array");
+  const tpl = readFileSync("src/app/(staff)/settings/series-templates.tsx", "utf8");
+  assert.match(tpl, /items: templateItems\(r\.items\)/, "หน้าตั้งค่าแปลงก่อนแสดง/แก้");
+});
