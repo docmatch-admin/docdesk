@@ -553,7 +553,7 @@ export async function staffPdfUrl(id: string): Promise<string> {
 const searchTerm = (q: string) => q.replace(/[,()%*\\:"']/g, " ").trim().slice(0, 60);
 
 export interface LabPage { rows: LabResult[]; total: number; page: number; pageSize: number }
-export interface LabListOptions { tab?: LabTab; q?: string; id?: string | null; conversationId?: string | null; from?: string | null; to?: string | null; page?: number }
+export interface LabListOptions { tab?: LabTab; q?: string; id?: string | null; conversationId?: string | null; from?: string | null; to?: string | null; page?: number; pageSize?: number }
 
 /**
  * รายการผลแล็บทีละหน้า (30 รายการ) · ตัวกรองแท็บ/ค้นหา/วันที่อยู่ใน SQL ทั้งหมด แล้วค่อยแบ่งหน้า (count: exact)
@@ -586,8 +586,9 @@ export async function listLabResults(opts: LabListOptions = {}): Promise<LabPage
     const rows = (data ?? []) as unknown as LabResult[];
     return { rows, total: count ?? rows.length, page: 1, pageSize: CONVERSATION_LAB_LIMIT };
   }
+  const size = opts.pageSize ?? LAB_PAGE_SIZE;
   const fetchPage = async (page: number) => {
-    const { data, count } = await build().range((page - 1) * LAB_PAGE_SIZE, page * LAB_PAGE_SIZE - 1);
+    const { data, count } = await build().range((page - 1) * size, page * size - 1);
     return { rows: (data ?? []) as unknown as LabResult[], total: count ?? 0 };
   };
   let page = clampLabPage(opts.page);
@@ -596,10 +597,10 @@ export async function listLabResults(opts: LabListOptions = {}): Promise<LabPage
   // → ดูจำนวนจากหน้าแรก แล้วส่งหน้าสุดท้ายแทนหน้าว่าง
   if (!got.rows.length && page > 1) {
     const first = await fetchPage(1);
-    page = clampLabPage(page, first.total);
+    page = clampLabPage(page, first.total, size);
     got = page === 1 ? first : await fetchPage(page);
   }
-  return { rows: got.rows, total: got.total, page, pageSize: LAB_PAGE_SIZE };
+  return { rows: got.rows, total: got.total, page, pageSize: size };
 }
 
 /** จับคู่คนไข้เอง (hn = null ยกเลิกการจับคู่) แล้วแจ้งคนไข้ทันทีถ้ายังไม่เคยแจ้งฉบับนี้ */

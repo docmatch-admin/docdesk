@@ -307,17 +307,34 @@ export function labTabFilters(tab: LabTab | null | undefined): LabTabFilter[] {
   return [];
 }
 
-/** หน้าผลแล็บ: 30 รายการต่อหน้า */
+/** หน้าผลแล็บ: จำนวนต่อหน้าเริ่มต้น (มือถือ) · บนคอมหน้าจอส่ง size ตามความสูงจอ ให้ตารางพอดีหน้าไม่มีแถบเลื่อน */
 export const LAB_PAGE_SIZE = 12;
+export const LAB_PAGE_SIZE_MIN = 5;
+export const LAB_PAGE_SIZE_MAX = 40;
+export const clampLabPageSize = (v: unknown) => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) && n > 0 ? Math.min(LAB_PAGE_SIZE_MAX, Math.max(LAB_PAGE_SIZE_MIN, n)) : LAB_PAGE_SIZE;
+};
+/** ปุ่มเลขหน้า: หน้าแรก · รอบ ๆ หน้าปัจจุบัน · หน้าสุดท้าย ส่วนที่ข้ามแสดงเป็น "gap" (…) */
+export function labPageNumbers(page: number, last: number): (number | "gap")[] {
+  if (last <= 7) return Array.from({ length: last }, (_, i) => i + 1);
+  const keep = new Set([1, last, page - 1, page, page + 1]);
+  if (page <= 3) [2, 3, 4].forEach((p) => keep.add(p));
+  if (page >= last - 2) [last - 3, last - 2, last - 1].forEach((p) => keep.add(p));
+  const nums = [...keep].filter((p) => p >= 1 && p <= last).sort((a, b) => a - b);
+  const out: (number | "gap")[] = [];
+  nums.forEach((p, i) => { if (i && p - nums[i - 1] > 1) out.push("gap"); out.push(p); });
+  return out;
+}
 /** แผงขวาของแชท: ผลของคนไข้ในแชทนี้ ไม่แบ่งหน้า แต่ไม่เกิน 50 */
 export const CONVERSATION_LAB_LIMIT = 50;
 /** หน้าสุดท้าย (อย่างน้อย 1) */
 export const lastLabPage = (total: number, size = LAB_PAGE_SIZE) => Math.max(1, Math.ceil(total / size));
 /** หน้าที่ขอ → หน้าที่ใช้ได้ (1-based, ไม่เกินหน้าสุดท้ายเมื่อรู้จำนวนแล้ว) */
-export const clampLabPage = (page: unknown, total?: number) => {
+export const clampLabPage = (page: unknown, total?: number, size = LAB_PAGE_SIZE) => {
   const n = Math.floor(Number(page));
   const p = Number.isFinite(n) && n >= 1 ? n : 1;
-  return total === undefined ? p : Math.min(p, lastLabPage(total));
+  return total === undefined ? p : Math.min(p, lastLabPage(total, size));
 };
 
 export function inLabTab(r: LabResult, tab: LabTab): boolean {

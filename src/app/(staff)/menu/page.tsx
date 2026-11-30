@@ -10,6 +10,7 @@ import { ThemeSwitchRow } from "../preferences";
 import { PushToggle } from "../push-toggle";
 import { SignOut } from "../sign-out";
 import { TodayScore } from "../today-score";
+import { WhatsNewButton } from "../whats-new";
 
 /**
  * หน้าเมนูบนมือถือ (ปุ่ม "เมนู" แถบล่าง) ตามแบบ: หน้าอื่น ๆ · สวิตช์ · ชื่อ + ออกจากระบบ
@@ -49,6 +50,9 @@ export default async function MenuPage() {
           <PushToggle row />
           <ThemeSwitchRow />
           {chatStaff && <TodayScore meId={me.id} />}
+        </section>
+        <section className="m-card">
+          <WhatsNewButton row />
         </section>
         {/* ติดตั้งแอป: แสดงเฉพาะเครื่องที่ยังไม่ได้ติดตั้ง */}
         <InstallApp />

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../icons";
 import { LabDrawer } from "./lab-drawer";
-import { LAB_PAGE_SIZE, LAB_TABS, lastLabPage, NOTIFY_LABEL, parseLabTab, type LabResult, type LabSummary, type LabTab } from "@/lib/lab-results-rules";
+import { clampLabPageSize, LAB_PAGE_SIZE, LAB_TABS, labPageNumbers, lastLabPage, NOTIFY_LABEL, parseLabTab, type LabResult, type LabSummary, type LabTab } from "@/lib/lab-results-rules";
 
 interface SyncInfo { last_ok_at: string | null; last_run_at: string | null; last_error: string | null }
 interface GroupInfo { group_id?: string | null; candidate_id?: string | null; candidate_at?: string | null }
@@ -44,13 +44,17 @@ export function notifyText(n: unknown): string {
 }
 
 /** ตัวแบ่งหน้าใต้ตาราง: อยู่ที่เดิมเสมอ ปุ่มที่กดไม่ได้จางลง (ไม่ซ่อน) */
-export function LabPager({ page, total, loading, onPage }: { page: number; total: number; loading: boolean; onPage: (p: number) => void }) {
-  const last = lastLabPage(total);
+export function LabPager({ page, total, size, loading, onPage }: { page: number; total: number; size: number; loading: boolean; onPage: (p: number) => void }) {
+  const last = lastLabPage(total, size);
   return (
     <nav className="lab-pager" aria-label="แบ่งหน้าผลแล็บ">
-      <button type="button" className="btn ghost small" disabled={page <= 1 || loading} onClick={() => onPage(page - 1)}>‹ ก่อนหน้า</button>
-      <span className="lab-pager-info" aria-live="polite">หน้า {page} / {last} (ทั้งหมด {total} รายการ)</span>
-      <button type="button" className="btn ghost small" disabled={page >= last || loading} onClick={() => onPage(page + 1)}>ถัดไป ›</button>
+      <button type="button" className="btn ghost small" disabled={page <= 1 || loading} onClick={() => onPage(page - 1)} aria-label="หน้าก่อนหน้า">‹</button>
+      {labPageNumbers(page, last).map((p, i) => p === "gap"
+        ? <span key={`gap-${i}`} className="lab-pager-gap" aria-hidden="true">…</span>
+        : <button key={p} type="button" className={`btn small lab-pager-num ${p === page ? "primary" : "ghost"}`} aria-current={p === page ? "page" : undefined}
+            disabled={loading && p !== page} onClick={() => p !== page && onPage(p)}>{p}</button>)}
+      <button type="button" className="btn ghost small" disabled={page >= last || loading} onClick={() => onPage(page + 1)} aria-label="หน้าถัดไป">›</button>
+      <span className="lab-pager-info" aria-live="polite">ทั้งหมด {total} รายการ</span>
     </nav>
   );
 }
@@ -62,8 +66,9 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
   const [qDebounced, setQDebounced] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
-  // ลำดับหน้าชื่อนับต่อกันทุกหน้า (หน้า 2 เริ่มที่ 13) · ใช้หน้าที่ server ตอบจริง ระหว่างโหลดหน้าถัดไปเลขไม่เปลี่ยนก่อนแถว
-  const [offset, setOffset] = useState(0);
+  // แถวต่อหน้า: คอม = เท่าที่พอดีความสูงจอ (วัดจากกล่องตาราง) ไม่มีแถบเลื่อน · มือถือ = ค่าเริ่มต้น · null = ยังไม่ได้วัด (ยังไม่โหลด)
+  const [size, setSize] = useState<number | null>(null);
+  const listRef = useRef<HTMLElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -96,7 +101,8 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setLoading(true);
-    const p = new URLSearchParams({ tab, q: qDebounced, from, to, page: String(page) });
+    if (size == null) return;
+    const p = new URLSearchParams({ tab, q: qDebounced, from, to, page: String(page), size: String(size) });
     if (onlyId) p.set("id", onlyId);
     const res = await fetch(`/api/lab-results?${p}`, { signal: ctrl.signal }).catch(() => null);
     if (ctrl.signal.aborted) return;
@@ -105,7 +111,6 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
     if (j) {
       setRows(j.results ?? []);
       setTotal(j.total ?? (j.results ?? []).length);
-      setOffset(((typeof j.page === "number" ? j.page : page) - 1) * (typeof j.pageSize === "number" ? j.pageSize : LAB_PAGE_SIZE));
       if (typeof j.page === "number" && j.page !== page) setPage(j.page);
       setSync(j.sync ?? null);
       setSummary(j.summary ?? null);
@@ -115,9 +120,31 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
       setRequests(j.requests ?? {});
     }
     setLoading(false);
-  }, [tab, qDebounced, from, to, onlyId, page]);
+  }, [tab, qDebounced, from, to, onlyId, page, size]);
 
   useEffect(() => { load(); }, [load]);
+
+  // คอม: วัดความสูงกล่องตาราง (ยืดเต็มที่ว่างของจอ) → จำนวนแถวที่ใส่ได้พอดี · ย่อ/ขยายหน้าต่างแล้ววัดใหม่ กลับไปหน้า 1
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 900px)");
+    let raf = 0;
+    const measure = () => {
+      const el = listRef.current;
+      if (!desktop.matches || !el || !el.clientHeight) { setSize((s) => s ?? LAB_PAGE_SIZE); return; }
+      const cs = getComputedStyle(el);
+      const head = el.querySelector("thead")?.getBoundingClientRect().height || 38;
+      const row = el.querySelector("tbody tr")?.getBoundingClientRect().height || 44;
+      const avail = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - head;
+      const next = clampLabPageSize(Math.floor(avail / row));
+      setSize((s) => { if (s != null && s !== next) setPage(1); return next; });
+    };
+    const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(measure); };
+    schedule();
+    const ro = new ResizeObserver(schedule);
+    if (listRef.current) ro.observe(listRef.current);
+    desktop.addEventListener("change", schedule);
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); desktop.removeEventListener("change", schedule); };
+  }, []);
   useEffect(() => () => abortRef.current?.abort(), []);
 
   async function patch(id: string, body: Record<string, unknown>, okText: (j: Record<string, unknown>) => string) {
@@ -179,7 +206,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
               return (
                 <div key={r.id} className={`lab-m-item ${unmatched ? "unmatched" : ""}`} onClick={() => setSelected(r.id)}>
                   <div className="lab-m-top">
-                    <span className="lab-m-name"><span className="lab-no">{offset + i + 1}.</span> {r.patient_name || "–"}<span className="muted"> · {r.patient_id ? `HN ${hnOf(r)}` : "ไม่พบ HN"}</span></span>
+                    <span className="lab-m-name"><span className="lab-no">{i + 1}.</span> {r.patient_name || "–"}<span className="muted"> · {r.patient_id ? `HN ${hnOf(r)}` : "ไม่พบ HN"}</span></span>
                     <span className="lab-m-date">{shortTh(r.order_datetime)}</span>
                   </div>
                   <div className="lab-m-meta">
@@ -196,7 +223,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
               );
             })}
           </section>
-          <LabPager page={page} total={total} loading={loading} onPage={setPage} />
+          <LabPager page={page} total={total} size={size ?? LAB_PAGE_SIZE} loading={loading} onPage={setPage} />
         </div>
       </div>
       <div className="lab-head">
@@ -238,7 +265,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
       </div>
       {onlyId && <p className="small">แสดงรายการจากลิงก์ · <button type="button" className="link-btn" onClick={() => setOnlyId(null)}>ดูทั้งหมด</button></p>}
 
-      <section className={`card lab-results-list ${loading && rows.length ? "lab-loading" : ""}`} aria-busy={loading}>
+      <section ref={listRef} className={`card lab-results-list ${loading && rows.length ? "lab-loading" : ""}`} aria-busy={loading}>
         {loading && !rows.length && <div className="muted small">กำลังโหลด…</div>}
         {!loading && !rows.length && <div className="muted small">ไม่มีรายการ</div>}
         {rows.length > 0 && (
@@ -253,7 +280,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
                   const cls = ["lab-click", unmatched ? "lab-row-unmatched" : "", selected === r.id ? "on" : ""].filter(Boolean).join(" ");
                   return (
                     <tr key={r.id} className={cls} onClick={() => setSelected(r.id)}>
-                      <td className="lab-no-col lab-no">{offset + i + 1}</td>
+                      <td className="lab-no-col lab-no">{i + 1}</td>
                       <td className="lab-who">
                         <button type="button" className="lab-open" onClick={(e) => { e.stopPropagation(); setSelected(r.id); }}>{r.patient_name || "–"}</button>
                         <span className="muted small">{r.patient_id ? ` · HN ${hnOf(r)}` : ""}</span>
@@ -291,7 +318,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
           </div>
         )}
       </section>
-      <LabPager page={page} total={total} loading={loading} onPage={setPage} />
+      <LabPager page={page} total={total} size={size ?? LAB_PAGE_SIZE} loading={loading} onPage={setPage} />
 
       {isAdmin && group && (
         <section className="card lab-group">

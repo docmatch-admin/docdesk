@@ -989,9 +989,10 @@ test("API รายการ: ?page= · คืน total/page/pageSize · ข้�
 
 test("หน้าเว็บ: ตัวแบ่งหน้าใต้ตาราง (จาง ไม่ซ่อน) · เปลี่ยนตัวกรองกลับหน้า 1 · ค้นหา debounce 300 ms · ยกเลิกคำขอเก่า · แถวเดิมยังอยู่ระหว่างโหลด", () => {
   const ui = readFileSync("src/app/(staff)/lab-results/lab-results-client.tsx", "utf8");
-  assert.match(ui, /‹ ก่อนหน้า/);
-  assert.match(ui, /หน้า \{page\} \/ \{last\} \(ทั้งหมด \{total\} รายการ\)/);
-  assert.match(ui, /ถัดไป ›/);
+  assert.match(ui, /aria-label="หน้าก่อนหน้า">‹<\/button>/);
+  assert.match(ui, /aria-label="หน้าถัดไป">›<\/button>/);
+  assert.match(ui, /labPageNumbers\(page, last\)/, "กดเลขหน้าได้");
+  assert.match(ui, /ทั้งหมด \{total\} รายการ/);
   assert.match(ui, /disabled=\{page <= 1 \|\| loading\}/);
   assert.match(ui, /disabled=\{page >= last \|\| loading\}/);
   assert.doesNotMatch(ui, /\{(total|page) > 1 && <LabPager/, "ตัวแบ่งหน้าแสดงเสมอ");
@@ -1012,13 +1013,22 @@ test("migration 067: index ของแท็บที่กรองใน SQL"
   assert.match(sql, /lab_results \(notify_status, order_datetime desc\)/);
 });
 
-test("ลำดับหน้าชื่อในหน้าผลแล็บ: นับต่อกันทุกหน้า (หน้า 2 เริ่มที่ 13) ทั้งตารางและมือถือ", () => {
+test("ลำดับหน้าชื่อในหน้าผลแล็บ: เริ่ม 1 ทุกหน้า ทั้งตารางและมือถือ · แถวต่อหน้าพอดีจอบนคอม", () => {
   const ui = readFileSync("src/app/(staff)/lab-results/lab-results-client.tsx", "utf8");
-  assert.match(ui, /setOffset\(\(\(typeof j\.page === "number" \? j\.page : page\) - 1\) \* \(typeof j\.pageSize === "number" \? j\.pageSize : LAB_PAGE_SIZE\)\)/);
+  assert.doesNotMatch(ui, /offset \+ i \+ 1/);
   assert.match(ui, /<th scope="col" className="lab-no-col">#<\/th><th scope="col">คนไข้<\/th>/, "คอลัมน์ลำดับอยู่หน้าคนไข้");
-  assert.match(ui, /<td className="lab-no-col lab-no">\{offset \+ i \+ 1\}<\/td>\s*<td className="lab-who">/);
-  assert.match(ui, /<span className="lab-no">\{offset \+ i \+ 1\}\.<\/span> \{r\.patient_name/, "มือถือ: เลขหน้าชื่อ");
-  assert.equal(rules.LAB_PAGE_SIZE, 12);
+  assert.match(ui, /<td className="lab-no-col lab-no">\{i \+ 1\}<\/td>\s*<td className="lab-who">/);
+  assert.match(ui, /<span className="lab-no">\{i \+ 1\}\.<\/span> \{r\.patient_name/, "มือถือ: เลขหน้าชื่อ");
+  assert.match(ui, /size: String\(size\)/);
+  assert.equal(rules.LAB_PAGE_SIZE, 12, "มือถือ 12 ต่อหน้า");
+  assert.equal(rules.clampLabPageSize(null), 12);
+  assert.equal(rules.clampLabPageSize("2"), rules.LAB_PAGE_SIZE_MIN);
+  assert.equal(rules.clampLabPageSize("999"), rules.LAB_PAGE_SIZE_MAX);
+  assert.equal(rules.clampLabPageSize("17"), 17);
+  assert.deepEqual(rules.labPageNumbers(1, 5), [1, 2, 3, 4, 5]);
+  assert.deepEqual(rules.labPageNumbers(1, 20), [1, 2, 3, 4, "gap", 20]);
+  assert.deepEqual(rules.labPageNumbers(10, 20), [1, "gap", 9, 10, 11, "gap", 20]);
+  assert.deepEqual(rules.labPageNumbers(20, 20), [1, "gap", 17, 18, 19, 20]);
 });
 
 test("ผลเดียวกันมาซ้ำในรอบ sync (หน้าซ้อน): แจ้งคนไข้ครั้งเดียว ใช้ version สูงสุด", async () => {

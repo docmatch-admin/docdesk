@@ -19,6 +19,10 @@ import { PushToggle } from "./push-toggle";
 import { SignOut } from "./sign-out";
 import { TodayScore } from "./today-score";
 import { WaitingAlert } from "./waiting-alert";
+import { WhatsNewButton, WhatsNewProvider } from "./whats-new";
+import { allWhatsNew, shouldShowWhatsNew, unseenWhatsNew } from "@/lib/whats-new";
+import { loadWhatsNewState } from "@/lib/whats-new-store";
+import { bangkokToday } from "@/lib/appointment-rules";
 
 export default async function StaffLayout({ children }: { children: React.ReactNode }) {
   // ถาม Supabase Auth ครั้งเดียว — หน้าลูกเรียก getStaffContext ซ้ำได้จาก cache ของคำขอนี้
@@ -41,14 +45,21 @@ export default async function StaffLayout({ children }: { children: React.ReactN
   // ห้องยาเห็นเฉพาะเมนูนัดหมาย
   const chatStaff = me.role !== "pharmacy";
   // ตัวเลข badge แชทไม่คำนวณที่นี่ (layout ทำงานทุกครั้งที่โหลดหน้า) — badge ดึงเองครั้งเดียว หรือรับจากหน้าแชท
-  const [calls, prefs, labUnmatched] = await Promise.all([
+  const [calls, prefs, labUnmatched, wn] = await Promise.all([
     appointmentCallCounts().catch(() => ({ total: 0, mustCall: 0, reschedule: 0 })),
     loadPreferences(me.id),
     chatStaff ? labUnmatchedCount().catch(() => 0) : Promise.resolve(0),
+    loadWhatsNewState(me.id).catch(() => null),
   ]);
+  // "มีอะไรใหม่": เด้งตอนเปิดแอปครั้งแรกของวัน (เวลาไทย) ถ้ามีอัปเดตที่ยังไม่อ่าน · โหลดสถานะไม่ได้ = ไม่เด้ง
+  const today = bangkokToday();
+  const unseen = wn ? unseenWhatsNew(me.role, wn.seen) : [];
+  const firstOpenToday = !!wn && wn.lastOpenDay !== today;
+  const autoOpen = !!wn && shouldShowWhatsNew(wn.lastOpenDay, today, unseen.length);
 
   return (
     <PreferencesProvider userId={me.id} initial={prefs}>
+    <WhatsNewProvider autoOpen={autoOpen} firstOpenToday={firstOpenToday} unseen={unseen} all={allWhatsNew(me.role)}>
     <div className="staff-root">
       <HealthBanner />
       <QuotaBanner />
@@ -75,6 +86,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
             {chatStaff && <WaitingAlert meId={me.id} />}
             <PushToggle />
             <ThemeQuickToggle />
+            <WhatsNewButton />
             <div className="muted small">{me.displayName}</div>
             <SignOut />
           </div>
@@ -85,6 +97,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
       </div>
       <MobileNav chatStaff={chatStaff} calls={calls} labUnmatched={labUnmatched} />
     </div>
+    </WhatsNewProvider>
     </PreferencesProvider>
   );
 }

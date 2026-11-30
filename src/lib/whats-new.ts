@@ -1,0 +1,54 @@
+import type { StaffRole } from "./auth-types";
+
+/**
+ * รายการอัปเดตที่เจ้าหน้าที่เห็นในหน้าต่าง "มีอะไรใหม่" (เปิดแอปครั้งแรกของวัน)
+ * เพิ่มรายการใหม่ไว้บนสุด · id เพิ่มทีละ 1 ห้ามแก้ id เดิม
+ * เขียนภาษาง่าย ๆ ให้เจ้าหน้าที่เข้าใจ: บอกว่าเปลี่ยนอะไร ใช้ยังไง ไม่ใช้ศัพท์เทคนิค
+ * roles: เห็นเฉพาะ role ที่ระบุ (ไม่ใส่ = ทุกคน)
+ */
+export interface WhatsNewEntry { id: number; date: string; title: string; items: string[]; roles?: StaffRole[] }
+
+export const WHATS_NEW: WhatsNewEntry[] = [
+  {
+    id: 3, date: "2026-11-30", title: "หน้าผลแล็บพอดีจอ",
+    items: [
+      "หน้าผลแล็บแสดงรายการพอดีกับจอ ไม่ต้องเลื่อนลง จำนวนรายการต่อหน้าปรับตามขนาดจอ",
+      "กดเลขหน้าเพื่อข้ามไปหน้าที่ต้องการได้เลย",
+      "หน้าแชทไม่มีขอบว่างด้านขวาแล้ว",
+    ],
+  },
+  {
+    id: 2, date: "2026-11-30", title: "แจ้งอัปเดตตอนเปิดแอป",
+    items: [
+      "ทุกครั้งที่ระบบมีของใหม่ จะมีหน้าต่างนี้ขึ้นตอนเปิดแอปครั้งแรกของวัน",
+      "อ่านย้อนหลังได้ที่ปุ่ม \"มีอะไรใหม่\" ในเมนูด้านซ้าย",
+    ],
+  },
+  {
+    id: 1, date: "2026-11-30", title: "ผลแล็บและนัดหมาย",
+    items: [
+      "แก้ปัญหาการ์ดผลแล็บส่งถึงคนไข้ซ้ำ 2 ครั้ง ตอนนี้ระบบส่งผลแต่ละใบให้คนไข้แค่ครั้งเดียว",
+      "หน้าผลแล็บมีเลขลำดับหน้าชื่อ",
+      "ฟอร์มนัดหมายมีปุ่ม \"ทั้งวัน\" นัดได้ตลอดเวลาเปิดของวันนั้น (เช่น 08:00–18:00)",
+      "นัดวัคซีนเป็นชุด: เลือกวันของเข็มถัดไปจากปฏิทินได้ทุกเข็ม",
+    ],
+  },
+];
+
+export const latestWhatsNewId = () => WHATS_NEW.reduce((m, e) => Math.max(m, e.id), 0);
+
+const visible = (role: StaffRole) => WHATS_NEW.filter((e) => !e.roles || e.roles.includes(role)).sort((a, b) => b.id - a.id);
+
+/** อัปเดตที่ยังไม่ได้อ่าน (ใหม่สุดก่อน) · ยังไม่เคยอ่านเลย (ผู้ใช้ใหม่) = แสดงแค่อันล่าสุด ไม่ต้องอ่านย้อนทั้งหมด */
+export function unseenWhatsNew(role: StaffRole, seen: number | null, limit = 5): WhatsNewEntry[] {
+  const list = visible(role);
+  if (seen == null) return list.slice(0, 1);
+  return list.filter((e) => e.id > seen).slice(0, limit);
+}
+
+/** ทั้งหมดที่ role นี้เห็น (ปุ่ม "มีอะไรใหม่" ในเมนู) */
+export const allWhatsNew = (role: StaffRole, limit = 20) => visible(role).slice(0, limit);
+
+/** เด้งหน้าต่างไหม: เป็นการเปิดครั้งแรกของวันนี้ และมีอัปเดตที่ยังไม่อ่าน
+ * (อัปเดตที่ออกระหว่างวันจะขึ้นตอนเปิดแอปครั้งแรกของวันถัดไป ไม่ขัดจังหวะงาน) */
+export const shouldShowWhatsNew = (lastOpenDay: string | null, today: string, unseen: number) => lastOpenDay !== today && unseen > 0;

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { denySensitiveChat, requireStaff } from "@/lib/auth";
 import { serverTiming } from "@/lib/server-timing";
-import { parseLabTab } from "@/lib/lab-results-rules";
+import { clampLabPageSize, parseLabTab } from "@/lib/lab-results-rules";
 import { hearingAppointmentsByHn, hearingRequestsByHn, lineReadyHns, labResultSummary, labSyncStatus, labTeamNotifyEnabled, labUnmatchedCount, listLabResults, teamGroupSetting } from "@/lib/lab-results-store";
 
 export const runtime = "nodejs";
@@ -26,6 +26,8 @@ export async function GET(req: Request) {
     listLabResults({
       tab: parseLabTab(u.searchParams.get("tab")), q: u.searchParams.get("q") ?? "", id: u.searchParams.get("id"),
       from: u.searchParams.get("from"), to: u.searchParams.get("to"), page: Number(u.searchParams.get("page") ?? 1),
+      // ?size= จำนวนแถวที่พอดีจอ (คอม) · ไม่ส่ง = ค่าเริ่มต้น
+      pageSize: clampLabPageSize(u.searchParams.get("size")),
     }),
     labResultSummary(),
     labSyncStatus(),
