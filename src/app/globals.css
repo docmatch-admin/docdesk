@@ -2418,3 +2418,12 @@ button.lab-card { cursor: pointer; }
 .appt-regimens { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .appt-regimen { padding: 4px 14px; min-height: 36px; white-space: nowrap; font-weight: 600; }
 .appt-regimen-note { flex: 1 1 200px; }
+
+/* นัดซ้ำ: popup กลางจอ + แผงขวา */
+.repeat-pop-wrap { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(29, 34, 51, .32); padding: 16px; }
+.repeat-pop { width: min(420px, 100%); display: flex; flex-direction: column; gap: 6px; padding: 20px; box-shadow: 0 12px 40px rgba(29, 34, 51, .25); }
+.repeat-pop-title { font-size: 13px; color: var(--muted); }
+.repeat-pop-name { font-size: 18px; font-weight: 600; }
+.repeat-pop-date { font-size: 18px; font-weight: 600; color: var(--blue); margin-top: 6px; }
+.repeat-pop-actions { margin-top: 12px; flex-wrap: wrap; }
+.repeat-overlay { z-index: 51; }

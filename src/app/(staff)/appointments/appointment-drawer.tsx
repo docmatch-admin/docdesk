@@ -7,8 +7,9 @@ import {
   canRestore, CANCEL_REASON_LABEL, DELIVERY_LABEL, deliveryState, isEditable, STATUS_LABEL, thaiFullDate, thaiMediumDate as thaiShortDateFull, timePhrase, timeShort,
   type Appointment, type CancelReason,
 } from "@/lib/appointment-rules";
+import { repeatReason, type RepeatInterval } from "@/lib/appointment-repeat";
 import { Icon } from "../icons";
-import { AppointmentForm, deliveryText, draftOf } from "./appointment-form";
+import { AppointmentForm, deliveryText, draftOf, type AppointmentDraft } from "./appointment-form";
 import { LinkedAccounts, type LinkedAccountRow } from "./linked-accounts";
 
 interface EventRow { id: string; kind: string; actor: "staff" | "customer" | "system"; staff_name: string | null; channel: string | null; detail: Record<string, unknown>; created_at: string }
@@ -19,7 +20,7 @@ const EVENT_LABEL: Record<string, string> = {
   created: "ลงนัด", edited: "แก้ไขรายละเอียด", rescheduled: "เปลี่ยนวัน/เวลา", cancelled: "ยกเลิกนัด", restored: "กู้คืนนัด",
   sent: "ส่งข้อความ", send_failed: "ส่งไม่ได้", send_skipped: "ไม่ได้ส่งข้อความ", confirmed: "คนไข้กดยืนยัน",
   reschedule_requested: "คนไข้ขอเลื่อน", reschedule_approved: "อนุมัติวันที่คนไข้เลือก", reschedule_dismissed: "ไม่ใช้วันที่คนไข้เลือก (โทรคุย)", linked: "คนไข้สแกน QR ผูกแชท", called: "ติ๊กโทรแล้ว", call_unmarked: "เอาติ๊กโทรออก",
-  attended: "มาตามนัด", no_show: "ไม่มาตามนัด", reminder_skipped: "ข้ามการเตือน", hn_match_suggested: "เสนอจับคู่ HN",
+  attended: "มาตามนัด", repeat_handled: "จัดการนัดครั้งต่อไปแล้ว", no_show: "ไม่มาตามนัด", reminder_skipped: "ข้ามการเตือน", hn_match_suggested: "เสนอจับคู่ HN",
   hn_match_accepted: "ยืนยันจับคู่ HN", unlinked: "ยกเลิกการผูกแชท",
 };
 const KIND_LABEL: Record<string, string> = { new: "นัดใหม่", changed: "เปลี่ยนนัด", reminder: "เตือนก่อนวันนัด", cancelled: "แจ้งยกเลิก", linked: "ผูกแชท" };
@@ -61,7 +62,8 @@ export function AppointmentDrawer({ id, canOpenChat, isAdmin = false, initialMod
 }) {
   const [data, setData] = useState<Detail | null>(null);
   const [err, setErr] = useState("");
-  const [mode, setMode] = useState<"view" | "edit" | "cancel">("view");
+  const [mode, setMode] = useState<"view" | "edit" | "cancel" | "repeat">("view");
+  const [repeatDraftValue, setRepeatDraftValue] = useState<{ draft: AppointmentDraft; hint: string } | null>(null);
   const [reason, setReason] = useState<CancelReason | "">("");
   const [reasonText, setReasonText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -116,6 +118,18 @@ export function AppointmentDrawer({ id, canOpenChat, isAdmin = false, initialMod
     onChanged(`ยกเลิกนัดแล้ว${j.cancelled > 1 ? ` ${j.cancelled} นัด` : ""}${j.delivery ? ` · ${deliveryText(j.delivery)}` : " · ไม่ได้ส่งข้อความ (ลงนัดผิด)"}`);
   }
 
+  /** นัดซ้ำ: เปิดฟอร์มนัดใหม่ด้วยข้อมูลเดิม วัน = วันนัดนี้ + ระยะเดิม (ไม่รู้ระยะ = ให้เลือกวันเอง) */
+  async function startRepeat() {
+    if (!data) return;
+    setErr("");
+    const r = await fetch(`/api/appointments/repeat?for=${id}`, { cache: "no-store" });
+    const j = (await r.json().catch(() => ({}))) as { suggestion?: { date: string; interval: RepeatInterval } | null };
+    const s = j.suggestion;
+    const draft = { ...draftOf(data.appointment), appoint_date: s?.date ?? "", note: "" };
+    setRepeatDraftValue({ draft, hint: s ? repeatReason(s.interval, data.appointment.purpose_text ?? "") : "ยังไม่รู้ระยะนัดเดิม เลือกวันนัดเอง" });
+    setMode("repeat");
+  }
+
   async function restore() {
     setBusy(true);
     const r = await fetch(`/api/appointments/${id}/restore`, { method: "POST" });
@@ -163,7 +177,18 @@ export function AppointmentDrawer({ id, canOpenChat, isAdmin = false, initialMod
               </div>
             )}
 
-            {mode === "edit" ? (
+            {mode === "repeat" && repeatDraftValue ? (
+              <>
+                <div className="muted small">นัดซ้ำ · {repeatDraftValue.hint}</div>
+                <AppointmentForm compact lockHn showPatient={false} initial={repeatDraftValue.draft} conversationId={a.conversation_id ?? undefined}
+                  saveLabel="ยืนยันนัด" onCancel={() => setMode("view")}
+                  onSaved={async (r) => {
+                    setMode("view");
+                    await fetch("/api/appointments/repeat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: a.id, outcome: "booked" }) }).catch(() => null);
+                    onChanged(`ยืนยันนัดซ้ำแล้ว · ${deliveryText(r.delivery)}`);
+                  }} />
+              </>
+            ) : mode === "edit" ? (
               <AppointmentForm compact showPatient={false} initial={draftOf(a)} appointmentId={a.id} seriesFollowing={following}
                 onCancel={() => setMode("view")}
                 onSaved={async (r) => {
@@ -211,6 +236,7 @@ export function AppointmentDrawer({ id, canOpenChat, isAdmin = false, initialMod
                 </dl>
                 <div className="drawer-actions">
                   {editable && <button type="button" className="btn primary" onClick={() => { setErr(""); setMode("edit"); }}>แก้ไข</button>}
+                  {a.status !== "cancelled" && a.hn && <button type="button" className="btn outline" onClick={startRepeat}>นัดซ้ำ</button>}
                   {editable && <button type="button" className="btn outline danger" onClick={() => { setErr(""); setMode("cancel"); }}>ยกเลิกนัด</button>}
                   {canRestore(a) && <button type="button" className="btn outline" disabled={busy} onClick={restore}>กู้คืนนัด</button>}
                   {a.status !== "cancelled" && <Link className="btn ghost" href={`/appointments/${a.id}/print?reprint=1`}>พิมพ์ใบนัดซ้ำ</Link>}

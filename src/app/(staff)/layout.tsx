@@ -19,6 +19,7 @@ import { PushToggle } from "./push-toggle";
 import { SignOut } from "./sign-out";
 import { TodayScore } from "./today-score";
 import { WaitingAlert } from "./waiting-alert";
+import { RepeatPrompt } from "./repeat-prompt";
 import { WhatsNewButton, WhatsNewProvider } from "./whats-new";
 import { allWhatsNew, shouldShowWhatsNew, unseenWhatsNew } from "@/lib/whats-new";
 import { loadWhatsNewState } from "@/lib/whats-new-store";
@@ -96,6 +97,8 @@ export default async function StaffLayout({ children }: { children: React.ReactN
       <main className="main">{children}</main>
       </div>
       <MobileNav chatStaff={chatStaff} calls={calls} labUnmatched={labUnmatched} />
+      {/* นอก .nav: เมนูซ้ายซ่อนบนมือถือ/ตอนย่อ (display: none) ทำให้ popup ที่อยู่ข้างในไม่แสดง */}
+      <RepeatPrompt />
     </div>
     </WhatsNewProvider>
     </PreferencesProvider>
