@@ -1644,10 +1644,14 @@ test("หน้าตั้งค่ามาตรฐาน: เมนูหม
     assert.doesNotMatch(src, /settings-masonry|CardHead/, f);
     assert.doesNotMatch(src, /<details|<summary/, f);
     assert.doesNotMatch(src, /title="[^"]*[💬🤖🔒📅⚠]/u, f);
-    // ไม่มีปุ่มบันทึกย่อย
-    assert.doesNotMatch(src, />บันทึก(เวลาเปิด| template|โมเดล)?</, f);
+    // ไม่มีปุ่มบันทึกย่อย · ยกเว้นช่องแก้ template ชุดนัดแบบ inline (เรียก save เดียวกับปุ่มบันทึกรวมของหน้า)
+    if (f !== "series-templates.tsx") assert.doesNotMatch(src, />บันทึก(เวลาเปิด| template|โมเดล)?</, f);
     assert.doesNotMatch(src, /className="set-save"|ปุ่มนี้บันทึกทุกการ์ดยกเว้น/, f);
   }
+  const tpl = read("series-templates.tsx");
+  assert.match(tpl, /useSaveUnit\("series-templates", "Template ชุดนัด", "appointments", dirty, save\);/);
+  assert.match(tpl, /onClick=\{\(\) => \{ void save\(\); \}\}>บันทึก</, "ปุ่มบันทึกในช่องแก้ใช้ save เดียวกัน");
+  assert.equal((tpl.match(/>บันทึก</g) ?? []).length, 1, "ปุ่มบันทึกย่อยมีแค่ในช่องแก้ template");
   const page = read("settings-client.tsx");
   for (const t of ["ภาพรวม", "AI", "แชทและแท็ก", "นัดหมาย", "ทีมและระบบ"]) assert.ok(page.includes(`"${t}"`), t);
   assert.match(page, /searchParams\.set\("section", t\)/);
