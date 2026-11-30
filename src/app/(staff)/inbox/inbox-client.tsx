@@ -1,5 +1,7 @@
 "use client";
 
+import { DepositDrawer, type DepositDefaults } from "../deposits/deposit-drawer";
+import { DepositsBlock } from "./deposits-block";
 import { thaiDateTime } from "@/lib/time-format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
@@ -119,6 +121,9 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
   // มือถือ: ห้องแชทแบ่งเป็นแท็บ แชท · นัด · งาน · คอมเมนต์ · ข้อมูลคนไข้ (จอใหญ่แสดงทุกส่วนพร้อมกันเหมือนเดิม)
   const [mtab, setMtab] = useState<MobileTab>("chat");
   const [apptSummary, setApptSummary] = useState<ApptSummary | null>(null);
+  // ใบรับมัดจำ: แผงขวาทับหน้าแชท (ไม่เปลี่ยนหน้า ข้อความที่พิมพ์ค้างไม่หาย)
+  const [deposit, setDeposit] = useState<{ id?: string; defaults?: DepositDefaults } | null>(null);
+  const [depositReload, setDepositReload] = useState(0);
   const visitHistory = useVisitHistory(selectedId, apptSummary?.patient?.hn);
   const [noteCount, setNoteCount] = useState(0);
   const [firstTask, setFirstTask] = useState<string | null>(null);
@@ -596,6 +601,19 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
 
   const cancelClosing = useCallback(() => setClosing(false), []);
   const flash = (s: string) => { setToast(s); setTimeout(() => setToast(""), 2500); };
+  /** ค่าเริ่มต้นของใบรับมัดจำ: คนไข้ที่ผูกกับแชท → นัดถัดไป หรือคำขอจองที่ยังไม่ลงนัด */
+  const depositDefaults = (slipMessageId: string | null): DepositDefaults => {
+    const p = apptSummary?.patient ?? null;
+    const next = apptSummary?.next ?? null;
+    const booking = bookings.find((b) => b.status === "ai_confirmed") ?? null;
+    return {
+      conversationId: selected?.id ?? null, slipMessageId,
+      customer_name: p?.name || selected?.contacts?.patient_full_name || booking?.name || selected?.contacts?.display_name || "",
+      hn: p?.hn ?? null, phone: p?.phone || booking?.phone || null,
+      service: next?.purpose_text || booking?.service || null, appoint_date: next?.appoint_date || booking?.date || null,
+      appointmentId: next?.id ?? null,
+    };
+  };
 
   // ---------- actions ----------
   async function refreshSuggestions() {
@@ -1108,6 +1126,9 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
                 <div key={m.id} className={`msg ${m.direction} ${m.sender_type} ${m.imported ? "imported" : ""}`}>
                   <div className="bubble">
                     {m.media_type === "file" ? <ChatFile message={m} /> : m.media_type && <ChatImage message={m} />}
+                    {m.direction === "in" && m.media_type === "image" && m.media_path && !selected.archived && (
+                      <button type="button" className="link-btn dep-from-slip" onClick={() => setDeposit({ defaults: depositDefaults(m.id) })}>ออกใบรับมัดจำจากสลิปนี้</button>
+                    )}
                     {(m.body_th ?? m.body) && <div>{m.body_th ?? m.body}</div>}
                     {m.body_th && (
                       <div className="orig">
@@ -1309,6 +1330,8 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
                 onError={flash} onReschedule={draftReschedule} onChanged={() => { loadBookings(selected.id); scheduleWork(); }} />
               <WebBookingCard messages={messages} conversationId={selected.id} bookedDates={apptSummary?.dates ?? []} latestApptAt={apptSummary?.latestCreatedAt ?? null} blurred={blurred}
                 onError={flash} onSaved={() => { loadBookings(selected.id); scheduleWork(); }} />
+              <DepositsBlock conversationId={selected.id} blurred={blurred} reloadKey={depositReload}
+                onNew={() => setDeposit({ defaults: depositDefaults(null) })} onOpen={(id) => setDeposit({ id })} />
               <AppointmentsBlock onSummary={setApptSummary} conversationId={selected.id} contactName={selected.contacts?.patient_full_name || selected.contacts?.display_name || null} blurred={blurred} isAdmin={isAdmin}
                 onMessage={flash} onChanged={() => { loadBookings(selected.id); scheduleWork(); }}
                 footer={<LabResultsBlock conversationId={selected.id} blurred={blurred} />} />
@@ -1321,6 +1344,10 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
         </aside>
       )}
       </div>
+      {deposit && (
+        <DepositDrawer id={deposit.id} defaults={deposit.defaults} isAdmin={isAdmin} onClose={() => setDeposit(null)}
+          onChanged={(msg) => { flash(msg); setDepositReload((n) => n + 1); }} />
+      )}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );

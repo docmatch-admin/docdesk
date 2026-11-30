@@ -51,6 +51,8 @@ export interface CallModelInput {
   temperature?: number;
   /** ใช้ทดสอบเทียบโมเดล ปกติใช้โมเดลของงานจากหน้าตั้งค่า */
   model?: string;
+  /** รูปแนบให้โมเดลอ่าน (เช่น สลิปโอนเงิน) ส่งเป็น data URL ไม่ต้องเปิดลิงก์สาธารณะ */
+  images?: { data: Buffer; mime: string }[];
 }
 
 /**
@@ -74,7 +76,12 @@ export async function callModel<T>(input: CallModelInput): Promise<T> {
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: input.system },
-          { role: "user", content: input.user },
+          {
+            role: "user",
+            content: input.images?.length
+              ? [{ type: "text", text: input.user }, ...input.images.map((im) => ({ type: "image_url" as const, image_url: { url: `data:${im.mime};base64,${im.data.toString("base64")}`, detail: "high" as const } }))]
+              : input.user,
+          },
         ],
       } as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming);
       logUsage("chat", model, res.usage?.prompt_tokens ?? 0, res.usage?.completion_tokens ?? 0);

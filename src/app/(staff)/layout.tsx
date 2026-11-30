@@ -76,6 +76,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
           <AppointmentBadge initial={calls} />
         </NavLink>
         {chatStaff && <NavLink href="/lab-results" title="ผลแล็บ"><span className="nav-icon" aria-hidden="true"><Icon name="flask" size={20} /></span><span className="nav-label">ผลแล็บ</span><LabBadge initial={labUnmatched} /></NavLink>}
+        {chatStaff && <NavLink href="/deposits" title="เงินมัดจำ"><span className="nav-icon" aria-hidden="true"><Icon name="receipt" size={20} /></span><span className="nav-label">เงินมัดจำ</span></NavLink>}
         {chatStaff && <NavLink href="/reports" title="รายงาน"><span className="nav-icon" aria-hidden="true"><Icon name="chart" size={20} /></span><span className="nav-label">รายงาน</span></NavLink>}
         {isAdmin && <NavLink href="/sensitive-log" title="ประวัติแชทลับ"><span className="nav-icon" aria-hidden="true"><Icon name="lock" size={20} /></span><span className="nav-label">ประวัติแชทลับ</span></NavLink>}
         {canOpenSettings(me.role) && <NavLink href="/settings" title="ตั้งค่า"><span className="nav-icon" aria-hidden="true"><Icon name="settings" size={20} /></span><span className="nav-label">ตั้งค่า</span></NavLink>}

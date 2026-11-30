@@ -2446,3 +2446,57 @@ button.lab-card { cursor: pointer; }
 .provider-row .provider-row-name { flex: 1 1 0; min-width: 0; }
 .report-switch .tabs.wide { padding-top: 4px; }
 .report-title { margin: 0; font-size: 16px; }
+
+/* ใบรับเงินมัดจำ (หน้าสาธารณะ): กระดาษขาวดำเสมอ ไม่ตามธีม · จอมือถือ + พิมพ์เครื่องพิมพ์ความร้อน 80mm */
+.dep-receipt-page { min-height: 100vh; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px 12px; background: var(--bg); }
+.dep-receipt { width: min(380px, 100%); background: white; color: rgb(17, 17, 17); border-radius: 12px; padding: 20px 18px; box-shadow: 0 4px 20px rgba(0, 0, 0, .08); font-size: 14px; }
+.dep-r-head { text-align: center; display: flex; flex-direction: column; gap: 2px; padding-bottom: 12px; border-bottom: 1px dashed rgb(153, 153, 153); }
+.dep-r-clinic { font-weight: 700; font-size: 16px; }
+.dep-r-small { font-size: 12px; color: rgb(68, 68, 68); }
+.dep-r-head h1 { margin: 10px 0 0; font-size: 18px; }
+.dep-r-rows { margin: 12px 0; display: flex; flex-direction: column; gap: 6px; }
+.dep-r-rows > div { display: flex; justify-content: space-between; gap: 12px; }
+.dep-r-rows dt { color: rgb(85, 85, 85); flex-shrink: 0; }
+.dep-r-rows dd { margin: 0; text-align: right; font-weight: 500; }
+.dep-r-amount { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0 4px; border-top: 1px dashed rgb(153, 153, 153); }
+.dep-r-amount b { font-size: 20px; }
+.dep-r-words { text-align: right; font-size: 13px; color: rgb(51, 51, 51); }
+.dep-r-status { margin-top: 10px; padding: 6px 8px; border: 1px solid rgb(17, 17, 17); text-align: center; font-weight: 600; }
+.dep-r-note { margin: 12px 0 0; font-size: 12px; color: rgb(85, 85, 85); text-align: center; }
+.dep-r-sign { display: flex; align-items: flex-end; gap: 8px; margin-top: 28px; font-size: 13px; }
+.dep-r-line { flex: 1; border-bottom: 1px solid rgb(17, 17, 17); height: 1px; }
+@media print {
+  @page { size: 80mm auto; margin: 0; }
+  .dep-receipt-page { padding: 0; background: white; display: block; min-height: 0; }
+  .dep-receipt { width: 80mm; box-shadow: none; border-radius: 0; padding: 4mm 3mm; }
+  .dep-r-print { display: none !important; }
+}
+
+/* เงินมัดจำ: หน้า + แผงขวา + กล่องในแชท */
+.dep-m-head { display: none; }
+.dep-head { justify-content: space-between; }
+@media (max-width: 899px) {
+  .dep-m-head { display: flex; }
+  .dep-head h1 { display: none; }
+  .dep-head { justify-content: flex-end; }
+}
+.dep-status { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--hover); color: var(--muted-strong); }
+.dep-status.open { background: var(--blue-soft); color: var(--blue); }
+.dep-status.used { background: var(--green-soft, var(--hover)); color: var(--green-ink, var(--ink)); }
+.dep-status.refunded { background: var(--hover); color: var(--muted); text-decoration: line-through; }
+.dep-table td, .dep-table th { white-space: nowrap; }
+.dep-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.dep-side-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+.dep-side-row:hover { background: var(--hover); }
+.dep-side-no { font-weight: 600; }
+.dep-side-amt { flex: 1; text-align: right; font-variant-numeric: tabular-nums; }
+.dep-from-slip { display: block; font-size: 12px; min-height: 24px; padding: 0; margin-top: 4px; }
+.dep-dup { padding: 8px 10px; border: 1px solid var(--danger-border); border-radius: 8px; color: var(--red-ink); font-size: 13px; }
+.dep-check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.dep-amount { font-size: 20px; font-weight: 700; }
+.dep-dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; margin: 0; font-size: 14px; }
+.dep-dl dt { color: var(--muted); }
+.dep-dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.dep-view { display: flex; flex-direction: column; gap: 14px; }
+.dep-events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.dep-events li { display: flex; justify-content: space-between; gap: 8px; }

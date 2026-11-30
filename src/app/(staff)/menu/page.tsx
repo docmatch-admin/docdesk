@@ -24,6 +24,7 @@ export default async function MenuPage() {
   const lab = chatStaff ? await labUnmatchedCount().catch(() => 0) : 0;
   const links: { href: string; icon: IconName; label: string; show: boolean; badge?: React.ReactNode }[] = [
     { href: "/lab-results", icon: "flask", label: "ผลแล็บ", show: chatStaff, badge: <LabBadge initial={lab} channel="lab-badge-menu" /> },
+    { href: "/deposits", icon: "receipt", label: "เงินมัดจำ", show: chatStaff },
     { href: "/reports", icon: "chart", label: "รายงาน", show: chatStaff },
     { href: "/sensitive-log", icon: "lock", label: "ประวัติแชทลับ", show: isAdmin },
     { href: "/knowledge", icon: "book", label: "ฐานข้อมูล & คำตอบ", show: isAdmin },
