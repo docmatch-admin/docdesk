@@ -2006,10 +2006,10 @@ test("template วัคซีน (migration 071): ตับอักเสบ�
   // วันนี้ฉีดเข็ม 2 (เข็ม 1 ฉีด 1 ต.ค.): เข็ม 3 นับจากเข็ม 1
   assert.deepEqual(rules.planFromTemplate(hepB, 2, "2026-11-30", "2026-10-01").map((p) => [p.label, p.date]), [["เข็ม 3", "2027-04-01"]]);
 
-  assert.deepEqual(rules.planFromTemplate(items("IPC"), 1, "2026-11-30", null).map((p) => [p.label, p.date]), [["D3", "2026-12-03"], ["D7", "2026-12-07"]]);
-  assert.deepEqual(rules.planFromTemplate(items("Zagreb"), 1, "2026-11-30", null).map((p) => [p.label, p.date]), [["D7", "2026-12-07"], ["D21", "2026-12-21"]]);
-  // วันนี้ฉีด D3 (เข็ม 2) ของ TRC-ID: D7, D28 นับจาก D0
-  assert.deepEqual(rules.planFromTemplate(items("TRC-ID"), 2, "2026-12-03", "2026-11-30").map((p) => [p.label, p.date]), [["D7", "2026-12-07"], ["D28", "2026-12-28"]]);
+  assert.deepEqual(rules.planFromTemplate(items("IPC"), 1, "2026-11-30", null).map((p) => [p.label, p.date]), [["เข็ม 2", "2026-12-03"], ["เข็ม 3", "2026-12-07"]]);
+  assert.deepEqual(rules.planFromTemplate(items("Zagreb"), 1, "2026-11-30", null).map((p) => [p.label, p.date]), [["เข็ม 2", "2026-12-07"], ["เข็ม 3", "2026-12-21"]]);
+  // วันนี้ฉีดเข็ม 2 (วันที่ 3) ของ TRC-ID: เข็ม 3, 4 นับจากเข็ม 1
+  assert.deepEqual(rules.planFromTemplate(items("TRC-ID"), 2, "2026-12-03", "2026-11-30").map((p) => [p.label, p.date]), [["เข็ม 3", "2026-12-07"], ["เข็ม 4", "2026-12-28"]]);
 
   const form = readFileSync("src/app/(staff)/appointments/appointment-form.tsx", "utf8");
   assert.match(form, /if \(!id\) \{ if \(had\) \{ setBlocks\(\[\]\); setFirstLabel\(""\); \} return; \}/, "ไม่ใช้ = ล้างนัดที่ระบบลง");
@@ -2038,6 +2038,8 @@ test("template ชุดนัด: items ที่เป็นข้อควา
 
   const sql = readFileSync("supabase/migrations/072_vaccine_series_repair.sql", "utf8");
   assert.match(sql, /jsonb_typeof\(e\.v\) = 'string' then \(e\.v #>> '\{\}'\)::jsonb/);
+  assert.match(sql, /to_jsonb\('เข็ม ' \|\| e\.ord::text\)/, "พิษสุนัขบ้า: D0/D3 → เข็ม 1, 2");
+  assert.doesNotMatch(readFileSync("supabase/migrations/071_vaccine_series_templates.sql", "utf8"), /"label":"D[0-9]+"/, "071 ไม่มีชื่อ D0/D3 แล้ว");
   const s071 = readFileSync("supabase/migrations/071_vaccine_series_templates.sql", "utf8");
   assert.doesNotMatch(s071, /"from":"(first|previous)"\}'(,|\))/, "071 ใส่ ::jsonb ทุกเข็มใน jsonb_build_array");
   const tpl = readFileSync("src/app/(staff)/settings/series-templates.tsx", "utf8");

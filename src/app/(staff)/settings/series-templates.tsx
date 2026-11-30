@@ -79,7 +79,7 @@ export function SeriesTemplates() {
         <input aria-label="วัคซีน" placeholder="วัคซีน เช่น พิษสุนัขบ้า (เว้นว่าง = template ทั่วไป)" value={editing.vaccine ?? ""} onChange={(e) => setEditing({ ...editing, vaccine: e.target.value })} style={{ flex: 1, width: "auto" }} />
         <input aria-label="ตัวย่อสูตร" placeholder="ตัวย่อสูตร เช่น IPC" value={editing.code ?? ""} maxLength={30} onChange={(e) => setEditing({ ...editing, code: e.target.value })} style={{ width: 150 }} />
       </div>
-      <input aria-label="ใช้กับใคร" placeholder="ใช้กับใคร / หมายเหตุ เช่น PEP · ID 2 จุด D0, D3, D7" value={editing.note ?? ""} maxLength={120} onChange={(e) => setEditing({ ...editing, note: e.target.value })} />
+      <input aria-label="ใช้กับใคร" placeholder="ใช้กับใคร / หมายเหตุ เช่น PEP · ฉีดเข้าผิวหนัง 2 จุด วันที่ 0, 3, 7" value={editing.note ?? ""} maxLength={120} onChange={(e) => setEditing({ ...editing, note: e.target.value })} />
       {editing.items.map((it, i) => (
         <div key={i} className="preset-row">
           <input aria-label={`ชื่อนัดที่ ${i + 1}`} value={it.label} onChange={(e) => setItem(i, { label: e.target.value })} style={{ width: 110 }} />

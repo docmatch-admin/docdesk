@@ -31,16 +31,16 @@ begin
   ('วัคซีนไข้หวัดใหญ่ เด็กฉีดครั้งแรก', 'ไข้หวัดใหญ่', 'Child 2 doses', 'เด็ก 6 เดือน–8 ปี ฉีดครั้งแรก', p,
     jsonb_build_array(d0, '{"label":"เข็ม 2","offset_value":4,"offset_unit":"week","from":"first"}'::jsonb), 1050, true),
   -- พิษสุนัขบ้า (WHO position paper 2018 · TRC = สูตรสภากาชาดไทยที่ยังใช้ในไทย)
-  ('พิษสุนัขบ้า PEP · IPC', 'พิษสุนัขบ้า', 'IPC', 'PEP · ID 2 จุด D0, D3, D7', p,
-    '[{"label":"D0","offset_value":0,"offset_unit":"day","from":"first"},{"label":"D3","offset_value":3,"offset_unit":"day","from":"first"},{"label":"D7","offset_value":7,"offset_unit":"day","from":"first"}]', 1060, true),
-  ('พิษสุนัขบ้า PEP · TRC-ID', 'พิษสุนัขบ้า', 'TRC-ID', 'PEP · ID 2 จุด D0, D3, D7, D28', p,
-    '[{"label":"D0","offset_value":0,"offset_unit":"day","from":"first"},{"label":"D3","offset_value":3,"offset_unit":"day","from":"first"},{"label":"D7","offset_value":7,"offset_unit":"day","from":"first"},{"label":"D28","offset_value":28,"offset_unit":"day","from":"first"}]', 1061, true),
-  ('พิษสุนัขบ้า PEP · Essen', 'พิษสุนัขบ้า', 'Essen', 'PEP · IM D0, D3, D7, D14', p,
-    '[{"label":"D0","offset_value":0,"offset_unit":"day","from":"first"},{"label":"D3","offset_value":3,"offset_unit":"day","from":"first"},{"label":"D7","offset_value":7,"offset_unit":"day","from":"first"},{"label":"D14","offset_value":14,"offset_unit":"day","from":"first"}]', 1062, true),
-  ('พิษสุนัขบ้า PEP · Zagreb', 'พิษสุนัขบ้า', 'Zagreb', 'PEP · IM 2-1-1 (D0 ฉีด 2 จุด) D0, D7, D21', p,
-    '[{"label":"D0","offset_value":0,"offset_unit":"day","from":"first"},{"label":"D7","offset_value":7,"offset_unit":"day","from":"first"},{"label":"D21","offset_value":21,"offset_unit":"day","from":"first"}]', 1063, true),
-  ('พิษสุนัขบ้า PrEP', 'พิษสุนัขบ้า', 'PrEP', 'ฉีดป้องกันล่วงหน้า D0, D7', p,
-    '[{"label":"D0","offset_value":0,"offset_unit":"day","from":"first"},{"label":"D7","offset_value":7,"offset_unit":"day","from":"first"}]', 1064, true),
-  ('พิษสุนัขบ้า กระตุ้น (เคยฉีดครบ)', 'พิษสุนัขบ้า', 'Booster', 'เคยฉีดครบมาก่อน ถูกกัดซ้ำ D0, D3', p,
-    '[{"label":"D0","offset_value":0,"offset_unit":"day","from":"first"},{"label":"D3","offset_value":3,"offset_unit":"day","from":"first"}]', 1065, true);
+  ('พิษสุนัขบ้า PEP · IPC', 'พิษสุนัขบ้า', 'IPC', 'PEP · ฉีดเข้าผิวหนัง 2 จุด วันที่ 0, 3, 7', p,
+    '[{"label":"เข็ม 1","offset_value":0,"offset_unit":"day","from":"first"},{"label":"เข็ม 2","offset_value":3,"offset_unit":"day","from":"first"},{"label":"เข็ม 3","offset_value":7,"offset_unit":"day","from":"first"}]', 1060, true),
+  ('พิษสุนัขบ้า PEP · TRC-ID', 'พิษสุนัขบ้า', 'TRC-ID', 'PEP · ฉีดเข้าผิวหนัง 2 จุด วันที่ 0, 3, 7, 28', p,
+    '[{"label":"เข็ม 1","offset_value":0,"offset_unit":"day","from":"first"},{"label":"เข็ม 2","offset_value":3,"offset_unit":"day","from":"first"},{"label":"เข็ม 3","offset_value":7,"offset_unit":"day","from":"first"},{"label":"เข็ม 4","offset_value":28,"offset_unit":"day","from":"first"}]', 1061, true),
+  ('พิษสุนัขบ้า PEP · Essen', 'พิษสุนัขบ้า', 'Essen', 'PEP · ฉีดเข้ากล้าม วันที่ 0, 3, 7, 14', p,
+    '[{"label":"เข็ม 1","offset_value":0,"offset_unit":"day","from":"first"},{"label":"เข็ม 2","offset_value":3,"offset_unit":"day","from":"first"},{"label":"เข็ม 3","offset_value":7,"offset_unit":"day","from":"first"},{"label":"เข็ม 4","offset_value":14,"offset_unit":"day","from":"first"}]', 1062, true),
+  ('พิษสุนัขบ้า PEP · Zagreb', 'พิษสุนัขบ้า', 'Zagreb', 'PEP · ฉีดเข้ากล้าม 2-1-1 (เข็มแรกฉีด 2 จุด) วันที่ 0, 7, 21', p,
+    '[{"label":"เข็ม 1","offset_value":0,"offset_unit":"day","from":"first"},{"label":"เข็ม 2","offset_value":7,"offset_unit":"day","from":"first"},{"label":"เข็ม 3","offset_value":21,"offset_unit":"day","from":"first"}]', 1063, true),
+  ('พิษสุนัขบ้า PrEP', 'พิษสุนัขบ้า', 'PrEP', 'ฉีดป้องกันล่วงหน้า วันที่ 0, 7', p,
+    '[{"label":"เข็ม 1","offset_value":0,"offset_unit":"day","from":"first"},{"label":"เข็ม 2","offset_value":7,"offset_unit":"day","from":"first"}]', 1064, true),
+  ('พิษสุนัขบ้า กระตุ้น (เคยฉีดครบ)', 'พิษสุนัขบ้า', 'Booster', 'เคยฉีดครบมาก่อน ถูกกัดซ้ำ วันที่ 0, 3', p,
+    '[{"label":"เข็ม 1","offset_value":0,"offset_unit":"day","from":"first"},{"label":"เข็ม 2","offset_value":3,"offset_unit":"day","from":"first"}]', 1065, true);
 end $$;
