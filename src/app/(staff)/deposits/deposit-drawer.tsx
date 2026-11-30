@@ -189,7 +189,7 @@ function DepositView({ id, isAdmin, onChanged }: { id: string; isAdmin: boolean;
         <dt>ออกโดย</dt><dd>{who(d.issued_by)} · {depositDateTime(d.created_at)}</dd>
       </dl>
 
-      <div className="drawer-actions">
+      <div className="drawer-actions deposit-actions">
         <a className="btn primary" href={`${data.publicUrl}?print=1`} target="_blank" rel="noreferrer">พิมพ์ใบรับเงิน</a>
         <button type="button" className="btn outline" onClick={() => { navigator.clipboard?.writeText(data.publicUrl).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }}>{copied ? "คัดลอกแล้ว" : "คัดลอกลิงก์"}</button>
         <button type="button" className="btn outline" disabled={d.status !== "open"} title={d.status !== "open" ? "โยกได้เฉพาะมัดจำที่ค้างอยู่" : "ลูกค้าเลื่อนนัด มัดจำยังค้างอยู่"} onClick={() => setMode("move")}>โยกไปนัดใหม่</button>
