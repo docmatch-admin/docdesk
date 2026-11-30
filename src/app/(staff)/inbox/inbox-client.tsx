@@ -601,6 +601,15 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
 
   const cancelClosing = useCallback(() => setClosing(false), []);
   const flash = (s: string) => { setToast(s); setTimeout(() => setToast(""), 2500); };
+  /** ปุ่มออกใบในแผงขวา: ใช้รูปล่าสุดที่ลูกค้าส่งใน 7 วันเป็นสลิปให้ AI อ่าน (ไม่มีรูป = กรอกเอง) */
+  const latestSlipId = (): string | null => {
+    const since = Date.now() - 7 * 86_400_000;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.direction === "in" && m.media_type === "image" && m.media_path && Date.parse(m.created_at) >= since) return m.id;
+    }
+    return null;
+  };
   /** ค่าเริ่มต้นของใบรับมัดจำ: คนไข้ที่ผูกกับแชท → นัดถัดไป หรือคำขอจองที่ยังไม่ลงนัด */
   const depositDefaults = (slipMessageId: string | null): DepositDefaults => {
     const p = apptSummary?.patient ?? null;
@@ -1331,7 +1340,7 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
               <WebBookingCard messages={messages} conversationId={selected.id} bookedDates={apptSummary?.dates ?? []} latestApptAt={apptSummary?.latestCreatedAt ?? null} blurred={blurred}
                 onError={flash} onSaved={() => { loadBookings(selected.id); scheduleWork(); }} />
               <DepositsBlock conversationId={selected.id} blurred={blurred} reloadKey={depositReload}
-                onNew={() => setDeposit({ defaults: depositDefaults(null) })} onOpen={(id) => setDeposit({ id })} />
+                onNew={() => setDeposit({ defaults: depositDefaults(latestSlipId()) })} onOpen={(id) => setDeposit({ id })} />
               <AppointmentsBlock onSummary={setApptSummary} conversationId={selected.id} contactName={selected.contacts?.patient_full_name || selected.contacts?.display_name || null} blurred={blurred} isAdmin={isAdmin}
                 onMessage={flash} onChanged={() => { loadBookings(selected.id); scheduleWork(); }}
                 footer={<LabResultsBlock conversationId={selected.id} blurred={blurred} />} />
