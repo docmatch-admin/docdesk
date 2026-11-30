@@ -124,15 +124,19 @@ export function PurposePresets({ initial = [] }: { initial?: Preset[] } = {}) {
           </div>
         ))}
         {adding ? (
-          <form className="slist-row preset-row slist-add-form" onSubmit={add} onKeyDown={(e) => { if (e.key === "Escape") { setAdding(false); setDraft({ name: "", default_days: "", reminder_extra_text: "" }); } }}>
+          <form className="slist-add-form" onSubmit={add} onKeyDown={(e) => { if (e.key === "Escape") { setAdding(false); setDraft({ name: "", default_days: "", reminder_extra_text: "" }); } }}>
+            <div className="slist-row preset-row">
             <span className="drag-handle placeholder" aria-hidden="true" />
             <input autoFocus className="slist-input name" aria-label="ชื่อเหตุผลนัดใหม่" placeholder="เหตุผลนัดใหม่" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
             <input className="slist-input days" aria-label="นัดอีกกี่วัน" type="number" min={1} placeholder="วัน" value={draft.default_days} onChange={(e) => setDraft({ ...draft, default_days: e.target.value })} />
             <input className="slist-input extra" aria-label="การปฏิบัติตัว" placeholder="การปฏิบัติตัว" value={draft.reminder_extra_text} onChange={(e) => setDraft({ ...draft, reminder_extra_text: e.target.value })} />
-            <span className="slist-add-actions">
+            <span className="switch-spacer" aria-hidden="true" />
+            <span className="row-menu-spacer" aria-hidden="true" />
+            </div>
+            <div className="slist-add-actions">
               <button className="btn primary small" disabled={!draft.name.trim()}>เพิ่ม</button>
               <button type="button" className="btn ghost small" onClick={() => { setAdding(false); setDraft({ name: "", default_days: "", reminder_extra_text: "" }); }}>ยกเลิก</button>
-            </span>
+            </div>
           </form>
         ) : <button type="button" className="slist-add" onClick={() => setAdding(true)}>+ เพิ่มเหตุผลนัด</button>}
         <span className="sr-only" aria-live="polite">{sort.announce}</span>

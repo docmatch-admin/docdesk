@@ -4,10 +4,10 @@ import { thaiDateTime } from "@/lib/time-format";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  canRestore, CANCEL_REASON_LABEL, DELIVERY_LABEL, deliveryState, isEditable, STATUS_LABEL, thaiFullDate, thaiMediumDate as thaiShortDateFull, timePhrase, timeShort,
+  canRestore, CANCEL_REASON_LABEL, doseGiven, DELIVERY_LABEL, deliveryState, isEditable, STATUS_LABEL, thaiFullDate, thaiMediumDate as thaiShortDateFull, timePhrase, timeShort,
   type Appointment, type CancelReason,
 } from "@/lib/appointment-rules";
-import { repeatReason, type RepeatInterval } from "@/lib/appointment-repeat";
+import { repeatReason } from "@/lib/appointment-repeat";
 import { Icon } from "../icons";
 import { AppointmentForm, deliveryText, draftOf, type AppointmentDraft } from "./appointment-form";
 import { LinkedAccounts, type LinkedAccountRow } from "./linked-accounts";
@@ -118,15 +118,15 @@ export function AppointmentDrawer({ id, canOpenChat, isAdmin = false, initialMod
     onChanged(`ยกเลิกนัดแล้ว${j.cancelled > 1 ? ` ${j.cancelled} นัด` : ""}${j.delivery ? ` · ${deliveryText(j.delivery)}` : " · ไม่ได้ส่งข้อความ (ลงนัดผิด)"}`);
   }
 
-  /** นัดซ้ำ: เปิดฟอร์มนัดใหม่ด้วยข้อมูลเดิม วัน = วันนัดนี้ + ระยะเดิม (ไม่รู้ระยะ = ให้เลือกวันเอง) */
+  /** นัดซ้ำ (เฉพาะนัดที่มาแล้ว): ฟอร์มนัดใหม่ข้อมูลเดิม วัน = วันที่มา + ระยะนัดเดิม */
   async function startRepeat() {
     if (!data) return;
     setErr("");
     const r = await fetch(`/api/appointments/repeat?for=${id}`, { cache: "no-store" });
-    const j = (await r.json().catch(() => ({}))) as { suggestion?: { date: string; interval: RepeatInterval } | null };
+    const j = (await r.json().catch(() => ({}))) as { suggestion?: { date: string; days: number } | null };
     const s = j.suggestion;
     const draft = { ...draftOf(data.appointment), appoint_date: s?.date ?? "", note: "" };
-    setRepeatDraftValue({ draft, hint: s ? repeatReason(s.interval, data.appointment.purpose_text ?? "") : "ยังไม่รู้ระยะนัดเดิม เลือกวันนัดเอง" });
+    setRepeatDraftValue({ draft, hint: s ? repeatReason(s.days) : "ไม่รู้ระยะนัดเดิม เลือกวันนัดเอง" });
     setMode("repeat");
   }
 
@@ -236,7 +236,7 @@ export function AppointmentDrawer({ id, canOpenChat, isAdmin = false, initialMod
                 </dl>
                 <div className="drawer-actions">
                   {editable && <button type="button" className="btn primary" onClick={() => { setErr(""); setMode("edit"); }}>แก้ไข</button>}
-                  {a.status !== "cancelled" && a.hn && <button type="button" className="btn outline" onClick={startRepeat}>นัดซ้ำ</button>}
+                  {a.status === "attended" && a.hn && !a.series_id && <button type="button" className="btn outline" onClick={startRepeat}>นัดซ้ำ</button>}
                   {editable && <button type="button" className="btn outline danger" onClick={() => { setErr(""); setMode("cancel"); }}>ยกเลิกนัด</button>}
                   {canRestore(a) && <button type="button" className="btn outline" disabled={busy} onClick={restore}>กู้คืนนัด</button>}
                   {a.status !== "cancelled" && <Link className="btn ghost" href={`/appointments/${a.id}/print?reprint=1`}>พิมพ์ใบนัดซ้ำ</Link>}
@@ -278,7 +278,7 @@ export function AppointmentDrawer({ id, canOpenChat, isAdmin = false, initialMod
                 <ol>
                   {series.map((x) => (
                     <li key={x.id} className={x.id === a.id ? "current" : ""}>
-                      {x.series_done
+                      {doseGiven(x)
                         ? <>✓ <b>{x.series_label}</b> · {thaiShortDateFull(x.appoint_date)}<span className="muted small"> · ฉีดแล้ว</span></>
                         : <><b>{x.series_label}</b> · {thaiShortDateFull(x.appoint_date)} · {timeShort(x)} น.<span className="muted small"> · {STATUS_LABEL[x.status]}</span></>}
                     </li>

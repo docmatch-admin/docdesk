@@ -55,6 +55,9 @@ export interface Appointment {
   created_at?: string;
 }
 
+/** เข็มในชุดที่ฉีดแล้ว: ลงย้อนหลังตอนทำนัด (series_done) หรือคนไข้มาตามนัดแล้ว */
+export const doseGiven = (a: Pick<Appointment, "series_done" | "status">) => !!a.series_done || a.status === "attended";
+
 /** เหตุผลยกเลิก: ลงนัดผิดไม่ส่งข้อความแจ้งคนไข้ */
 export type CancelReason = "patient" | "doctor" | "mistake" | "other";
 export const CANCEL_REASON_LABEL: Record<CancelReason, string> = {

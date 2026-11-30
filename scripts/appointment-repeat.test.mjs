@@ -4,20 +4,20 @@ import { test } from "node:test";
 import { fake } from "./fakes/hooks.mjs";
 
 await import(fake("admin"));
+const { repeatDate, repeatDays } = await import("../src/lib/appointment-repeat.ts");
 
-const { repeatDate, repeatInterval } = await import("../src/lib/appointment-repeat.ts");
-
-test("ใช้ระยะจากนัดก่อนหน้า", () => {
-  assert.deepEqual(repeatInterval({ thisDate: "2026-11-30", prevDate: "2026-09-01" }), { days: 90, source: "previous" });
+test("ระยะ = วันที่ลงนัดถึงวันนัด (ยาคุม 3 เดือน)", () => {
+  assert.equal(repeatDays("2026-09-01", "2026-11-30"), 90);
 });
-test("ไม่มีนัดก่อน ใช้ default_days ของเหตุผลนัด (ยาคุม 3 เดือน)", () => {
-  assert.deepEqual(repeatInterval({ thisDate: "2026-11-30", presetDays: 90 }), { days: 90, source: "preset" });
+test("ไม่รู้วันที่ลงนัด = ไม่มีนัดซ้ำ", () => {
+  assert.equal(repeatDays(null, "2026-11-30"), null);
 });
-test("ระยะสั้นกว่า 7 วันไม่เด้งอัตโนมัติ", () => {
-  assert.equal(repeatInterval({ thisDate: "2026-11-30", prevDate: "2026-11-27", createdDate: "2026-11-27" }), null);
+test("ระยะสั้นกว่า 7 วันไม่เด้งอัตโนมัติ แต่ปุ่มกดเองใช้ได้", () => {
+  assert.equal(repeatDays("2026-11-27", "2026-11-30"), null);
+  assert.equal(repeatDays("2026-11-27", "2026-11-30", 1), 3);
 });
-test("ปุ่มกดเอง ใช้ระยะที่ลงนัดไว้ล่วงหน้าได้", () => {
-  assert.deepEqual(repeatInterval({ thisDate: "2026-11-30", createdDate: "2026-11-27", allowBooked: true }), { days: 3, source: "booked" });
+test("นัดวันเดียวกับที่ลงนัด ไม่มีระยะ", () => {
+  assert.equal(repeatDays("2026-11-30", "2026-11-30", 1), null);
 });
 test("วันนัดครั้งต่อไป = วันที่มา + ระยะ", () => {
   assert.equal(repeatDate("2026-11-30", 90), "2027-02-28");

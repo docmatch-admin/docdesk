@@ -56,9 +56,9 @@ export function ReportsClient() {
   }
 
   return (
-    <div className="page">
+    <div>
       <div className="page-toolbar">
-        <h1>รายงานแท็ก</h1>
+        <h2 className="report-title">รายงานแท็ก</h2>
         <div className="page-toolbar-actions">
           <a className="btn ghost" href={exportUrl} download>⬇ ส่งออก CSV</a>
         </div>

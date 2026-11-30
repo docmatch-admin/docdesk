@@ -4,7 +4,7 @@ import {
   parseRescheduleChoice, rescheduleData, callQueueKind, type CallQueueKind, rescheduleDays, dayButtonLabel, slotButtonLabel, callMeLabel, localDate, slotsForDate, thaiFullDate, templateItems, withAllDay,
   type RescheduleChoice, type LanguagePack,
   reminderDecision, TEST_APPOINTMENT_ID, thaiShortDate, timeShort, weekdayOf,
-  canRestore, CANCEL_REASON_LABEL, DELIVERY_SKIP_TEXT, type DeliverySkip, defaultSeriesLabel, notifiesOnCancel, shiftFollowing,
+  canRestore, CANCEL_REASON_LABEL, doseGiven, DELIVERY_SKIP_TEXT, type DeliverySkip, defaultSeriesLabel, notifiesOnCancel, shiftFollowing,
   type Appointment, type AppointmentSettings, type AppointmentStatus, type CancelReason, type ClinicSchedule, type ClinicSlot, type Lang, type MessageInput, type MessageKind,
 } from "./appointment-rules";
 import { timeRange } from "./time-format";
@@ -337,7 +337,7 @@ export async function loadSeries(seriesId: string): Promise<Appointment[]> {
 const seriesView = (items: Appointment[]): NonNullable<MessageInput["series"]> =>
   items.filter((a) => a.status !== "cancelled").map((a) => ({
     label: a.series_label || defaultSeriesLabel(a.series_seq ?? 1),
-    appoint_date: a.appoint_date, time_mode: a.time_mode, time_start: a.time_start, time_end: a.time_end, done: !!a.series_done,
+    appoint_date: a.appoint_date, time_mode: a.time_mode, time_start: a.time_start, time_end: a.time_end, done: doseGiven(a),
   }));
 
 /** เข็ม N จาก M (นับเฉพาะนัดที่ไม่ได้ยกเลิก) */

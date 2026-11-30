@@ -47,15 +47,15 @@ export function ProviderSettings({ initial }: { initial?: Provider[] } = {}) {
     <SetGroup title="ผู้นัด (แพทย์)" area="providers" side={!loadErr && <span className="chip">แสดง {shown}/{rows.length}</span>}
       info={`แก้ชื่อได้ (นัดเดิมยังเก็บชื่อเดิม) · รายชื่อมาจากชื่อแพทย์ใน visit ของ iService ที่ระบบดึงมา และชื่อที่เคยใช้ในนัด อัปเดตทุกครั้งที่ดึง visit · ไม่พบเกิน ${PROVIDER_STALE_DAYS} วันจะซ่อนเอง ปิด/เปิดเองได้ (มีผลทันที)`}>
       {(loadErr || msg) && <p className="error small slist-msg" role="alert">{loadErr || msg}</p>}
-      <ListSection columns={<span>แสดงในฟอร์ม</span>}>
+      <ListSection aligned columns={<><span className="c-handle" /><span className="c-grow">ชื่อแพทย์</span><span className="c-seen">พบล่าสุด</span><span className="c-switch">แสดง</span><span className="c-menu" /></>}>
         {rows.length === 0 && !loadErr && <p className="muted small slist-msg">ยังไม่มีรายชื่อ — จะเพิ่มเองเมื่อระบบดึง visit วันนี้จาก iService</p>}
         {rows.map((p) => {
           const visible = providerVisible(p);
           const auto = p.active === null;
           return (
-            <div key={p.name} className={`slist-row ${visible ? "" : "off"}`} role="listitem">
+            <div key={p.name} className={`slist-row provider-row ${visible ? "" : "off"}`} role="listitem">
+              <span className="drag-handle placeholder" aria-hidden="true" />
               <ProviderNameInput key={p.name} provider={p} onRename={rename} />
-              <span className="slist-spacer" />
               <span className="provider-row-seen">
                 พบล่าสุด {thaiShortDate(new Date(p.last_seen_at).toLocaleDateString("sv-SE", { timeZone: "Asia/Bangkok" }))}
                 {auto ? (visible ? "" : ` · ซ่อนอัตโนมัติ (เกิน ${PROVIDER_STALE_DAYS} วัน)`) : " · ตั้งเอง"}

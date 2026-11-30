@@ -1,4 +1,4 @@
-import { englishDate, thaiFullDate, thaiMediumDate, thaiClock, type Appointment } from "./appointment-rules";
+import { doseGiven, englishDate, thaiFullDate, thaiMediumDate, thaiClock, type Appointment } from "./appointment-rules";
 
 /**
  * ใบนัด thermal 80mm: ไทยหรืออังกฤษ ไม่ปนกันในใบเดียว
@@ -115,11 +115,11 @@ export function slipView(d: SlipData, lang: SlipLang, en: SlipTexts = {}): SlipV
   let seriesNote: string | null = null;
   if (series) {
     seriesRows = series.map((x) => ({
-      label: `${x.series_done ? "✓ " : ""}${doseLabel(x.series_label || "", lang)}`,
-      when: x.series_done
+      label: `${doseGiven(x) ? "✓ " : ""}${doseLabel(x.series_label || "", lang)}`,
+      when: doseGiven(x)
         ? (th ? `ฉีดแล้ว ${thaiMediumDate(x.appoint_date)}` : `Given ${englishShortDate(x.appoint_date)}`)
         : `${th ? thaiMediumDate(x.appoint_date) : englishMediumDate(x.appoint_date)} · ${isSlot(x) ? range(x, lang) : clock(x.time_start, lang)}`,
-      done: !!x.series_done,
+      done: doseGiven(x),
       current: x.id === a.id,
     }));
     // เวลาอยู่ในตารางแต่ละแถวแล้ว ไม่ต้องมีบรรทัดสรุปช่วงเวลาใต้ตาราง

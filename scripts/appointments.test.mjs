@@ -1700,7 +1700,7 @@ test("หน้าตั้งค่ามาตรฐาน: เมนูหม
   assert.match(css, /\.settings-savebar \{ position: sticky; bottom: 0;[^}]*background: var\(--card\); border-top: 1px solid var\(--line\);/);
   assert.doesNotMatch(css, /settings-masonry|backdrop-filter: blur\(6px\)/);
   assert.match(css, /\.set-table td, \.set-table tbody th \{ height: 46px;/);
-  for (const v of ["--fs-page-title: 20px", "--fs-card-title: 16px", "--fs-group: 15px", "--fs-label: 14px", "--fs-body: 14px", "--fs-help: 13px", "--fs-badge: 12px", "--field-h: 38px", "--field-px: 12px", "--gap-label: 4px", "--gap-field: 12px", "--gap-group: 20px", "--check-size: 18px"]) assert.ok(css.includes(v), v);
+  for (const v of ["--fs-page-title: 22px", "--fs-card-title: 16px", "--fs-group: 15px", "--fs-label: 14px", "--fs-body: 14px", "--fs-help: 13px", "--fs-badge: 12px", "--field-h: 40px", "--field-px: 12px", "--gap-label: 4px", "--gap-field: 12px", "--gap-group: 20px", "--check-size: 18px"]) assert.ok(css.includes(v), v);
   const scoped = css.split(/\r?\n/).filter((l) => /^\.(set-|health-|line-usage|ai-models|var-chip|info-tip|tiny-note|settings-|preset-table|hours-grid)/.test(l.trim()));
   assert.deepEqual(scoped.filter((l) => /font-size: [\d.]+px/.test(l) && !/^\.settings-page \.set-group2-head h2/.test(l.trim())), []);
 });
@@ -1766,7 +1766,7 @@ test("รายการแถวกะทัดรัด: แท็กเป็
   assert.match(tags, /<DragHandle/);
   assert.doesNotMatch(tags, /aria-label=\{`เลื่อน .* (ขึ้น|ลง)`\}/, "ไม่มีปุ่มลูกศรขึ้น/ลง");
   assert.match(tags, /<Switch checked=\{t\.active\} hideLabel/);
-  assert.match(tags, /columns=\{<span>เปิดใช้<\/span>\}/, "หัวคอลัมน์บอกครั้งเดียว");
+  assert.match(tags, /columns=\{<><span className="c-switch">เปิดใช้<\/span><span className="c-menu" \/><\/>\}/, "หัวคอลัมน์บอกครั้งเดียว อยู่เหนือสวิตช์");
   assert.doesNotMatch(tags, /> เปิดใช้</);
   assert.match(tags, /\+ เพิ่มแท็ก/);
   assert.match(tags, /\+ เพิ่มกฎ/);
@@ -1780,7 +1780,13 @@ test("รายการแถวกะทัดรัด: แท็กเป็
   assert.match(presets, /<Switch checked=\{r\.active\} hideLabel/);
   assert.doesNotMatch(presets, /preset-table/);
   const css = readFileSync("src/app/globals.css", "utf8");
-  assert.match(css, /\.slist-group \{ max-width: 720px;/);
+  // รายการกว้างเต็มคอลัมน์ ขอบขวาตรงกับส่วนอื่นของหน้าตั้งค่า · แถวเพิ่มใหม่โครงเดียวกับแถวรายการ ปุ่มอยู่บรรทัดล่าง
+  assert.doesNotMatch(css, /\.slist-group \{ max-width/);
+  for (const f of ["appointment-presets.tsx", "tag-settings.tsx"]) {
+    const src = readFileSync(dir + f, "utf8");
+    assert.doesNotMatch(src, /className="slist-row[^"]*slist-add-form/, f);
+    assert.match(src, /<div className="slist-add-actions">/, f);
+  }
   assert.match(css, /\.slist-row \{ display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 0; border-bottom: 1px solid var\(--line\); \}/);
   assert.match(css, /\.switch-track \{ position: relative; width: 36px; height: 20px;/);
   // แถบบันทึกอยู่ล่างจอทุกหมวด

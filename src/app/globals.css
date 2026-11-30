@@ -61,6 +61,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 input, select, textarea {
   border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--card); width: 100%;
 }
+/* ความสูงมาตรฐาน: ช่องกรอก/ช่องเลือก 40px เท่าปุ่มปกติ (ที่กะทัดรัดตั้ง height เองด้วย class ได้) */
+input:where(:not([type=checkbox], [type=radio], [type=color], [type=range], [type=file], [type=hidden])), select { height: 40px; padding-top: 0; padding-bottom: 0; }
 textarea { resize: vertical; }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--blue-soft); border-color: var(--blue); }
 label { display: flex; flex-direction: column; gap: 4px; font-weight: 500; }
@@ -77,12 +79,13 @@ h3 { margin: 0 0 10px; font-size: 16px; }
 .empty.big { margin: auto; font-size: 17px; }
 
 a.btn { text-decoration: none; color: inherit; display: inline-block; }
-.btn { border: 0; border-radius: 9px; padding: 9px 16px; font-weight: 600; cursor: pointer; }
+/* ปุ่ม 2 ขนาดทั้งระบบ: ปกติ 40px (เท่าช่องกรอก) · small 32px · ขอบ 1px ทุกแบบ ปุ่มทึบกับปุ่มขอบจึงสูงเท่ากัน */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border: 1px solid transparent; border-radius: 9px; padding: 0 16px; font-weight: 600; line-height: 1.3; text-decoration: none; cursor: pointer; }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn.primary { background: var(--accent-solid); color: var(--on-accent); }
 .btn.ghost { background: transparent; border: 1px solid var(--line); }
 .btn.ghost:hover { background: var(--bg); }
-.btn.small { padding: 4px 10px; font-size: 13px; font-weight: 500; }
+.btn.small { min-height: 32px; padding: 0 12px; font-size: 13px; font-weight: 500; }
 
 .chip { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); white-space: nowrap; }
 .chip.red { background: var(--red-soft); color: var(--red); border-color: transparent; }
@@ -638,7 +641,7 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 .hours-slot input:first-child { width: 90px; }
 
 /* ---------- หน้านัดหมาย: เลย์เอาต์ (spacing 8/12/16/24, การ์ดโค้ง 12px) ---------- */
-.appt-page { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.appt-page { display: flex; flex-direction: column; gap: 16px; }
 .appt-page > .card { border-radius: 12px; padding: 16px; }
 .appt-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .appt-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -905,7 +908,7 @@ body > .appt-slip { display: none; }
 .ch-icon.ch-facebook { background: var(--ch-facebook); }
 .ch-icon.ch-instagram { background: var(--ch-instagram); }
 .appt-side-acc-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.appt-side-rel { width: auto; flex-shrink: 0; padding: 1px 4px; font-size: 12px; height: 26px; min-height: 0; }
+.appt-side-rel { width: auto; flex-shrink: 0; padding: 0 6px; font-size: 12px; height: 32px; min-height: 0; }
 .appt-side-rel-text { flex-shrink: 0; font-size: 12px; color: var(--muted); }
 .icon-btn.ghost-icon { border-color: transparent; background: transparent; color: var(--muted); min-width: 26px; width: 26px; height: 26px; padding: 0; }
 .icon-btn.ghost-icon:hover { color: var(--red-ink); background: var(--bg); }
@@ -1070,7 +1073,7 @@ body > .appt-slip { display: none; }
    เนื้อหา 14px คำอธิบาย 13px ป้าย 12px · ภาษาไทย line-height ≥ 1.5
    ======================================================================== */
 .settings-page {
-  --fs-page-title: 20px;
+  --fs-page-title: 22px;
   --fs-card-title: 16px;
   --fs-stat: 18px;
   --fs-group: 15px;
@@ -1079,7 +1082,7 @@ body > .appt-slip { display: none; }
   --fs-help: 13px;
   --fs-badge: 12px;
   --lh: 1.5;
-  --field-h: 38px;
+  --field-h: 40px;
   --field-px: 12px;
   --field-radius: 8px;
   --gap-label: 4px;
@@ -1102,7 +1105,7 @@ body > .appt-slip { display: none; }
 .settings-page .set-wide-grid textarea { min-height: 120px; }
 .settings-page input[type=checkbox], .settings-page input[type=radio] { width: var(--check-size); height: var(--check-size); flex-shrink: 0; }
 .settings-page .btn { font-size: var(--fs-body); min-height: var(--field-h); }
-.settings-page .btn.small { font-size: var(--fs-help); min-height: 36px; padding: 4px 12px; }
+.settings-page .btn.small { font-size: var(--fs-help); }
 .settings-page .icon-btn { font-size: var(--fs-body); }
 .settings-page table, .settings-page .set-table, .settings-page .line-usage-table, .settings-page .ai-models-table { font-size: var(--fs-body); line-height: var(--lh); }
 .settings-page .set-table th, .settings-page .line-usage-table th { font-size: var(--fs-help); }
@@ -1357,7 +1360,7 @@ body > .appt-slip { display: none; }
 .page.settings-page > .settings-savebar { flex-shrink: 0; }
 
 /* ===== รายการแถวกะทัดรัด (แท็ก · เหตุผลนัด · กฎติดแท็ก) ===== */
-.slist-group { max-width: 720px; padding-top: 16px; }
+.slist-group { padding-top: 16px; }
 .slist-head { display: flex; align-items: baseline; gap: 8px; padding: 0 0 6px; border-bottom: 1px solid var(--line); }
 .slist-title { font-size: var(--fs-body); font-weight: 600; }
 .slist-count { font-size: var(--fs-help); color: var(--muted-strong); }
@@ -1385,8 +1388,12 @@ body > .appt-slip { display: none; }
 .settings-page .settings-tag-chip.editing input { min-height: 28px; height: 28px; padding: 0; font-size: var(--fs-body); }
 .slist-add { align-self: flex-start; min-height: 40px; padding: 0 8px 0 34px; border: 0; background: none; color: var(--blue); font: inherit; font-size: var(--fs-body); cursor: pointer; border-radius: 6px; }
 .slist-add:hover { text-decoration: underline; }
-.slist-add-form { background: var(--hover); padding-left: 0; }
-.slist-add-actions { display: inline-flex; gap: 6px; margin-left: auto; }
+/* แถวเพิ่มใหม่ = โครงเดียวกับแถวในรายการ (ช่องตรงกันทุก px) · ปุ่มเพิ่ม/ยกเลิกอยู่บรรทัดล่าง ชิดขวา */
+.slist-add-form { display: flex; flex-direction: column; background: var(--hover); border-bottom: 1px solid var(--line); }
+.slist-add-form > .slist-row { border-bottom: 0; }
+.slist-add-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 0 0 8px; }
+.switch-spacer { flex: 0 0 36px; }
+.row-menu-spacer { flex: 0 0 32px; }
 .row-menu { position: relative; flex-shrink: 0; }
 .row-menu-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
 .row-menu-btn:hover, .row-menu-btn[aria-expanded=true] { background: var(--hover); color: var(--ink); }
@@ -1398,11 +1405,11 @@ body > .appt-slip { display: none; }
 /* กฎติดแท็ก */
 .rule-row .slist-input { flex: 1 1 0; min-width: 0; }
 .rule-row .rule-span { flex: 2 1 0; }
-.settings-page .slist-input { min-height: 34px; height: 34px; }
+.settings-page .slist-input { min-height: var(--field-h); height: var(--field-h); }
 .rule-arrow { color: var(--muted); flex-shrink: 0; }
 .rule-tag { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 170px; min-width: 0; }
 .rule-tag-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-.settings-page .rule-tag select { min-height: 34px; height: 34px; width: 100%; min-width: 0; }
+.settings-page .rule-tag select { min-height: var(--field-h); height: var(--field-h); width: 100%; min-width: 0; }
 .slist-head .slist-cols:only-child { margin-left: 0; width: 100%; }
 /* เหตุผลนัด */
 .preset-row .slist-input.name { flex: 1.3 1 0; min-width: 0; }
@@ -1479,7 +1486,7 @@ fieldset.set-locked .switch, fieldset.set-locked .theme-choice button { cursor: 
 .nav-quick { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-start; }
 /* ขนาดตัวอักษรใหญ่ (ตั้งค่าส่วนตัว) */
 html[data-font="large"] body { font-size: 17px; }
-html[data-font="large"] .settings-page { --fs-page-title: 22px; --fs-card-title: 18px; --fs-group: 17px; --fs-label: 16px; --fs-body: 16px; --fs-help: 14px; --fs-badge: 13px; --field-h: 42px; }
+html[data-font="large"] .settings-page { --fs-page-title: 24px; --fs-card-title: 18px; --fs-group: 17px; --fs-label: 16px; --fs-body: 16px; --fs-help: 14px; --fs-badge: 13px; --field-h: 42px; }
 /* ชิปแท็ก: ค่าจาก tagChipStyle() · สว่าง = ขอบ/จุดสีแท็ก · มืด = พื้นเข้ม ตัวอักษรสว่างจากสีแท็ก (คอนทราสต์ ≥ 4.5:1) */
 .tag-chip { border-color: var(--tag, var(--line)); }
 .tag-chip i, .settings-tag-chip .tag-dot-btn i { background: var(--tag, var(--muted)); }
@@ -1867,6 +1874,7 @@ html[data-nav="collapsed"] .nav-foot > .install-app .install-btn { justify-conte
 /* ---------- ผลแล็บ ---------- */
 .lab-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin: 12px 0; }
 .lab-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.lab-tabs .btn.small { min-height: 40px; }
 .lab-search { max-width: 260px; }
 .lab-table th, .lab-table td { vertical-align: top; text-align: left; white-space: normal; }
 .lab-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; min-width: 200px; }
@@ -2360,14 +2368,14 @@ button.lab-card { cursor: pointer; }
 .lab-tabs .btn { height: 34px; min-height: 34px; padding: 0 14px; border-radius: 9px; font-size: 14px; }
 .lab-tabs .btn.ghost { background: var(--card); border: 1px solid var(--line); color: var(--muted-strong); font-weight: 400; }
 .lab-tabs .btn.primary { font-weight: 600; }
-.search-box.lab-search { height: 36px; max-width: none; width: auto; }
+.search-box.lab-search { height: 40px; max-width: none; width: auto; }
 .search-box.lab-search input { width: 140px; padding: 0; }
 .lab-sync { padding: 2px 10px; }
 .lab-page .lab-table thead th { background: var(--bg); color: var(--muted); font-size: 13px; font-weight: 500; }
 
 /* ผลแล็บ: ตัวแบ่งหน้าใต้ตาราง ติดขอบล่างจอเสมอ (sticky) · ปุ่มที่กดไม่ได้จางลง · ระหว่างโหลดหน้าถัดไปแถวเดิมยังอยู่แต่จางลง */
 .lab-pager { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; margin-top: 8px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 -2px 10px var(--shadow); }
-.lab-pager .btn { min-width: 34px; height: 32px; padding: 0 8px; }
+.lab-pager .btn { min-width: 32px; padding: 0 8px; }
 .lab-pager-num.primary { font-weight: 700; }
 .lab-pager-gap { color: var(--muted); padding: 0 2px; }
 .lab-pager-info { margin-left: 8px; }
@@ -2384,7 +2392,6 @@ button.lab-card { cursor: pointer; }
   .lab-results-list .lab-table tbody tr { height: var(--lab-row-h, auto); }
   .lab-results-list .lab-table tbody td { padding-top: 2px; padding-bottom: 2px; }
   .lab-results-list .lab-table tbody tr:last-child td { border-bottom: 0; }
-  .lab-results-list .lab-table .btn.small { padding: 2px 10px; }
   .page.lab-page .lab-pager { position: static; box-shadow: none; padding: 4px 12px; margin-top: 8px; }
   /* การ์ดสรุปบรรทัดเดียว: ชื่อซ้าย ตัวเลขขวา (เดิมสูง 2 บรรทัด) */
   .page.lab-page .lab-cards { margin: 8px 0; }
@@ -2427,3 +2434,15 @@ button.lab-card { cursor: pointer; }
 .repeat-pop-date { font-size: 18px; font-weight: 600; color: var(--blue); margin-top: 6px; }
 .repeat-pop-actions { margin-top: 12px; flex-wrap: wrap; }
 .repeat-overlay { z-index: 51; }
+
+/* หัวคอลัมน์ตรงกับข้อความในช่องกรอก (padding 12 + ขอบ 1 เท่าช่องในหน้าตั้งค่า) */
+.slist-cols.aligned .c-name, .slist-cols.aligned .c-extra, .slist-cols.aligned .c-grow, .slist-cols.aligned .c-days { padding: 0 calc(var(--field-px) + 1px); }
+/* หัวคอลัมน์ชิดขวา (มีชื่อกลุ่มอยู่ซ้าย): ระยะเท่าช่องในแถว ป้ายอยู่กึ่งกลางเหนือสวิตช์พอดี */
+.slist-cols:not(.aligned) { gap: 10px; }
+.slist-cols:not(.aligned) .c-switch { display: flex; justify-content: center; white-space: nowrap; }
+/* คอม: แถวสูง 48px เท่ากันทุกรายการ (ช่อง 40px อยู่กลางแถว) · มือถือแถวตัดบรรทัด ใช้ระยะเดิม */
+@media (min-width: 641px) { .slist-row { padding: 0; } }
+.slist-cols .c-seen, .provider-row .provider-row-seen { flex: 0 0 220px; }
+.provider-row .provider-row-name { flex: 1 1 0; min-width: 0; }
+.report-switch .tabs.wide { padding-top: 4px; }
+.report-title { margin: 0; font-size: 16px; }

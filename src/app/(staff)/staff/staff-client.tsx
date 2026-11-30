@@ -155,7 +155,7 @@ export function StaffClient({ meId, embedded = false }: { meId: string; embedded
         </form>
       )}
 
-      <section className="card">
+      <section className={embedded ? "set-group2" : "card"}>
         <h3>บัญชี</h3>
         {rows.map((r) => {
           const isMe = r.id === meId;

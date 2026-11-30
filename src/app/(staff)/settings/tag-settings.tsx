@@ -115,9 +115,10 @@ export function TagSettings({ initialTags, initialRules }: { initialTags?: Tag[]
 
       <SetGroup title="กฎติดแท็กอัตโนมัติ" area="tagRules" side={<span className="chip">{rules.length} กฎ</span>}
         info="ไม่ใช้ AI คั่นหลายคำด้วย | เช่น พนักงาน|โรงงาน ถ้าข้อความมีคำยกเว้นจะไม่ติดแท็ก ถ้าเอาแท็กออกจากแชทเอง กฎจะไม่ติดกลับให้แชทนั้น · แก้แล้วมีผลทันที">
-        <ListSection aligned columns={<><span className="c-grow">คำสำคัญ</span><span className="c-grow">คำยกเว้น</span><span className="c-arrow" /><span className="c-tag">แท็กที่ติด</span><span className="c-menu" /></>}>
+        <ListSection aligned columns={<><span className="c-handle" /><span className="c-grow">คำสำคัญ</span><span className="c-grow">คำยกเว้น</span><span className="c-arrow" /><span className="c-tag">แท็กที่ติด</span><span className="c-menu" /></>}>
           {rules.map((r) => (
             <div key={r.id} className="slist-row rule-row" role="listitem">
+              <span className="drag-handle placeholder" aria-hidden="true" />
               {r.kind === "non_thai"
                 ? <span className="slist-main rule-span">ลูกค้าใช้ภาษาอื่นอย่างน้อย {NON_THAI_MIN_MESSAGES} ข้อความ</span>
                 : <>
@@ -155,7 +156,7 @@ function TagGroupList({ group, tags, onMove, onPatch, onRename, onRemove, onAdd 
 }) {
   const sort = useDragSort(tags.length, onMove);
   return (
-    <ListSection title={TAG_GROUP_LABEL[group]} count={tags.length} unit="แท็ก" columns={<span>เปิดใช้</span>}>
+    <ListSection title={TAG_GROUP_LABEL[group]} count={tags.length} unit="แท็ก" columns={<><span className="c-switch">เปิดใช้</span><span className="c-menu" /></>}>
       {tags.map((t, i) => (
         <div key={t.id} className={`slist-row ${t.active ? "" : "off"}`} role="listitem" {...sort.row(i)}>
           <DragHandle {...sort.handle(i, t.name)} />
@@ -198,8 +199,9 @@ function AddTagRow({ group, onAdd }: { group: TagGroup; onAdd: (name: string, co
   if (!open) return <button type="button" className="slist-add" onClick={() => setOpen(true)}>+ เพิ่มแท็ก</button>;
   const close = () => { setOpen(false); setName(""); };
   return (
-    <form className="slist-row slist-add-form" onSubmit={async (e) => { e.preventDefault(); if (await onAdd(name, color)) close(); }}
+    <form className="slist-add-form" onSubmit={async (e) => { e.preventDefault(); if (await onAdd(name, color)) close(); }}
       onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
+      <div className="slist-row">
       <span className="drag-handle placeholder" aria-hidden="true" />
       <span className="tag-chip settings-tag-chip editing" style={tagChipStyle(color) as React.CSSProperties}>
         <label className="tag-dot-btn" title="เลือกสีแท็กใหม่">
@@ -209,8 +211,13 @@ function AddTagRow({ group, onAdd }: { group: TagGroup; onAdd: (name: string, co
         <input autoFocus value={name} maxLength={40} placeholder={`แท็กใหม่ใน${TAG_GROUP_LABEL[group]}`} aria-label={`ชื่อแท็กใหม่ใน${TAG_GROUP_LABEL[group]}`} onChange={(e) => setName(e.target.value)} />
       </span>
       <span className="slist-spacer" />
-      <button className="btn primary small" disabled={!name.trim()}>เพิ่ม</button>
-      <button type="button" className="btn ghost small" onClick={close}>ยกเลิก</button>
+      <span className="switch-spacer" aria-hidden="true" />
+      <span className="row-menu-spacer" aria-hidden="true" />
+      </div>
+      <div className="slist-add-actions">
+        <button className="btn primary small" disabled={!name.trim()}>เพิ่ม</button>
+        <button type="button" className="btn ghost small" onClick={close}>ยกเลิก</button>
+      </div>
     </form>
   );
 }
@@ -223,21 +230,26 @@ function AddRuleRow({ tags, onAdd }: { tags: Tag[]; onAdd: (keyword: string, exc
   if (!open) return <button type="button" className="slist-add" onClick={() => setOpen(true)}>+ เพิ่มกฎ</button>;
   const close = () => { setOpen(false); setKeyword(""); setExclude(""); setTag(""); };
   return (
-    <form className="slist-row rule-row slist-add-form" onSubmit={async (e) => { e.preventDefault(); if (await onAdd(keyword, exclude, tag)) close(); }}
+    <form className="slist-add-form" onSubmit={async (e) => { e.preventDefault(); if (await onAdd(keyword, exclude, tag)) close(); }}
       onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
+      <div className="slist-row rule-row">
+      <span className="drag-handle placeholder" aria-hidden="true" />
       <input autoFocus className="slist-input" value={keyword} placeholder="คำสำคัญ" aria-label="คำสำคัญของกฎใหม่" onChange={(e) => setKeyword(e.target.value)} />
       <input className="slist-input" value={exclude} placeholder="คำยกเว้น (ไม่ใส่ก็ได้)" aria-label="คำยกเว้นของกฎใหม่" onChange={(e) => setExclude(e.target.value)} />
       <span className="rule-arrow" aria-hidden>→</span>
       <span className="rule-tag">
+        <i className="rule-tag-dot" style={{ background: tags.find((t) => t.name === tag)?.color ?? "transparent" }} aria-hidden />
         <select value={tag} aria-label="แท็กของกฎใหม่" onChange={(e) => setTag(e.target.value)}>
           <option value="">เลือกแท็ก</option>
           {tags.map((t) => <option key={t.id} value={t.name}>{t.name}</option>)}
         </select>
       </span>
-      <span className="slist-add-actions">
+      <span className="row-menu-spacer" aria-hidden="true" />
+      </div>
+      <div className="slist-add-actions">
         <button className="btn primary small" disabled={!keyword.trim() || !tag}>เพิ่ม</button>
         <button type="button" className="btn ghost small" onClick={close}>ยกเลิก</button>
-      </span>
+      </div>
     </form>
   );
 }

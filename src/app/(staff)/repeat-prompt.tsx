@@ -4,12 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { thaiFullDate, type Appointment } from "@/lib/appointment-rules";
-import { repeatReason, type RepeatInterval } from "@/lib/appointment-repeat";
+import { repeatReason } from "@/lib/appointment-repeat";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { Icon } from "./icons";
 import { AppointmentForm, deliveryText, draftOf, type AppointmentDraft } from "./appointments/appointment-form";
 
-interface Candidate { appointment: Appointment; interval: RepeatInterval; date: string }
+interface Candidate { appointment: Appointment; days: number; date: string }
 
 const POLL_MS = 30_000;
 const SNOOZE_KEY = "repeat-snoozed";
@@ -89,7 +89,7 @@ export function RepeatPrompt() {
           <div className="drawer-body">
             <div className="drawer-summary">
               <div className="drawer-name">{a.patient_name}{a.hn && <span className="muted small"> · HN {a.hn.replace(/^0+(?=\d)/, "")}</span>}</div>
-              <div className="muted small">{repeatReason(editing.interval, a.purpose_text ?? "")} · ตรวจวัน เวลา และรายละเอียด แล้วกดยืนยัน</div>
+              <div className="muted small">{repeatReason(editing.days)} · ตรวจวัน เวลา และรายละเอียด แล้วกดยืนยัน</div>
             </div>
             <AppointmentForm compact lockHn initial={repeatDraft(a, editing.date)} conversationId={a.conversation_id ?? undefined}
               saveLabel="ยืนยันนัด" onCancel={() => setEditing(null)}
@@ -128,7 +128,7 @@ export function RepeatPrompt() {
         <div className="repeat-pop-name">{a.patient_name}{a.hn && <span className="muted small"> · HN {a.hn.replace(/^0+(?=\d)/, "")}</span>}</div>
         {a.purpose_text && <div className="muted">{a.purpose_text}</div>}
         <div className="repeat-pop-date">{thaiFullDate(current.date)}</div>
-        <div className="muted small">อีก {current.interval.days} วัน · {repeatReason(current.interval, a.purpose_text ?? "")}</div>
+        <div className="muted small">{repeatReason(current.days)}</div>
         <div className="row repeat-pop-actions">
           <button type="button" className="btn primary" disabled={busy} onClick={() => setEditing(current)}>ตรวจและยืนยันนัด</button>
           <button type="button" className="btn outline" disabled={busy} onClick={() => handled(a.id, "none")}>ไม่ต้องนัด</button>
