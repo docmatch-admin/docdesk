@@ -188,15 +188,20 @@ export async function moveDeposit(id: string, staffId: string, b: { appoint_date
   await logEvent(id, "moved", staffId, { appoint_date: date });
 }
 
-/** หน้าใบรับเงินสาธารณะ (ลิงก์ในแชท): ไม่มีข้อมูลภายใน เช่น เบอร์ HN หรือผู้ออก */
+/** หน้าใบรับเงินสาธารณะ (ลิงก์ในแชท): หน้าตาเดียวกับใบเสร็จ (HN + ชื่อผู้รับเงิน) แต่ไม่มีเบอร์โทรหรือข้อมูลภายในอื่น */
 export async function publicDeposit(token: string) {
   if (!/^[A-Za-z0-9_-]{16,40}$/.test(token)) return null;
   const { data } = await supabaseAdmin().from("deposits")
-    .select("receipt_no, customer_name, service, appoint_date, amount, paid_at, bank, status, used_receipt_no, created_at").eq("public_token", token).maybeSingle();
+    .select("receipt_no, customer_name, hn, service, appoint_date, amount, paid_at, bank, status, used_receipt_no, created_at, issued_by").eq("public_token", token).maybeSingle();
   if (!data) return null;
+  const issuedBy = (data as { issued_by: string | null }).issued_by;
+  const collector = issuedBy
+    ? ((await supabaseAdmin().from("staff").select("display_name").eq("id", issuedBy).maybeSingle()).data as { display_name?: string } | null)?.display_name ?? null
+    : null;
   const [settings, profile] = await Promise.all([loadAppointmentSettings(), getSetting<{ name?: string }>("clinic_profile", DEFAULT_CLINIC_PROFILE)]);
   return {
-    deposit: { ...data, amount: Number((data as { amount: number | string }).amount) } as Pick<Deposit, "receipt_no" | "customer_name" | "service" | "appoint_date" | "amount" | "paid_at" | "bank" | "status" | "used_receipt_no" | "created_at">,
+    deposit: { ...data, issued_by: undefined, amount: Number((data as { amount: number | string }).amount) } as Pick<Deposit, "receipt_no" | "customer_name" | "hn" | "service" | "appoint_date" | "amount" | "paid_at" | "bank" | "status" | "used_receipt_no" | "created_at">,
+    collector,
     clinic: { name: profile?.name?.trim() || DEFAULT_CLINIC_PROFILE.name, address: settings.clinic_address, phone: settings.clinic_phone },
   };
 }

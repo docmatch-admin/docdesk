@@ -51,6 +51,14 @@ export function bahtText(amount: number): string {
   return (baht ? readInt(baht) + "บาท" : "") + (st ? readInt(st) + "สตางค์" : "ถ้วน");
 }
 
+/** หัวกระดาษเดียวกับใบเสร็จของระบบใบเสร็จ (happiwell-issue-receipt) — แก้ที่หนึ่งต้องแก้อีกที่ */
+export const RECEIPT_HEADER = {
+  name: "แฮปปี้เวลล์ คลินิกเวชกรรม",
+  license: "10101035068",
+  addressLine1: "193, 195 ถ.ประชาอุทิศ แขวงบางมด",
+  addressLine2: "เขตทุ่งครุ กทม. 10140 โทร. 02-000-4586",
+} as const;
+
 export const formatBaht = (n: number) => n.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** ค่าที่ AI อ่านจากสลิป (ทุกช่องอาจว่าง เจ้าหน้าที่ต้องตรวจก่อนยืนยัน) */

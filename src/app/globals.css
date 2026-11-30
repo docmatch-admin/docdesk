@@ -2447,28 +2447,29 @@ button.lab-card { cursor: pointer; }
 .report-switch .tabs.wide { padding-top: 4px; }
 .report-title { margin: 0; font-size: 16px; }
 
-/* ใบรับเงินมัดจำ (หน้าสาธารณะ): กระดาษขาวดำเสมอ ไม่ตามธีม · จอมือถือ + พิมพ์เครื่องพิมพ์ความร้อน 80mm */
+/* ใบรับเงินมัดจำ (หน้าสาธารณะ): หน้าตาเดียวกับใบเสร็จ thermal 80mm · กระดาษขาวดำเสมอ ไม่ตามธีม */
 .dep-receipt-page { min-height: 100vh; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px 12px; background: var(--bg); }
-.dep-receipt { width: min(380px, 100%); background: white; color: rgb(17, 17, 17); border-radius: 12px; padding: 20px 18px; box-shadow: 0 4px 20px rgba(0, 0, 0, .08); font-size: 14px; }
-.dep-r-head { text-align: center; display: flex; flex-direction: column; gap: 2px; padding-bottom: 12px; border-bottom: 1px dashed rgb(153, 153, 153); }
-.dep-r-clinic { font-weight: 700; font-size: 16px; }
-.dep-r-small { font-size: 12px; color: rgb(68, 68, 68); }
-.dep-r-head h1 { margin: 10px 0 0; font-size: 18px; }
-.dep-r-rows { margin: 12px 0; display: flex; flex-direction: column; gap: 6px; }
-.dep-r-rows > div { display: flex; justify-content: space-between; gap: 12px; }
-.dep-r-rows dt { color: rgb(85, 85, 85); flex-shrink: 0; }
-.dep-r-rows dd { margin: 0; text-align: right; font-weight: 500; }
-.dep-r-amount { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0 4px; border-top: 1px dashed rgb(153, 153, 153); }
-.dep-r-amount b { font-size: 20px; }
-.dep-r-words { text-align: right; font-size: 13px; color: rgb(51, 51, 51); }
-.dep-r-status { margin-top: 10px; padding: 6px 8px; border: 1px solid rgb(17, 17, 17); text-align: center; font-weight: 600; }
-.dep-r-note { margin: 12px 0 0; font-size: 12px; color: rgb(85, 85, 85); text-align: center; }
-.dep-r-sign { display: flex; align-items: flex-end; gap: 8px; margin-top: 28px; font-size: 13px; }
-.dep-r-line { flex: 1; border-bottom: 1px solid rgb(17, 17, 17); height: 1px; }
+.dep-receipt { width: min(80mm, 100%); background: white; color: rgb(0, 0, 0); padding: 4mm; box-shadow: 0 4px 20px rgba(0, 0, 0, .08); font-family: "Sarabun", var(--font-plex), "IBM Plex Sans Thai", sans-serif; font-size: 12px; line-height: 1.45; }
+.dep-t-center { text-align: center; }
+.dep-t-clinic { font-size: 15px; font-weight: 700; }
+.dep-t-sub { font-size: 10.5px; }
+.dep-t-title { font-size: 13px; font-weight: 700; margin: 2px 0 4px; }
+.dep-t-dash { border-top: 1px dashed rgb(0, 0, 0); margin: 6px 0; }
+.dep-t-row { display: flex; justify-content: space-between; gap: 6px; font-size: 11.5px; margin: 2px 0; }
+.dep-t-row span:last-child { text-align: right; }
+.dep-t-itemDesc { font-size: 11.5px; margin: 4px 0 0; }
+.dep-t-itemAmt { display: flex; justify-content: space-between; font-size: 11.5px; }
+.dep-t-itemNote { font-size: 10.5px; }
+.dep-t-total { display: flex; justify-content: space-between; font-size: 15px; font-weight: 700; margin: 6px 0; }
+.dep-t-words { font-size: 10.5px; text-align: center; margin: 2px 0 6px; }
+.dep-t-pay { font-size: 11.5px; }
+.dep-t-status { margin-top: 6px; padding: 4px 6px; border: 1px solid rgb(0, 0, 0); text-align: center; font-size: 11.5px; font-weight: 600; }
+.dep-t-note { font-size: 10.5px; text-align: center; }
+.dep-t-footer { text-align: center; font-size: 11px; margin-top: 10px; }
 @media print {
   @page { size: 80mm auto; margin: 0; }
   .dep-receipt-page { padding: 0; background: white; display: block; min-height: 0; }
-  .dep-receipt { width: 80mm; box-shadow: none; border-radius: 0; padding: 4mm 3mm; }
+  .dep-receipt { width: 80mm; box-shadow: none; padding: 4mm; }
   .dep-r-print { display: none !important; }
 }
 
