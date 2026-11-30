@@ -1132,7 +1132,7 @@ export async function appointmentFormData(hn: string | null, now = Date.now(), c
     findLinkedConversation(hn),
     loadClinicSchedule(today, addDays(today, 400)),
     loadPurposes(),
-    db.from("appointment_series_templates").select("id, name, purpose_id, items, sort_order, active").eq("active", true),
+    db.from("appointment_series_templates").select("id, name, purpose_id, items, sort_order, active, vaccine, code, note").eq("active", true),
     db.from("providers").select("name, last_seen_at, active"),
     // แพทย์ที่ตรวจคนไข้รายนี้ใน visit วันนี้ (ป้าย "ตรวจวันนี้" ไม่เลือกให้)
     hn ? db.from("his_visit_cache").select("doctor_name").eq("visit_date", today).in("hn", hnVariants(hn)) : Promise.resolve({ data: [] }),
@@ -1154,7 +1154,7 @@ export async function appointmentFormData(hn: string | null, now = Date.now(), c
     linked: linked ? { conversation_id: linked, channel: linkedChannel } : null,
     patient,
     schedule,
-    templates: ((templates ?? []) as { id: string; name: string; purpose_id: string | null; items: unknown; sort_order: number }[])
+    templates: ((templates ?? []) as { id: string; name: string; purpose_id: string | null; items: unknown; sort_order: number; vaccine: string | null; code: string | null; note: string | null }[])
       .sort((a, b) => a.sort_order - b.sort_order).map(({ sort_order: _s, ...t }) => t),
   };
 }

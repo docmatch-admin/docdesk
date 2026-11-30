@@ -5,10 +5,10 @@ import { supabaseBrowser } from "@/lib/supabase/browser";
 import { SetGroup, SetLine, useSaveUnit } from "./settings-save";
 
 interface TemplateItem { label: string; offset_value: number; offset_unit: "day" | "week" | "month"; from: "first" | "previous" }
-interface Template { id?: string; name: string; purpose_id: string | null; items: TemplateItem[]; active: boolean; sort_order: number }
+interface Template { id?: string; name: string; purpose_id: string | null; items: TemplateItem[]; active: boolean; sort_order: number; vaccine: string | null; code: string | null; note: string | null }
 
 const UNIT_TH = { day: "วัน", week: "สัปดาห์", month: "เดือน" } as const;
-const emptyTemplate = (): Template => ({ name: "", purpose_id: null, active: true, sort_order: 0, items: [{ label: "เข็ม 1", offset_value: 0, offset_unit: "day", from: "first" }] });
+const emptyTemplate = (): Template => ({ name: "", purpose_id: null, active: true, sort_order: 0, vaccine: null, code: null, note: null, items: [{ label: "เข็ม 1", offset_value: 0, offset_unit: "day", from: "first" }] });
 
 /** template ชุดนัด (เช่น วัคซีนหลายเข็ม) แอดมิน/แพทย์สร้างเอง รายการแรกนับจากวันที่ทำนัด · บันทึกด้วยปุ่ม "บันทึกการตั้งค่า" ของหน้า */
 export function SeriesTemplates() {
@@ -24,7 +24,7 @@ export function SeriesTemplates() {
 
   const load = useCallback(async () => {
     const [{ data: t }, { data: p }] = await Promise.all([
-      sb.from("appointment_series_templates").select("id, name, purpose_id, items, active, sort_order").order("sort_order"),
+      sb.from("appointment_series_templates").select("id, name, purpose_id, items, active, sort_order, vaccine, code, note").order("sort_order"),
       sb.from("appointment_purposes").select("id, name").eq("active", true).order("sort_order"),
     ]);
     setRows((t ?? []) as Template[]);
@@ -41,6 +41,7 @@ export function SeriesTemplates() {
     if (editing.items.length < 2) { flash("ชุดนัดต้องมีอย่างน้อย 2 นัด"); return "ชุดนัดต้องมีอย่างน้อย 2 นัด"; }
     const body = {
       name: editing.name.trim(), purpose_id: editing.purpose_id || null, active: editing.active, updated_at: new Date().toISOString(),
+      vaccine: editing.vaccine?.trim() || null, code: editing.code?.trim() || null, note: editing.note?.trim() || null,
       items: editing.items.map((it, i) => ({ ...it, label: it.label.trim() || `เข็ม ${i + 1}`, offset_value: i === 0 ? 0 : Math.max(0, Math.floor(Number(it.offset_value) || 0)), ...(i === 0 ? { from: "first" as const } : {}) })),
     };
     const { error } = editing.id
@@ -63,12 +64,12 @@ export function SeriesTemplates() {
     setEditing((t) => (t ? { ...t, items: t.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) } : t));
 
   return (
-    <SetGroup title="Template ชุดนัด" area="seriesTemplates" dirty={dirty} info="เช่น วัคซีนหลายเข็ม — ใส่ทุกเข็มรวมเข็ม 1 (วันอ้างอิง) เข็มถัดไปนับจากวันฉีดเข็ม 1 หรือจากเข็มก่อนหน้า ตอนทำนัดระบบข้ามเข็มที่ฉีดไปแล้วให้ (ระบบไม่ได้ใส่ตารางวัคซีนให้ สร้างเองตามแนวทางของคลินิก)">
+    <SetGroup title="Template ชุดนัด" area="seriesTemplates" dirty={dirty} info="เช่น วัคซีนหลายเข็ม — ใส่ทุกเข็มรวมเข็ม 1 (วันอ้างอิง) เข็มถัดไปนับจากวันฉีดเข็ม 1 หรือจากเข็มก่อนหน้า ตอนทำนัดระบบข้ามเข็มที่ฉีดไปแล้วให้ · ระบบใส่ตารางวัคซีนตามแนวทางสากล (WHO/CDC) ไว้ให้เป็นค่าเริ่มต้น ปรับให้ตรงกับที่คลินิกใช้ได้ · วัคซีนเดียวกันหลายสูตร ใส่ชื่อวัคซีนเหมือนกันแล้วตั้งตัวย่อสูตร ตอนทำนัดจะให้ติ๊กเลือกสูตร">
       <SetLine label="ชุดนัด" desc="เช่น วัคซีนหลายเข็ม">
       {rows.length === 0 && !editing && <div className="muted small">ยังไม่มี template</div>}
       {rows.map((t) => (
         <div key={t.id} className={`preset-row ${t.active ? "" : "off"}`}>
-          <b style={{ flex: 1 }}>{t.name}</b>
+          <b style={{ flex: 1 }}>{t.vaccine ? <>{t.vaccine}{t.code && <span className="muted"> · {t.code}</span>}</> : t.name}{t.note && <span className="muted small"> — {t.note}</span>}</b>
           <span className="muted small">{t.items.map((it, i) => (i === 0 ? it.label : `${it.label} +${it.offset_value} ${UNIT_TH[it.offset_unit]}`)).join(" → ")}</span>
           <button type="button" className="btn ghost small" onClick={() => startEdit(structuredClone(t))}>แก้ไข</button>
           <button type="button" className="btn ghost small danger" onClick={() => t.id && remove(t.id)}>ลบ</button>
@@ -85,6 +86,11 @@ export function SeriesTemplates() {
             </select>
             <label className="raw small"><input type="checkbox" checked={editing.active} onChange={(e) => setEditing({ ...editing, active: e.target.checked })} /> ใช้</label>
           </div>
+          <div className="row">
+            <input aria-label="วัคซีน" placeholder="วัคซีน เช่น พิษสุนัขบ้า (เว้นว่าง = template ทั่วไป)" value={editing.vaccine ?? ""} onChange={(e) => setEditing({ ...editing, vaccine: e.target.value })} style={{ flex: 1, width: "auto" }} />
+            <input aria-label="ตัวย่อสูตร" placeholder="ตัวย่อสูตร เช่น IPC" value={editing.code ?? ""} maxLength={30} onChange={(e) => setEditing({ ...editing, code: e.target.value })} style={{ width: 150 }} />
+          </div>
+          <input aria-label="ใช้กับใคร" placeholder="ใช้กับใคร / หมายเหตุ เช่น PEP · ID 2 จุด D0, D3, D7" value={editing.note ?? ""} maxLength={120} onChange={(e) => setEditing({ ...editing, note: e.target.value })} />
           {editing.items.map((it, i) => (
             <div key={i} className="preset-row">
               <input aria-label={`ชื่อนัดที่ ${i + 1}`} value={it.label} onChange={(e) => setItem(i, { label: e.target.value })} style={{ width: 110 }} />

@@ -2378,9 +2378,19 @@ button.lab-card { cursor: pointer; }
 @media (min-width: 900px) {
   .page.lab-page { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding-top: 16px; padding-bottom: 16px; }
   .page.lab-page > * { flex: none; }
-  .page.lab-page > .lab-results-list { flex: 1 1 0; min-height: 0; overflow: hidden; }
+  .page.lab-page > .lab-results-list { flex: 1 1 0; min-height: 0; overflow: hidden; padding: 0; }
   .lab-results-list .report-table-wrap { overflow: hidden; }
-  .page.lab-page .lab-pager { position: static; box-shadow: none; }
+  /* 12 แถวสูงเท่ากัน เต็มกล่องพอดี (ความสูงคำนวณจากจอ) */
+  .lab-results-list .lab-table tbody tr { height: var(--lab-row-h, auto); }
+  .lab-results-list .lab-table tbody td { padding-top: 2px; padding-bottom: 2px; }
+  .lab-results-list .lab-table tbody tr:last-child td { border-bottom: 0; }
+  .lab-results-list .lab-table .btn.small { padding: 2px 10px; }
+  .page.lab-page .lab-pager { position: static; box-shadow: none; padding: 4px 12px; margin-top: 8px; }
+  /* การ์ดสรุปบรรทัดเดียว: ชื่อซ้าย ตัวเลขขวา (เดิมสูง 2 บรรทัด) */
+  .page.lab-page .lab-cards { margin: 8px 0; }
+  .page.lab-page .lab-cards .lab-card { flex-direction: row; align-items: center; justify-content: space-between; padding: 8px 14px; }
+  .page.lab-page .lab-cards .lab-card b { font-size: 20px; line-height: 1; }
+  .page.lab-page .lab-head p { display: none; }
 }
 @media (max-width: 899px) {
   .lab-pager { bottom: calc(68px + env(safe-area-inset-bottom)); gap: 8px; }
@@ -2399,3 +2409,8 @@ button.lab-card { cursor: pointer; }
 .wn-entry ul { margin: 6px 0 0; padding-left: 20px; line-height: 1.6; }
 .wn-foot { display: flex; justify-content: flex-end; padding: 12px 20px 18px; }
 .wn-foot .btn { min-width: 120px; }
+
+/* ฟอร์มนัด: ติ๊กเลือกสูตรวัคซีน (เช่น พิษสุนัขบ้า IPC / TRC-ID / Essen / Zagreb) */
+.appt-regimens { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.appt-regimen { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 12px; border-radius: 10px; text-align: left; }
+.appt-regimen-note { font-size: 12px; font-weight: 400; opacity: .8; }

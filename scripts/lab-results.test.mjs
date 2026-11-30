@@ -1013,13 +1013,14 @@ test("migration 067: index ของแท็บที่กรองใน SQL"
   assert.match(sql, /lab_results \(notify_status, order_datetime desc\)/);
 });
 
-test("ลำดับหน้าชื่อในหน้าผลแล็บ: เริ่ม 1 ทุกหน้า ทั้งตารางและมือถือ · แถวต่อหน้าพอดีจอบนคอม", () => {
+test("ลำดับหน้าชื่อในหน้าผลแล็บ: เริ่ม 1 ทุกหน้า ทั้งตารางและมือถือ · 12 แถวต่อหน้า แถวสูงพอดีกล่องบนคอม", () => {
   const ui = readFileSync("src/app/(staff)/lab-results/lab-results-client.tsx", "utf8");
   assert.doesNotMatch(ui, /offset \+ i \+ 1/);
   assert.match(ui, /<th scope="col" className="lab-no-col">#<\/th><th scope="col">คนไข้<\/th>/, "คอลัมน์ลำดับอยู่หน้าคนไข้");
   assert.match(ui, /<td className="lab-no-col lab-no">\{i \+ 1\}<\/td>\s*<td className="lab-who">/);
   assert.match(ui, /<span className="lab-no">\{i \+ 1\}\.<\/span> \{r\.patient_name/, "มือถือ: เลขหน้าชื่อ");
-  assert.match(ui, /size: String\(size\)/);
+  assert.match(ui, /const size = LAB_PAGE_SIZE;/, "12 แถวต่อหน้าเสมอ");
+  assert.match(ui, /el\.style\.setProperty\("--lab-row-h", `\$\{Math\.max\(32, Math\.floor\(avail \/ LAB_PAGE_SIZE\)\)\}px`\)/, "แถวสูงเท่ากันเต็มกล่อง ต่ำสุด 32px");
   assert.equal(rules.LAB_PAGE_SIZE, 12, "มือถือ 12 ต่อหน้า");
   assert.equal(rules.clampLabPageSize(null), 12);
   assert.equal(rules.clampLabPageSize("2"), rules.LAB_PAGE_SIZE_MIN);

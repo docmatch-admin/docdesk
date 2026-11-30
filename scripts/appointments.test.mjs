@@ -1981,3 +1981,33 @@ test("ปุ่มทั้งวัน: ตั้งแต่ช่วงแร
   const form = readFileSync("src/app/(staff)/appointments/appointment-form.tsx", "utf8");
   assert.doesNotMatch(form, /[^e]slotsForDate\(/, "ฟอร์มใช้ bookableSlotsForDate ทุกที่");
 });
+
+test("template วัคซีน (migration 071): ตับอักเสบบี +1/+6 เดือน · พิษสุนัขบ้าหลายสูตร · วันนี้ฉีดเข็ม 2 ยังคำนวณถูก", () => {
+  const sql = readFileSync("supabase/migrations/071_vaccine_series_templates.sql", "utf8");
+  const items = (code) => {
+    const line = sql.split("\n").find((l) => l.includes(`'${code}'`));
+    const next = sql.split("\n")[sql.split("\n").indexOf(line) + 1];
+    const json = next.match(/'(\[.*\])'/)?.[1];
+    return json ? JSON.parse(json) : null;
+  };
+  for (const c of ["IPC", "TRC-ID", "Essen", "Zagreb", "PrEP", "Booster"]) assert.ok(items(c), `มีสูตร ${c}`);
+  assert.match(sql, /if exists \(select 1 from appointment_series_templates where vaccine is not null\) then return; end if;/, "ใส่ครั้งเดียว");
+
+  const hepB = [
+    { label: "เข็ม 1", offset_value: 0, offset_unit: "day", from: "first" },
+    { label: "เข็ม 2", offset_value: 1, offset_unit: "month", from: "first" },
+    { label: "เข็ม 3", offset_value: 6, offset_unit: "month", from: "first" },
+  ];
+  assert.deepEqual(rules.planFromTemplate(hepB, 1, "2026-11-30", null).map((p) => [p.label, p.date]), [["เข็ม 2", "2026-12-30"], ["เข็ม 3", "2027-05-30"]]);
+  // วันนี้ฉีดเข็ม 2 (เข็ม 1 ฉีด 1 ต.ค.): เข็ม 3 นับจากเข็ม 1
+  assert.deepEqual(rules.planFromTemplate(hepB, 2, "2026-11-30", "2026-10-01").map((p) => [p.label, p.date]), [["เข็ม 3", "2027-04-01"]]);
+
+  assert.deepEqual(rules.planFromTemplate(items("IPC"), 1, "2026-11-30", null).map((p) => [p.label, p.date]), [["D3", "2026-12-03"], ["D7", "2026-12-07"]]);
+  assert.deepEqual(rules.planFromTemplate(items("Zagreb"), 1, "2026-11-30", null).map((p) => [p.label, p.date]), [["D7", "2026-12-07"], ["D21", "2026-12-21"]]);
+  // วันนี้ฉีด D3 (เข็ม 2) ของ TRC-ID: D7, D28 นับจาก D0
+  assert.deepEqual(rules.planFromTemplate(items("TRC-ID"), 2, "2026-12-03", "2026-11-30").map((p) => [p.label, p.date]), [["D7", "2026-12-07"], ["D28", "2026-12-28"]]);
+
+  const form = readFileSync("src/app/(staff)/appointments/appointment-form.tsx", "utf8");
+  assert.match(form, /if \(!id\) \{ if \(had\) \{ setBlocks\(\[\]\); setFirstLabel\(""\); \} return; \}/, "ไม่ใช้ = ล้างนัดที่ระบบลง");
+  assert.match(form, /className=\{`appt-chip appt-regimen/);
+});

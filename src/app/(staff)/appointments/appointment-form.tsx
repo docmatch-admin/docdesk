@@ -44,6 +44,8 @@ export interface SaveResult { appointment: Appointment; delivery: DeliveryResult
 export interface PurposePreset { id: string; name: string; default_days: number | null; reminder_extra_text: string | null }
 export interface SeriesTemplate {
   id: string; name: string; purpose_id: string | null;
+  /** วัคซีน (จัดกลุ่ม) · ตัวย่อสูตร · ใช้กับใคร — ไม่มี vaccine = template ทั่วไป */
+  vaccine?: string | null; code?: string | null; note?: string | null;
   items: { label: string; offset_value: number; offset_unit: DateUnit; from: SeriesFrom }[];
 }
 
@@ -261,6 +263,8 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
   // ปฏิทินของนัดถัดไปในชุด: เปิดได้ทีละบล็อก
   const [blockCal, setBlockCal] = useState<{ key: number; month: string } | null>(null);
   const [templateId, setTemplateId] = useState("");
+  // วัคซีนที่เลือก (มีหลายสูตร = ให้ติ๊กเลือกสูตรก่อน)
+  const [vaccine, setVaccine] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const today = bangkokToday();
@@ -411,8 +415,10 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
   }
 
   function applyTemplate(id: string) {
+    const had = !!templateId;
     setTemplateId(id);
-    if (!id) return;
+    // เปลี่ยนวัคซีน/ยกเลิก: ล้างนัดที่ระบบลงจาก template เดิม
+    if (!id) { if (had) { setBlocks([]); setFirstLabel(""); } return; }
     setSeriesOn(true);
     fillFromTemplate(id, doseToday, firstDoseDate);
     const preset = presets.find((p) => p.id === data?.templates?.find((t) => t.id === id)?.purpose_id);
@@ -528,14 +534,46 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
             <input type="checkbox" checked={seriesMode} disabled={blocks.length > 0 || !!templateId} onChange={(e) => setSeriesOn(e.target.checked)} />
             ชุดฉีดหลายเข็ม (วัคซีน ฯลฯ)
           </label>
-          {!!data?.templates?.length && (
-            <label className="appt-template">ใช้ template ชุดนัด
-              <select value={templateId} onChange={(e) => applyTemplate(e.target.value)}>
-                <option value="">— ไม่ใช้ —</option>
-                {data.templates.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.items.length} เข็ม)</option>)}
-              </select>
-            </label>
-          )}
+          {!!data?.templates?.length && (() => {
+            const all = data.templates;
+            const vaccines = [...new Set(all.map((t) => t.vaccine?.trim()).filter((v): v is string => !!v))];
+            const others = all.filter((t) => !t.vaccine?.trim());
+            const regimens = vaccine ? all.filter((t) => t.vaccine?.trim() === vaccine) : [];
+            const value = vaccine ? `v:${vaccine}` : templateId ? `t:${templateId}` : "";
+            const pick = (v: string) => {
+              if (!v) { setVaccine(""); applyTemplate(""); return; }
+              if (v.startsWith("t:")) { setVaccine(""); applyTemplate(v.slice(2)); return; }
+              const name = v.slice(2);
+              const list = all.filter((t) => t.vaccine?.trim() === name);
+              setVaccine(name);
+              // สูตรเดียว = ลงนัดเลย · หลายสูตร = รอติ๊กเลือกสูตร
+              applyTemplate(list.length === 1 ? list[0].id : "");
+            };
+            return (
+              <>
+                <label className="appt-template">วัคซีน / template ชุดนัด
+                  <select value={value} onChange={(e) => pick(e.target.value)}>
+                    <option value="">— ไม่ใช้ —</option>
+                    {vaccines.length > 0 && <optgroup label="วัคซีน">{vaccines.map((v) => <option key={v} value={`v:${v}`}>{v}</option>)}</optgroup>}
+                    {others.length > 0 && <optgroup label="template อื่น">{others.map((t) => <option key={t.id} value={`t:${t.id}`}>{t.name} ({t.items.length} นัด)</option>)}</optgroup>}
+                  </select>
+                </label>
+                {regimens.length > 1 && (
+                  <div className="appt-regimens" role="radiogroup" aria-label={`สูตร${vaccine}`}>
+                    <span className="small muted">เลือกสูตร</span>
+                    {regimens.map((t) => (
+                      <button key={t.id} type="button" role="radio" aria-checked={templateId === t.id} title={t.note ?? undefined}
+                        className={`appt-chip appt-regimen ${templateId === t.id ? "on" : ""}`} onClick={() => applyTemplate(t.id)}>
+                        <b>{t.code || t.name}</b>
+                        {t.note && <span className="appt-regimen-note">{t.note}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {vaccine && regimens.length === 1 && regimens[0].note && <span className="small muted">{regimens[0].code ? `${regimens[0].code} · ` : ""}{regimens[0].note}</span>}
+              </>
+            );
+          })()}
           {seriesMode && (
             <div className="appt-dose-row">
               <label>วันนี้ฉีดเข็มที่

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../icons";
 import { LabDrawer } from "./lab-drawer";
-import { clampLabPageSize, LAB_PAGE_SIZE, LAB_TABS, labPageNumbers, lastLabPage, NOTIFY_LABEL, parseLabTab, type LabResult, type LabSummary, type LabTab } from "@/lib/lab-results-rules";
+import { LAB_PAGE_SIZE, LAB_TABS, labPageNumbers, lastLabPage, NOTIFY_LABEL, parseLabTab, type LabResult, type LabSummary, type LabTab } from "@/lib/lab-results-rules";
 
 interface SyncInfo { last_ok_at: string | null; last_run_at: string | null; last_error: string | null }
 interface GroupInfo { group_id?: string | null; candidate_id?: string | null; candidate_at?: string | null }
@@ -66,8 +66,8 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
   const [qDebounced, setQDebounced] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
-  // แถวต่อหน้า: คอม = เท่าที่พอดีความสูงจอ (วัดจากกล่องตาราง) ไม่มีแถบเลื่อน · มือถือ = ค่าเริ่มต้น · null = ยังไม่ได้วัด (ยังไม่โหลด)
-  const [size, setSize] = useState<number | null>(null);
+  // 12 แถวต่อหน้าเสมอ · คอม: แถวสูงเท่ากันพอดีกล่องตาราง (ไม่มีที่ว่างเหลือ ไม่มีแถบเลื่อน)
+  const size = LAB_PAGE_SIZE;
   const listRef = useRef<HTMLElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const [from, setFrom] = useState("");
@@ -101,8 +101,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setLoading(true);
-    if (size == null) return;
-    const p = new URLSearchParams({ tab, q: qDebounced, from, to, page: String(page), size: String(size) });
+    const p = new URLSearchParams({ tab, q: qDebounced, from, to, page: String(page) });
     if (onlyId) p.set("id", onlyId);
     const res = await fetch(`/api/lab-results?${p}`, { signal: ctrl.signal }).catch(() => null);
     if (ctrl.signal.aborted) return;
@@ -120,23 +119,22 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
       setRequests(j.requests ?? {});
     }
     setLoading(false);
-  }, [tab, qDebounced, from, to, onlyId, page, size]);
+  }, [tab, qDebounced, from, to, onlyId, page]);
 
   useEffect(() => { load(); }, [load]);
 
-  // คอม: วัดความสูงกล่องตาราง (ยืดเต็มที่ว่างของจอ) → จำนวนแถวที่ใส่ได้พอดี · ย่อ/ขยายหน้าต่างแล้ววัดใหม่ กลับไปหน้า 1
+  // คอม: ความสูงแถว = (ความสูงกล่องตาราง − หัวตาราง) ÷ 12 → 12 แถวเต็มกล่องพอดี หน้าที่มีไม่ถึง 12 แถวก็สูงเท่าเดิม
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 900px)");
     let raf = 0;
     const measure = () => {
       const el = listRef.current;
-      if (!desktop.matches || !el || !el.clientHeight) { setSize((s) => s ?? LAB_PAGE_SIZE); return; }
+      if (!el) return;
+      if (!desktop.matches || !el.clientHeight) { el.style.removeProperty("--lab-row-h"); return; }
       const cs = getComputedStyle(el);
-      const head = el.querySelector("thead")?.getBoundingClientRect().height || 38;
-      const row = el.querySelector("tbody tr")?.getBoundingClientRect().height || 44;
+      const head = el.querySelector("thead")?.getBoundingClientRect().height || 36;
       const avail = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - head;
-      const next = clampLabPageSize(Math.floor(avail / row));
-      setSize((s) => { if (s != null && s !== next) setPage(1); return next; });
+      el.style.setProperty("--lab-row-h", `${Math.max(32, Math.floor(avail / LAB_PAGE_SIZE))}px`);
     };
     const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(measure); };
     schedule();
@@ -144,7 +142,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
     if (listRef.current) ro.observe(listRef.current);
     desktop.addEventListener("change", schedule);
     return () => { cancelAnimationFrame(raf); ro.disconnect(); desktop.removeEventListener("change", schedule); };
-  }, []);
+  }, [rows.length > 0]);
   useEffect(() => () => abortRef.current?.abort(), []);
 
   async function patch(id: string, body: Record<string, unknown>, okText: (j: Record<string, unknown>) => string) {
@@ -223,7 +221,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
               );
             })}
           </section>
-          <LabPager page={page} total={total} size={size ?? LAB_PAGE_SIZE} loading={loading} onPage={setPage} />
+          <LabPager page={page} total={total} size={size} loading={loading} onPage={setPage} />
         </div>
       </div>
       <div className="lab-head">
@@ -318,7 +316,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
           </div>
         )}
       </section>
-      <LabPager page={page} total={total} size={size ?? LAB_PAGE_SIZE} loading={loading} onPage={setPage} />
+      <LabPager page={page} total={total} size={size} loading={loading} onPage={setPage} />
 
       {isAdmin && group && (
         <section className="card lab-group">
