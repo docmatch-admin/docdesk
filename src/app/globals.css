@@ -2411,6 +2411,10 @@ button.lab-card { cursor: pointer; }
 .wn-foot .btn { min-width: 120px; }
 
 /* ฟอร์มนัด: ติ๊กเลือกสูตรวัคซีน (เช่น พิษสุนัขบ้า IPC / TRC-ID / Essen / Zagreb) */
-.appt-regimens { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
-.appt-regimen { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 12px; border-radius: 10px; text-align: left; }
-.appt-regimen-note { font-size: 12px; font-weight: 400; opacity: .8; }
+.appt-series-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.appt-series-top .appt-template { max-width: none; }
+.appt-series-top .appt-template select { width: auto; min-width: 220px; }
+/* สูตรวัคซีน: ปุ่มสั้น (ตัวย่ออย่างเดียว) เรียงบรรทัดเดียว · คำอธิบายสูตรที่เลือกอยู่ท้ายแถว */
+.appt-regimens { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.appt-regimen { padding: 4px 14px; min-height: 36px; white-space: nowrap; font-weight: 600; }
+.appt-regimen-note { flex: 1 1 200px; }

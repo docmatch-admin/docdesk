@@ -532,15 +532,12 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
 
       {creating && (
         <div className="appt-series-setup">
-          <label className="raw">
-            <input type="checkbox" checked={seriesMode} disabled={blocks.length > 0 || !!templateId} onChange={(e) => setSeriesOn(e.target.checked)} />
-            ชุดฉีดหลายเข็ม (วัคซีน ฯลฯ)
-          </label>
-          {!!data?.templates?.length && (() => {
-            const all = data.templates;
+          {(() => {
+            const all = data?.templates ?? [];
             const vaccines = [...new Set(all.map((t) => t.vaccine?.trim()).filter((v): v is string => !!v))];
             const others = all.filter((t) => !t.vaccine?.trim());
             const regimens = vaccine ? all.filter((t) => t.vaccine?.trim() === vaccine) : [];
+            const chosen = all.find((t) => t.id === templateId);
             const value = vaccine ? `v:${vaccine}` : templateId ? `t:${templateId}` : "";
             const pick = (v: string) => {
               if (!v) { setVaccine(""); applyTemplate(""); return; }
@@ -553,26 +550,35 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
             };
             return (
               <>
-                <label className="appt-template">วัคซีน / template ชุดนัด
-                  <select value={value} onChange={(e) => pick(e.target.value)}>
-                    <option value="">— ไม่ใช้ —</option>
-                    {vaccines.length > 0 && <optgroup label="วัคซีน">{vaccines.map((v) => <option key={v} value={`v:${v}`}>{v}</option>)}</optgroup>}
-                    {others.length > 0 && <optgroup label="template อื่น">{others.map((t) => <option key={t.id} value={`t:${t.id}`}>{t.name} ({t.items.length} นัด)</option>)}</optgroup>}
-                  </select>
-                </label>
-                {regimens.length > 1 && (
+                {/* ติ๊ก "ชุดฉีดหลายเข็ม" แล้วค่อยเลือกวัคซีนได้ · ช่องเลือกอยู่บรรทัดเดียวกับช่องติ๊ก */}
+                <div className="appt-series-top">
+                  <label className="raw">
+                    <input type="checkbox" checked={seriesMode} disabled={blocks.length > 0 || !!templateId} onChange={(e) => setSeriesOn(e.target.checked)} />
+                    ชุดฉีดหลายเข็ม (วัคซีน ฯลฯ)
+                  </label>
+                  {seriesMode && all.length > 0 && (
+                    <label className="appt-template">
+                      <select aria-label="วัคซีน / template ชุดนัด" value={value} onChange={(e) => pick(e.target.value)}>
+                        <option value="">— เลือกวัคซีน —</option>
+                        {vaccines.length > 0 && <optgroup label="วัคซีน">{vaccines.map((v) => <option key={v} value={`v:${v}`}>{v}</option>)}</optgroup>}
+                        {others.length > 0 && <optgroup label="template อื่น">{others.map((t) => <option key={t.id} value={`t:${t.id}`}>{t.name} ({t.items.length} นัด)</option>)}</optgroup>}
+                      </select>
+                    </label>
+                  )}
+                </div>
+                {seriesMode && regimens.length > 1 && (
                   <div className="appt-regimens" role="radiogroup" aria-label={`สูตร${vaccine}`}>
-                    <span className="small muted">เลือกสูตร</span>
+                    <span className="small muted">สูตร</span>
                     {regimens.map((t) => (
                       <button key={t.id} type="button" role="radio" aria-checked={templateId === t.id} title={t.note ?? undefined}
                         className={`appt-chip appt-regimen ${templateId === t.id ? "on" : ""}`} onClick={() => applyTemplate(t.id)}>
-                        <b>{t.code || t.name}</b>
-                        {t.note && <span className="appt-regimen-note">{t.note}</span>}
+                        {t.code || t.name}
                       </button>
                     ))}
+                    {chosen?.note && <span className="small muted appt-regimen-note">{chosen.note}</span>}
                   </div>
                 )}
-                {vaccine && regimens.length === 1 && regimens[0].note && <span className="small muted">{regimens[0].code ? `${regimens[0].code} · ` : ""}{regimens[0].note}</span>}
+                {seriesMode && vaccine && regimens.length === 1 && regimens[0].note && <span className="small muted">{regimens[0].code ? `${regimens[0].code} · ` : ""}{regimens[0].note}</span>}
               </>
             );
           })()}
