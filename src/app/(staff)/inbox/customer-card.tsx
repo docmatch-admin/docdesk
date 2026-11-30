@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { channelLabel } from "@/lib/push-rules";
+import type { DepositLinkSuggestion } from "@/lib/conversation-appointments";
 import { LANGUAGE_NAME } from "@/lib/translate-names";
 import type { Conversation } from "@/lib/types";
 import { AvatarImg } from "../avatar-img";
@@ -11,7 +13,7 @@ import type { ApptSummary } from "./mobile-chat";
  * กล่อง "ข้อมูลลูกค้า" ตามแบบ (คอม: ชื่อ → แท็ก + แชทลับ → ตารางข้อมูล · มือถือ: ชื่อ + แท็ก + สิทธิ → ปุ่มโทร/ทำนัด → ผู้ติดต่อ)
  * แสดงเฉพาะข้อมูลที่มีจริง ไม่เดา ไม่โชว์ช่องว่าง · ข้อมูลคนไข้เห็นเฉพาะเจ้าหน้าที่ ไม่ส่งให้ AI
  */
-export function CustomerCard({ conversation: c, patient, facts, blurred, tags, lockSwitch, onNewAppointment }: {
+export function CustomerCard({ conversation: c, patient, facts, blurred, tags, lockSwitch, onNewAppointment, linkSuggestions = [], isAdmin = false }: {
   conversation: Conversation;
   patient: ApptSummary["patient"];
   /** จากการมาตรวจครั้งล่าสุดใน iService (ไม่มี = ไม่แสดง) */
@@ -22,6 +24,9 @@ export function CustomerCard({ conversation: c, patient, facts, blurred, tags, l
   /** สวิตช์แชทลับ (คอม) */
   lockSwitch?: React.ReactNode;
   onNewAppointment?: () => void;
+  /** ใบเสร็จหักมัดจำแล้ว HN ในใบเสร็จยังไม่ผูกกับแชทนี้ (แอดมินยืนยันเอง ไม่ผูกอัตโนมัติ) */
+  linkSuggestions?: DepositLinkSuggestion[];
+  isAdmin?: boolean;
 }) {
   const ct = c.contacts;
   const hn = patient?.hn ?? ct?.hn ?? null;
@@ -67,10 +72,42 @@ export function CustomerCard({ conversation: c, patient, facts, blurred, tags, l
           {onNewAppointment && <button type="button" className="cust-appt" onClick={onNewAppointment}>ทำนัด</button>}
         </div>
       )}
+      {linkSuggestions.map((d) => <LinkSuggestion key={d.id} conversationId={c.id} d={d} isAdmin={isAdmin} />)}
       <div className="cust-contact m-only">
         {contact && <>ผู้ติดต่อ: <span>{contact}</span> · </>}
         <span className={hn ? "ok" : undefined}>{channelLabel(c.channels?.type)}{hn ? " เชื่อมแล้ว ✓" : ""}</span>
       </div>
+    </div>
+  );
+}
+
+/** "ใบเสร็จ RE… หักมัดจำ DP… ของ HN … — ผูกแชทนี้?" · ปุ่มอยู่ที่เดิมเสมอ จางเมื่อไม่ใช่แอดมิน */
+function LinkSuggestion({ conversationId, d, isAdmin }: { conversationId: string; d: DepositLinkSuggestion; isAdmin: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState(false);
+  const hn = d.used_hn.replace(/^0+(?=\d)/, "");
+  async function act(url: string, body?: Record<string, unknown>) {
+    setBusy(true); setErr("");
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) }).catch(() => null);
+    const j = (await r?.json().catch(() => ({}))) as { error?: string };
+    setBusy(false);
+    if (!r?.ok) return setErr(j.error || "ไม่สำเร็จ");
+    setDone(true);
+    window.dispatchEvent(new Event("docdesk:appt-reload"));
+  }
+  if (done) return null;
+  const tip = isAdmin ? undefined : "แอดมินเท่านั้นที่ยืนยันได้";
+  return (
+    <div className="cust-link-suggest" role="status">
+      <div>ใบเสร็จ <b>{d.used_receipt_no ?? "–"}</b> หักมัดจำ <b>{d.receipt_no}</b> ของ HN <b>{hn}</b>{d.used_patient_name ? ` ${d.used_patient_name}` : ""} — ผูกแชทนี้กับคนไข้คนนี้?</div>
+      <div className="cust-link-actions">
+        <button type="button" className="btn primary small" disabled={!isAdmin || busy} title={tip}
+          onClick={() => act(`/api/conversations/${conversationId}/patient-link`, { hn: d.used_hn })}>ยืนยันผูก</button>
+        <button type="button" className="btn ghost small" disabled={!isAdmin || busy} title={tip}
+          onClick={() => act(`/api/deposits/${d.id}/dismiss-link`)}>ไม่ใช่</button>
+      </div>
+      {err && <div className="error small" role="alert">{err}</div>}
     </div>
   );
 }

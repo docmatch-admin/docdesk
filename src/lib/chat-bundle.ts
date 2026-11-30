@@ -16,7 +16,7 @@ export interface ChatBundle {
   notes: unknown[] | null;
   tagSources: Record<string, string> | null;
   archive: unknown[] | null;
-  appointments: { groups: unknown[] } | null;
+  appointments: { groups: unknown[]; linkSuggestions?: import("./conversation-appointments").DepositLinkSuggestion[] } | null;
   labResults: unknown[] | null;
   /** ข้อความที่ส่งไม่สำเร็จ (ยังไม่ได้รัน migration 077 = []) */
   failedSends?: unknown[] | null;

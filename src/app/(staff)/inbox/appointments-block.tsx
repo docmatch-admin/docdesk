@@ -51,8 +51,14 @@ export function AppointmentsBlock({ conversationId, contactName, blurred, isAdmi
     const j = await res.json();
     const g = (j.groups ?? []) as SideGroup[];
     setGroups(g);
-    onSummary?.(summarize(g));
+    onSummary?.(summarize(g, j.linkSuggestions ?? []));
   }, [conversationId, onSummary]);
+  // กล่องข้อมูลลูกค้ายืนยัน/ปัดตกคำแนะนำผูก HN แล้ว: โหลดใหม่
+  useEffect(() => {
+    const onReload = () => { void load(); };
+    window.addEventListener("docdesk:appt-reload", onReload);
+    return () => window.removeEventListener("docdesk:appt-reload", onReload);
+  }, [load]);
 
   useEffect(() => {
     setGroups([]); setCreatingFor(undefined); setOpen(null);
@@ -64,7 +70,7 @@ export function AppointmentsBlock({ conversationId, contactName, blurred, isAdmi
       if (!b?.appointments) return void load();
       const g = (b.appointments.groups ?? []) as SideGroup[];
       setGroups(g);
-      onSummary?.(summarize(g));
+      onSummary?.(summarize(g, b.appointments.linkSuggestions ?? []));
     });
     return () => { alive = false; };
   }, [conversationId, load]);

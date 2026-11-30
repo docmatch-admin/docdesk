@@ -15,7 +15,13 @@ const appUrl = () => (process.env.NEXT_PUBLIC_APP_URL || "https://docdesk-tau.ve
 export const depositPublicUrl = (token: string) => `${appUrl()}/receipt/${token}`;
 
 export class DepositError extends Error {
-  constructor(message: string, public status = 400, public existing?: Pick<Deposit, "id" | "receipt_no">) { super(message); }
+  status: number;
+  existing?: Pick<Deposit, "id" | "receipt_no">;
+  constructor(message: string, status = 400, existing?: Pick<Deposit, "id" | "receipt_no">) {
+    super(message);
+    this.status = status;
+    this.existing = existing;
+  }
 }
 
 async function logEvent(depositId: string, kind: string, staffId: string | null, detail?: Record<string, unknown>) {
@@ -228,22 +234,30 @@ export async function findOpenDeposits(q: { hn?: string | null; phone?: string |
   return out.sort((a, b) => rank[a.match] - rank[b.match]);
 }
 
-/** ระบบใบเสร็จหักมัดจำแล้ว: ใช้ได้ครั้งเดียว (status open → used) */
-export async function markDepositUsed(id: string, receiptNo: string) {
+/**
+ * ระบบใบเสร็จหักมัดจำแล้ว: ใช้ได้ครั้งเดียว (status open → used)
+ * patient = HN/ชื่อคนไข้จาก visit ในใบเสร็จ: เก็บไว้ (used_hn) + ใส่ HN ให้ใบมัดจำที่ยังไม่มี HN
+ * แชทที่ส่งสลิปยังไม่ผูกอัตโนมัติ — แผงข้อมูลลูกค้าจะแนะนำให้แอดมินกดยืนยันเอง
+ */
+export async function markDepositUsed(id: string, receiptNo: string, patient?: { hn?: string | null; name?: string | null }) {
   const no = receiptNo.trim().slice(0, 40);
   if (!no) throw new DepositError("ต้องมีเลขใบเสร็จ");
-  const { data } = await supabaseAdmin().from("deposits")
-    .update({ status: "used", used_at: new Date().toISOString(), used_receipt_no: no, updated_at: new Date().toISOString() })
-    .eq("id", id).eq("status", "open").select("id, receipt_no, amount").maybeSingle();
+  const hn = patient?.hn?.trim().slice(0, 30) || null;
+  const name = patient?.name?.trim().slice(0, 200) || null;
+  const db = supabaseAdmin();
+  const { data } = await db.from("deposits")
+    .update({ status: "used", used_at: new Date().toISOString(), used_receipt_no: no, used_hn: hn, used_patient_name: name, link_dismissed: false, updated_at: new Date().toISOString() })
+    .eq("id", id).eq("status", "open").select("id, receipt_no, amount, hn").maybeSingle();
   if (!data) throw new DepositError("มัดจำนี้ใช้ไปแล้วหรือคืนเงินแล้ว", 409);
-  await logEvent(id, "used", null, { receipt_no: no });
+  if (hn && !(data.hn as string | null)?.trim()) await db.from("deposits").update({ hn }).eq("id", id);
+  await logEvent(id, "used", null, { receipt_no: no, hn, patient_name: name });
   return { id: data.id as string, receipt_no: data.receipt_no as string, amount: Number(data.amount) };
 }
 
 /** ใบเสร็จถูกยกเลิก: คืนสถานะมัดจำเป็นค้างอยู่ (เฉพาะที่ผูกกับใบเสร็จนั้น) */
 export async function releaseDeposit(id: string, receiptNo: string) {
   const { data } = await supabaseAdmin().from("deposits")
-    .update({ status: "open", used_at: null, used_receipt_no: null, updated_at: new Date().toISOString() })
+    .update({ status: "open", used_at: null, used_receipt_no: null, used_hn: null, used_patient_name: null, updated_at: new Date().toISOString() })
     .eq("id", id).eq("status", "used").eq("used_receipt_no", receiptNo.trim()).select("id").maybeSingle();
   if (!data) throw new DepositError("ไม่พบมัดจำที่ผูกกับใบเสร็จนี้", 409);
   await logEvent(id, "released", null, { receipt_no: receiptNo });

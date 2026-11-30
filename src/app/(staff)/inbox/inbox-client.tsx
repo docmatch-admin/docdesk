@@ -1360,7 +1360,7 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
                   onClick={() => window.dispatchEvent(new CustomEvent("docdesk:link-hn"))}><Icon name="link" /></button>
               )}
             </div>
-            <CustomerCard conversation={selected} patient={apptSummary?.patient ?? null} facts={latestFacts(visitHistory)} blurred={blurred}
+            <CustomerCard conversation={selected} patient={apptSummary?.patient ?? null} linkSuggestions={selected.archived ? [] : apptSummary?.linkSuggestions ?? []} isAdmin={isAdmin} facts={latestFacts(visitHistory)} blurred={blurred}
               onNewAppointment={selected.archived ? undefined : () => window.dispatchEvent(new CustomEvent("docdesk:new-appt"))}
               tags={<>
                 {selected.tags.map((t) => (

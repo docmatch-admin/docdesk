@@ -5,6 +5,9 @@ import { hnVariants, linksOfConversation, sameHn } from "./patient-link-store";
 import { supabaseAdmin } from "./supabase/admin";
 
 const OPEN = ["scheduled", "confirmed", "reschedule_requested"];
+
+/** ใบเสร็จหักมัดจำของแชทนี้แล้ว แต่ HN ในใบเสร็จยังไม่ได้ผูกกับแชท → แนะนำให้แอดมินยืนยันผูก */
+export interface DepositLinkSuggestion { id: string; receipt_no: string; used_receipt_no: string | null; used_hn: string; used_patient_name: string | null }
 const NO_UUID = "00000000-0000-0000-0000-000000000000";
 
 /**
@@ -16,9 +19,12 @@ const NO_UUID = "00000000-0000-0000-0000-000000000000";
 export async function conversationAppointments(id: string) {
   const db = supabaseAdmin();
   const today = bangkokToday();
-  const [links, { data: conv }] = await Promise.all([
+  const [links, { data: conv }, { data: depRows }] = await Promise.all([
     linksOfConversation(id),
     db.from("conversations").select("contacts(hn)").eq("id", id).maybeSingle(),
+    // ยังไม่ได้รัน migration 076 = error → ไม่มีคำแนะนำ (ไม่ทำให้กล่องนัดพัง)
+    db.from("deposits").select("id, receipt_no, used_receipt_no, used_hn, used_patient_name")
+      .eq("conversation_id", id).eq("status", "used").eq("link_dismissed", false).not("used_hn", "is", null).order("used_at", { ascending: false }).limit(5),
   ]);
   const contact = (Array.isArray(conv?.contacts) ? conv?.contacts[0] : conv?.contacts) as { hn?: string | null } | null;
   const primaryHn = contact?.hn ?? null;
@@ -58,8 +64,13 @@ export async function conversationAppointments(id: string) {
   if (rest.length) groups.push({ hn: null as unknown as string, name: null, phone: null, role: "patient", primary: false, accounts: [], ...split(rest) });
 
   const primary = ordered[0] ?? null;
+  const linkSuggestions = ((depRows ?? []) as DepositLinkSuggestion[])
+    .filter((d) => d.used_hn?.trim() && !links.some((l) => sameHn(l.hn, d.used_hn)))
+    // HN เดียวกันหลายใบ แนะนำครั้งเดียว
+    .filter((d, i, arr) => arr.findIndex((x) => sameHn(x.used_hn, d.used_hn)) === i);
   return {
     groups,
+    linkSuggestions,
     // ใช้กับโค้ดเดิม: HN หลัก
     link: primary ? { hn: primary.hn, patient_name: primary.patient_name, phone: primary.phone } : null,
   };
