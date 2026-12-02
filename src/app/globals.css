@@ -2503,3 +2503,21 @@ button.lab-card { cursor: pointer; }
 .dep-events li { display: flex; justify-content: space-between; gap: 8px; }
 .deposit-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .deposit-actions .btn { width: 100%; white-space: nowrap; }
+
+/*
+ * มุม G2 (squircle, ความโค้งต่อเนื่องแบบ iOS) เฉพาะชิ้นใหญ่: การ์ด popup กลางจอ แผ่นติดตั้งแอป
+ * เบราว์เซอร์ที่รองรับ corner-shape (Chrome/Edge 139+) เท่านั้น · Safari/Firefox ใช้มุมโค้งเดิม (G1) ไม่มีอะไรพัง
+ * squircle รัศมีเท่าเดิมดูเหลี่ยมขึ้น จึงเพิ่มรัศมี 1.5 เท่าให้ความนุ่มใกล้ของเดิม
+ * ปุ่ม ช่องกรอก ชิป และกล่องเล็กคง G1 (เล็กเกินจะเห็นความต่าง)
+ */
+@supports (corner-shape: squircle) {
+  .card, .appt-page > .card, .appt-series-block, .mini-dialog, .visit-list, .appt-card, .lab-latest, .lab-page .lab-cards .lab-card {
+    border-radius: 18px; corner-shape: squircle;
+  }
+  .wn-card { border-radius: 24px; corner-shape: squircle; }
+  .install-sheet { border-radius: 30px; corner-shape: squircle; }
+  @media (max-width: 899px) {
+    .m-card { border-radius: 21px; corner-shape: squircle; }
+    .lab-latest { border-radius: 15px; }
+  }
+}
