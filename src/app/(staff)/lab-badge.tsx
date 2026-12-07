@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
+import { everyVisible, sharedJson } from "@/lib/visible-poll";
 
 /** badge "รอจับคู่" ที่เมนูผลแล็บ: อัปเดตเองเมื่อตาราง lab_results เปลี่ยน · dot = จุดแดงบนปุ่มเมนูมือถือ */
 export function LabBadge({ initial, channel = "lab-badge", dot = false }: { initial: number; channel?: string; dot?: boolean }) {
@@ -13,12 +14,12 @@ export function LabBadge({ initial, channel = "lab-badge", dot = false }: { init
     const refresh = () => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
-        fetch("/api/lab-results?counts=1").then((r) => (r.ok ? r.json() : null)).then((j) => typeof j?.unmatched === "number" && setN(j.unmatched)).catch(() => {});
-      }, 500);
+        sharedJson<{ unmatched?: number }>("/api/lab-results?counts=1").then((j) => typeof j?.unmatched === "number" && setN(j.unmatched));
+      }, 1_000);
     };
     const ch = sb.channel(channel).on("postgres_changes", { event: "*", schema: "public", table: "lab_results" }, refresh).subscribe();
-    const tick = setInterval(refresh, 10 * 60_000);
-    return () => { sb.removeChannel(ch); clearInterval(tick); if (timer) clearTimeout(timer); };
+    const stop = everyVisible(refresh, 10 * 60_000);
+    return () => { sb.removeChannel(ch); stop(); if (timer) clearTimeout(timer); };
   }, [sb, channel]);
 
   if (!n) return null;

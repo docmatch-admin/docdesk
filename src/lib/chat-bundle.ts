@@ -18,6 +18,8 @@ export interface ChatBundle {
   archive: unknown[] | null;
   appointments: { groups: unknown[] } | null;
   labResults: unknown[] | null;
+  /** ข้อความที่ส่งไม่สำเร็จ (ยังไม่ได้รัน migration 077 = []) */
+  failedSends?: unknown[] | null;
 }
 
 /** กล่องต่าง ๆ mount พร้อมกันตอนเปิดแชท: ใช้ผลเดียวกันภายในช่วงนี้ */

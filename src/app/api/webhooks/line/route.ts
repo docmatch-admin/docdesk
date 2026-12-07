@@ -8,6 +8,7 @@ import { processIncoming, storeIncoming } from "@/lib/pipeline";
 import { isAppointmentPostbackData, parseLinkCode } from "@/lib/appointment-rules";
 import { handleAppointmentPostback, handleLinkCode, setLineFollow } from "@/lib/appointment-store";
 import { rememberGroupCandidate } from "@/lib/lab-results-store";
+import { refreshAvatar } from "@/lib/avatar-store";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -73,6 +74,8 @@ export async function POST(req: Request) {
     });
 
     if (stored.duplicate) continue;
+    // เก็บสำเนารูปโปรไฟล์ (ครั้งแรก / เกิน 7 วัน) หลังตอบ LINE แล้ว
+    if (profile.pictureUrl) after(() => refreshAvatar("line", userId, profile.pictureUrl));
     if (isImage) {
       const content = lineContentRequest(ev.message.id);
       after(() => ingestInboundImage(stored.messageId, () => downloadLimited(content.url, content.headers)));

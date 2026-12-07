@@ -4,6 +4,7 @@ import { denyArchivedChat, denySensitiveChat, requireStaff } from "@/lib/auth";
 import { isStillBookable } from "@/lib/booking-rules";
 import { cancelBooking, loadBusinessHours } from "@/lib/booking-store";
 import { sendReply } from "@/lib/pipeline";
+import { failedOf } from "@/lib/send-log";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import type { SuggestionOption } from "@/lib/types";
 
@@ -47,8 +48,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (body.cancelBookingId) await cancelBooking(body.cancelBookingId, id);
     return NextResponse.json(res);
   } catch (e) {
-    if (e instanceof LineQuotaError) return NextResponse.json({ error: "ส่งไม่ได้: โควตา LINE เดือนนี้หมด", code: "line_quota" }, { status: 429 });
+    // failed = ข้อความที่บันทึกไว้ (แสดงป้ายแดง + ปุ่มส่งอีกครั้ง) · null = ยังไม่ได้รัน migration 077
+    const failed = failedOf(e);
+    if (e instanceof LineQuotaError) return NextResponse.json({ error: "ส่งไม่ได้: โควตา LINE เดือนนี้หมด", code: "line_quota", failed }, { status: 429 });
     console.error(e);
-    return NextResponse.json({ error: e instanceof Error ? e.message : "ส่งไม่สำเร็จ" }, { status: 500 });
+    return NextResponse.json({ error: e instanceof Error ? e.message : "ส่งไม่สำเร็จ", failed }, { status: 502 });
   }
 }

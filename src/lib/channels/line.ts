@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { fetchWithRetry, type RetryPolicy } from "./http";
 import { isMonthlyLimit, LinePushSkipped, LineQuotaError, logLineSend, markQuotaExhausted, type LineSendMeta } from "./line-log";
 
 const API = "https://api.line.me/v2/bot";
@@ -14,9 +15,9 @@ export function verifyLineSignature(rawBody: string, signature: string | null): 
 }
 
 export async function getLineProfile(userId: string): Promise<{ displayName?: string; pictureUrl?: string; language?: string }> {
-  const res = await fetch(`${API}/profile/${userId}`, { headers: { Authorization: `Bearer ${token()}` } });
-  if (!res.ok) return {};
-  return res.json();
+  const res = await fetch(`${API}/profile/${userId}`, { headers: { Authorization: `Bearer ${token()}` }, signal: AbortSignal.timeout(5_000) }).catch(() => null);
+  if (!res?.ok) return {};
+  return res.json().catch(() => ({}));
 }
 
 
@@ -43,6 +44,14 @@ export const LINE_MAX_MESSAGES = 5;
 
 const DEFAULT_META: LineSendMeta = { kind: "chat" };
 
+/** reply: ครั้งเดียว (token ใช้ซ้ำไม่ได้) */
+const REPLY_POLICY: RetryPolicy = { retries: 0, retryStatus: () => false, retryNetwork: () => false };
+/** push: ลองซ้ำเมื่อเรียกถี่เกิน (ไม่ใช่โควตาเดือนหมด) 5xx หรือเชื่อมต่อไม่ได้ ปลอดภัยเพราะมี retry key */
+export const PUSH_POLICY: RetryPolicy = {
+  retryStatus: (status, body) => (status === 429 && !isMonthlyLimit(status, body)) || status >= 500,
+  retryNetwork: () => true,
+};
+
 /**
  * ส่งหลายข้อความ (บับเบิล) ในครั้งเดียว
  * - มี replyToken: ชุดแรก (สูงสุด 5) ส่งด้วย reply ซึ่งไม่นับโควตา ไม่สำเร็จ (หมดอายุ/ใช้แล้ว) push ชุดนั้นอัตโนมัติ
@@ -50,11 +59,12 @@ const DEFAULT_META: LineSendMeta = { kind: "chat" };
  * ทุกคำขอบันทึกใน line_sends ว่า reply หรือ push
  */
 export async function lineSendMessages(userId: string, messages: LineMessage[], replyToken?: string, meta: LineSendMeta = DEFAULT_META) {
-  const post = (path: string, body: Record<string, unknown>, chunk: LineMessage[]) => fetch(`${API}/message/${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token()}` },
-    body: JSON.stringify({ ...body, messages: chunk }),
-  });
+  const post = (path: string, body: Record<string, unknown>, chunk: LineMessage[], policy: RetryPolicy, retryKey?: string) =>
+    fetchWithRetry(`${API}/message/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token()}`, ...(retryKey ? { "X-Line-Retry-Key": retryKey } : {}) },
+      body: JSON.stringify({ ...body, messages: chunk }),
+    }, policy);
   const base = { conversation_id: meta.conversationId ?? null, kind: meta.kind };
   for (let i = 0; i < messages.length; i += LINE_MAX_MESSAGES) {
     const chunk = messages.slice(i, i + LINE_MAX_MESSAGES);
@@ -62,12 +72,13 @@ export async function lineSendMessages(userId: string, messages: LineMessage[], 
     if (i === 0 && replyToken) {
       let error: string | null = null;
       try {
-        const res = await post("reply", { replyToken }, chunk);
+        // reply ใช้ token ได้ครั้งเดียว ไม่ลองซ้ำ ไม่สำเร็จก็ push แทน
+        const { res, text } = await post("reply", { replyToken }, chunk, REPLY_POLICY);
         if (res.ok) {
           await logLineSend({ ...base, mode: "reply", message_count: chunk.length, ok: true, fallback: false, token_age_ms: meta.tokenAgeMs ?? null, error: null });
           continue;
         }
-        error = `${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`;
+        error = `${res.status}: ${(text ?? "").slice(0, 200)}`;
       } catch (e) {
         console.error("LINE reply failed", e);
         error = (e instanceof Error ? e.message : String(e)).slice(0, 200);
@@ -81,9 +92,18 @@ export async function lineSendMessages(userId: string, messages: LineMessage[], 
       await logLineSend({ ...base, mode: "push", message_count: chunk.length, ok: false, fallback, token_age_ms: null, error: "ไม่ได้ส่ง: โควตาหมด (เพิ่งเจอ 429)", quota_exceeded: true });
       throw new LineQuotaError();
     }
-    const res = await post("push", { to: userId }, chunk);
-    if (!res.ok) {
-      const body = await res.text().catch(() => "");
+    // retry key เดียวกันทุกครั้งที่ลองซ้ำ: LINE รับไปแล้วจะตอบ 409 ลูกค้าไม่ได้ข้อความซ้ำ
+    let sent: Awaited<ReturnType<typeof post>>;
+    try {
+      sent = await post("push", { to: userId }, chunk, PUSH_POLICY, crypto.randomUUID());
+    } catch (e) {
+      const error = `LINE push failed: ${e instanceof Error ? e.message : String(e)}`;
+      await logLineSend({ ...base, mode: "push", message_count: chunk.length, ok: false, fallback, token_age_ms: null, error: error.slice(0, 300) });
+      throw new Error(error);
+    }
+    const { res } = sent;
+    if (!res.ok && res.status !== 409) {
+      const body = sent.text ?? "";
       const error = `LINE push failed ${res.status}: ${body}`;
       const quota = isMonthlyLimit(res.status, body);
       await logLineSend({ ...base, mode: "push", message_count: chunk.length, ok: false, fallback, token_age_ms: null, error: error.slice(0, 300), quota_exceeded: quota });
@@ -156,6 +176,7 @@ export async function lineMarkAsRead(markAsReadToken: string) {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token()}` },
     body: JSON.stringify({ markAsReadToken }),
+    signal: AbortSignal.timeout(8_000),
   });
   if (!res.ok) throw new Error(`LINE markAsRead failed ${res.status}: ${await res.text()}`);
 }

@@ -306,7 +306,7 @@ test("ไม่มี token ช่องทาง (เช่น preview): กด
   delete process.env.LINE_CHANNEL_ACCESS_TOKEN;
   try {
     const res = await sendRoute.POST(post({ text: "ตอบลูกค้าค่ะ" }), ctx(id));
-    assert.equal(res.status, 500);
+    assert.equal(res.status, 502);
     assert.match((await res.json()).error, /ยังไม่ได้ตั้ง LINE_CHANNEL_ACCESS_TOKEN/);
   } finally { process.env.LINE_CHANNEL_ACCESS_TOKEN = saved; }
   assert.equal(state.tables.messages.length, before.msgs, "ไม่มีข้อความขาออกถูกบันทึก");

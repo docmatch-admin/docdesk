@@ -26,9 +26,12 @@ async function chatInfo(conversationId: string): Promise<ChatInfo | null> {
 
 /** จำนวนแชทที่ยังไม่อ่าน (ตัวเลขบนไอคอนแอป) — คนไม่มีสิทธิ์แชทลับไม่นับแชทลับ */
 export async function unreadChatCounts(): Promise<{ all: number; nonSensitive: number }> {
-  const { data } = await supabaseAdmin().from("conversations").select("id, sensitive, archived").eq("status", "open").gt("unread_count", 0);
-  const rows = ((data ?? []) as { sensitive: boolean | null; archived: boolean | null }[]).filter((r) => !r.archived);
-  return { all: rows.length, nonSensitive: rows.filter((r) => !r.sensitive).length };
+  // ให้ฐานข้อมูลนับ (ไม่ดึงแถว) · archived/sensitive เป็น null ได้ = ไม่ใช่
+  const base = () => supabaseAdmin().from("conversations").select("id", { count: "exact", head: true })
+    .eq("status", "open").gt("unread_count", 0).or("archived.is.null,archived.eq.false");
+  const [all, sensitive] = await Promise.all([base(), base().eq("sensitive", true)]);
+  const n = all.count ?? 0;
+  return { all: n, nonSensitive: n - (sensitive.count ?? 0) };
 }
 
 async function staffList(): Promise<(StaffLite & { canViewSensitive: boolean })[]> {

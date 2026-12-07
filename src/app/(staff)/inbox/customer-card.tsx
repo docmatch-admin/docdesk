@@ -3,6 +3,7 @@
 import { channelLabel } from "@/lib/push-rules";
 import { LANGUAGE_NAME } from "@/lib/translate-names";
 import type { Conversation } from "@/lib/types";
+import { AvatarImg } from "../avatar-img";
 import { Icon } from "../icons";
 import type { ApptSummary } from "./mobile-chat";
 
@@ -37,9 +38,7 @@ export function CustomerCard({ conversation: c, patient, facts, blurred, tags, l
   return (
     <div className={`cust-card ${blurred ? "sensitive-blur" : ""}`}>
       <div className="cust-head">
-        {ct?.avatar_url
-          ? <img className="avatar cust-avatar" src={ct.avatar_url} alt="" />
-          : <span className="avatar cust-avatar" aria-hidden="true">{name.trim().charAt(0) || "?"}</span>}
+        <AvatarImg className="avatar cust-avatar" url={ct?.avatar_url} name={name} size={48} span />
         <div className="cust-name">
           <b className={name.length > 18 ? "long" : undefined} title={name}>{name}</b>
           {sub && <span className="cust-sub">{sub}</span>}

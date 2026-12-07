@@ -11,7 +11,7 @@ import { AppointmentForm, deliveryText, draftOf, type AppointmentDraft } from ".
 
 interface Candidate { appointment: Appointment; days: number; date: string }
 
-const POLL_MS = 30_000;
+const POLL_MS = 2 * 60_000;
 const SNOOZE_KEY = "repeat-snoozed";
 const readSnoozed = (): string[] => { try { return JSON.parse(sessionStorage.getItem(SNOOZE_KEY) ?? "[]"); } catch { return []; } };
 

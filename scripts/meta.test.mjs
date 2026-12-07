@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { test } from "node:test";
-import { MetaWindowError, metaMessagingType, parseMetaWebhook, splitForMeta, verifyMetaSignature } from "../src/lib/channels/meta.ts";
+import "./fakes/hooks.mjs";
+const { MetaWindowError, metaMessagingType, parseMetaWebhook, splitForMeta, verifyMetaSignature } = await import("../src/lib/channels/meta.ts");
 
 test("ตรวจลายเซ็น X-Hub-Signature-256", () => {
   process.env.META_APP_SECRET = "s3cret";

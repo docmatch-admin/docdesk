@@ -530,7 +530,7 @@ test("หน้าแชทไม่ยิงซ้ำ: realtime แก้เฉ
   assert.match(inbox, /chatBundle\(selectedId\)/);
   assert.doesNotMatch(inbox, /update\(\{ unread_count: 0 \}\)/, "ล้าง unread ที่ server ใน /read แล้ว");
   assert.match(badge, /if \(owners > 0 \|\| inflight\) return;/);
-  assert.match(badge, /DEBOUNCE_MS = 2_000/);
+  assert.match(badge, /DEBOUNCE_MS = 4_000/);
   assert.doesNotMatch(layout, /inboxCounts/);
   for (const f of ["appointments-block", "team-panel", "lab-results-block", "archive-merge-bar"]) {
     assert.match(readFileSync(`src/app/(staff)/inbox/${f}.tsx`, "utf8"), /chatBundle\(conversationId\)/, f);

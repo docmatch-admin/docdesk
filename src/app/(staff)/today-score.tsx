@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { periodStart } from "@/lib/scoring";
 import { supabaseBrowser } from "@/lib/supabase/browser";
+import { everyVisible } from "@/lib/visible-poll";
 
-const POLL_MS = 60_000;
+const POLL_MS = 2 * 60_000;
 
 /** RLS ให้เห็นเฉพาะแถวของตัวเอง ยกเว้น admin จึงต้องกรองตาม id ด้วย */
 export function TodayScore({ meId }: { meId: string }) {
@@ -22,8 +23,7 @@ export function TodayScore({ meId }: { meId: string }) {
       setScore(Math.round(sum * 100) / 100);
     };
     load();
-    const poll = setInterval(load, POLL_MS);
-    return () => clearInterval(poll);
+    return everyVisible(load, POLL_MS);
   }, [sb, meId]);
 
   return <div className="today-score">คะแนนวันนี้ <b>{score ?? "–"}</b></div>;

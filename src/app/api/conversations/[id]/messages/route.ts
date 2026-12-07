@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { denySensitiveChat, requireStaff } from "@/lib/auth";
+import { failedSends } from "@/lib/send-log";
 import { logSensitiveAccess } from "@/lib/sensitive-store";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
@@ -21,6 +22,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     if (!me?.sensitive_ack_at) return NextResponse.json({ error: "ack_required" }, { status: 428 });
     await logSensitiveAccess(user.id, id, "open");
   }
-  const { data } = await db.from("messages").select("*").eq("conversation_id", id).order("created_at", { ascending: false }).limit(300);
-  return NextResponse.json({ messages: (data ?? []).reverse() }, { headers: { "Cache-Control": "no-store" } });
+  const [{ data }, failed] = await Promise.all([
+    db.from("messages").select("*").eq("conversation_id", id).order("created_at", { ascending: false }).limit(300),
+    failedSends(id).catch(() => []),
+  ]);
+  return NextResponse.json({ messages: (data ?? []).reverse(), failedSends: failed }, { headers: { "Cache-Control": "no-store" } });
 }

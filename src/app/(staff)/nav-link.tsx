@@ -8,5 +8,5 @@ import type { ReactNode } from "react";
 export function NavLink({ href, title, children }: { href: string; title: string; children: ReactNode }) {
   const path = usePathname();
   const on = path === href || path.startsWith(`${href}/`);
-  return <Link href={href} title={title} aria-current={on ? "page" : undefined}>{children}</Link>;
+  return <Link href={href} title={title} prefetch={false} aria-current={on ? "page" : undefined}>{children}</Link>;
 }

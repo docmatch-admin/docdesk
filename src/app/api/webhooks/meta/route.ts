@@ -9,6 +9,7 @@ import { ingestInboundFile, ingestInboundImage } from "@/lib/media-store";
 import { processIncoming, storeIncoming, storeMetaEcho } from "@/lib/pipeline";
 import { applyCustomerRead, findConversationId } from "@/lib/read-receipts";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { avatarNeedsRefresh, refreshAvatar } from "@/lib/avatar-store";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -37,7 +38,7 @@ export async function POST(req: Request) {
   for (const m of incoming) {
     // ดึงโปรไฟล์เฉพาะลูกค้าใหม่ (ประหยัดการเรียก API)
     const { data: known } = await supabaseAdmin().from("contacts")
-      .select("id, platform_name, channels!inner(type)")
+      .select("id, platform_name, avatar_url, channels!inner(type)")
       .eq("external_id", m.senderId).eq("channels.type", m.kind).maybeSingle();
     // ยังไม่มีชื่อแพลตฟอร์มจริง (ชื่อชั่วคราว หรือรายชื่อเก่าก่อนมี platform_name) ลองดึงใหม่
     const profile = known?.platform_name && known.platform_name !== META_FALLBACK_NAME[m.kind] ? {} : await getMetaProfile(m.kind, m.senderId);
@@ -65,6 +66,12 @@ export async function POST(req: Request) {
       file: m.fileUrl ? { name: fileNameFromUrl(m.fileUrl) } : undefined,
     });
 
+    // เก็บสำเนารูปโปรไฟล์ (URL ของ Meta หมดอายุ) ครั้งแรก / เกิน 7 วัน หลังตอบ webhook แล้ว
+    if (!stored.duplicate && avatarNeedsRefresh(known?.avatar_url as string | null | undefined)) {
+      const { kind, senderId } = m;
+      const avatar = "avatar" in profile ? profile.avatar : undefined;
+      after(async () => refreshAvatar(kind, senderId, avatar ?? (await getMetaProfile(kind, senderId)).avatar));
+    }
     if (!stored.duplicate && m.imageUrl) {
       const url = m.imageUrl;
       after(() => ingestInboundImage(stored.messageId, () => downloadLimited(url)));

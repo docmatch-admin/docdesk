@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
+import { everyVisible, sharedJson } from "@/lib/visible-poll";
 
 type Counts = { mustCall: number; reschedule: number; total: number };
 
@@ -16,15 +17,15 @@ export function AppointmentBadge({ initial, channel = "appointment-badge" }: { i
       if (timer) clearTimeout(timer);
       // รวมหลายการเปลี่ยนแปลงติดกันเป็นครั้งเดียว
       timer = setTimeout(() => {
-        fetch("/api/appointments?counts=1").then((r) => (r.ok ? r.json() : null)).then((j) => j?.counts && setC(j.counts)).catch(() => {});
-      }, 500);
+        sharedJson<{ counts?: typeof initial }>("/api/appointments?counts=1").then((j) => j?.counts && setC(j.counts));
+      }, 1_000);
     };
     const ch = sb.channel(channel)
       .on("postgres_changes", { event: "*", schema: "public", table: "appointments" }, refresh)
       .subscribe();
     // วันเปลี่ยน รายการต้องโทรเปลี่ยนแม้ไม่มีใครแก้นัด
-    const tick = setInterval(refresh, 10 * 60_000);
-    return () => { sb.removeChannel(ch); clearInterval(tick); if (timer) clearTimeout(timer); };
+    const stop = everyVisible(refresh, 10 * 60_000);
+    return () => { sb.removeChannel(ch); stop(); if (timer) clearTimeout(timer); };
   }, [sb, channel]);
 
   if (!c.total) return null;

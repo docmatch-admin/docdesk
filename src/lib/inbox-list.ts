@@ -77,18 +77,22 @@ async function queueList(db: SupabaseClient, admin: SupabaseClient, p: InboxList
     if (p.tags.length) q = q.contains("tags", p.tags);
     return q;
   };
-  // ตัวเลขปุ่มกรอง + badge: query เดียวต่อชุด (แถวรอตอบ/งานค้างมีไม่มาก ใช้ partial index)
+  // ตัวเลขปุ่มกรอง + badge: ให้ฐานข้อมูลนับเอง (head count ไม่ส่งแถวกลับ) ยิงพร้อมกัน
   const countRows = async (withFilters: boolean) => {
-    let q = (withFilters ? db : admin).from("conversations").select("queue, assigned_to").in("queue", ["waiting", "work"]).eq("archived", false);
-    if (withFilters) q = filtered(q);
-    const { data } = await q.limit(5000);
-    const rows = (data ?? []) as { queue: string; assigned_to: string | null }[];
-    return {
-      waiting: rows.filter((r) => r.queue === "waiting").length,
-      work: rows.filter((r) => r.queue === "work").length,
-      mine: rows.filter((r) => r.assigned_to === p.meId).length,
-      unassigned: rows.filter((r) => !r.assigned_to).length,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const count = async (narrow: (q: any) => any) => {
+      let q = (withFilters ? db : admin).from("conversations").select("id", { count: "exact", head: true }).eq("archived", false);
+      if (withFilters) q = filtered(q);
+      const { count: n } = await narrow(q);
+      return (n as number | null) ?? 0;
     };
+    const [waiting, work, mine, unassigned] = await Promise.all([
+      count((q) => q.eq("queue", "waiting")),
+      count((q) => q.eq("queue", "work")),
+      count((q) => q.in("queue", ["waiting", "work"]).eq("assigned_to", p.meId)),
+      count((q) => q.in("queue", ["waiting", "work"]).is("assigned_to", null)),
+    ]);
+    return { waiting, work, mine, unassigned };
   };
   const plain = !matched && !p.tags.length;
 
@@ -216,10 +220,9 @@ async function badgeCounts(admin: SupabaseClient, work: WorkMap) {
 /** badge เมนูแชท: มี migration 063 = query เดียวจากคอลัมน์ queue */
 export async function queueBadge(admin: SupabaseClient): Promise<{ waiting: number; work: number; total: number } | null> {
   if (!(await hasQueueColumns(admin))) return null;
-  const { data, error } = await admin.from("conversations").select("queue").in("queue", ["waiting", "work"]).eq("archived", false).limit(5000);
-  if (error) return null;
-  const rows = (data ?? []) as { queue: string }[];
-  const waiting = rows.filter((r) => r.queue === "waiting").length;
-  const work = rows.length - waiting;
-  return { waiting, work, total: rows.length };
+  const count = (queue: string) => admin.from("conversations").select("id", { count: "exact", head: true }).eq("queue", queue).eq("archived", false);
+  const [w, k] = await Promise.all([count("waiting"), count("work")]);
+  if (w.error || k.error) return null;
+  const waiting = w.count ?? 0, work = k.count ?? 0;
+  return { waiting, work, total: waiting + work };
 }

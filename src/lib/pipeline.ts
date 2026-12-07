@@ -26,6 +26,8 @@ import { AUTO_SEND_MIN_CONFIDENCE, generateSuggestions, pendingCustomerText } fr
 import { supabaseAdmin } from "./supabase/admin";
 import { fromThai, toThai } from "./translate";
 import type { AiMode, ChannelType, SuggestionOption } from "./types";
+import { isStoredAvatar } from "./avatar-store";
+import { attachFailed, logSend, sendErrorText } from "./send-log";
 
 const preview = (s: string) => s.replace(/\s+/g, " ").slice(0, 120);
 
@@ -58,14 +60,17 @@ export async function storeIncoming(input: IncomingInput) {
   if (chErr || !channel) throw new Error(`ไม่พบช่องทาง ${input.channelType} ที่เปิดใช้งาน`);
 
   const contactPatch: Record<string, unknown> = { channel_id: channel.id, external_id: input.externalId };
+  const existing = input.displayName || input.avatarUrl
+    ? (await db.from("contacts").select("name_locked, name_source, avatar_url")
+      .eq("channel_id", channel.id).eq("external_id", input.externalId).maybeSingle()).data
+    : null;
   if (input.displayName) {
     // ชื่อจากแพลตฟอร์มเก็บไว้เสมอ (แสดงเป็นบรรทัดเล็ก ค้นหาได้) แต่ไม่ทับชื่อที่เจ้าหน้าที่หรือ AI ตั้ง
     contactPatch.platform_name = input.displayName;
-    const { data: existing } = await db.from("contacts").select("name_locked, name_source")
-      .eq("channel_id", channel.id).eq("external_id", input.externalId).maybeSingle();
     if (platformMayWriteDisplayName(existing)) contactPatch.display_name = input.displayName;
   }
-  if (input.avatarUrl) contactPatch.avatar_url = input.avatarUrl;
+  // รูปที่เก็บสำเนาไว้แล้ว (avatar-store) ไม่ทับด้วย URL ของแพลตฟอร์ม · webhook รีเฟรชเองเมื่อเกิน 7 วัน
+  if (input.avatarUrl && !isStoredAvatar(existing?.avatar_url as string | null | undefined)) contactPatch.avatar_url = input.avatarUrl;
   const { data: contact, error: ctErr } = await db
     .from("contacts").upsert(contactPatch, { onConflict: "channel_id,external_id" })
     .select("id, language, display_name, patient_full_name").single();
@@ -441,12 +446,28 @@ export async function sendReply(input: ReplyInput) {
   const claimed = channel.type === "line" ? await claimReplyTokenWithAge(db, input.conversationId) : undefined;
   // watermark ของ Meta คือเวลาที่ Meta ได้รับข้อความ ถ้าใช้เวลาหลังส่งเสร็จ ข้อความล่าสุดจะดูเหมือนส่งหลัง watermark และไม่ขึ้นว่าอ่านแล้ว
   const sentAt = new Date().toISOString();
-  const mids = await sendToChannel(channel.type, contact.external_id, body, {
-    replyToken: claimed?.token, lastInboundAt, senderType: input.senderType,
-    lineMeta: { kind: "chat", conversationId: input.conversationId, tokenAgeMs: claimed?.ageMs ?? null },
-  });
+  const started = Date.now();
+  const logBase = {
+    conversation_id: input.conversationId, channel: channel.type, kind: "text" as const,
+    sender_type: input.senderType, sender_id: input.senderId ?? null,
+  };
+  let mids: string[] | void;
+  try {
+    mids = await sendToChannel(channel.type, contact.external_id, body, {
+      replyToken: claimed?.token, lastInboundAt, senderType: input.senderType,
+      lineMeta: { kind: "chat", conversationId: input.conversationId, tokenAgeMs: claimed?.ageMs ?? null },
+    });
+  } catch (e) {
+    // ส่งไม่ถึง: เก็บข้อความ + สาเหตุไว้ หน้าแชทแสดงป้ายแดงและปุ่มส่งอีกครั้ง (ไม่เข้า messages เพราะลูกค้ายังไม่ได้รับ)
+    console.error("send failed", channel.type, input.senderType, sendErrorText(e));
+    attachFailed(e, await logSend({
+      ...logBase, status: "failed", error: sendErrorText(e), body_th: input.textTh,
+      skip_translate: !!input.skipTranslate, duration_ms: Date.now() - started,
+    }));
+    throw e;
+  }
 
-  const { data: msg } = await db.from("messages").insert({
+  const { data: msg, error: msgError } = await db.from("messages").insert({
     conversation_id: input.conversationId,
     direction: "out",
     sender_type: input.senderType,
@@ -457,6 +478,12 @@ export async function sendReply(input: ReplyInput) {
     // echo ของข้อความนี้จะถูกข้ามเพราะ mid ตรงกัน
     ...(isMeta ? { created_at: sentAt, external_id: mids?.[0] ?? null } : {}),
   }).select("id, created_at").single();
+  // ลูกค้าได้รับแล้วแต่บันทึกในแชทไม่สำเร็จ: ต้องรู้ ไม่งั้นจะดูเหมือนไม่ได้ส่ง
+  if (msgError) console.error("sent but message not saved", msgError.code ?? msgError.message);
+  await logSend({
+    ...logBase, status: "sent", duration_ms: Date.now() - started, message_id: msg?.id ?? null,
+    error: msgError ? `ส่งถึงลูกค้าแล้ว แต่บันทึกในแชทไม่สำเร็จ: ${msgError.message}` : null,
+  });
 
   await db.from("conversations").update({
     unread_count: 0,
@@ -624,8 +651,14 @@ export async function sendMediaReply(input: MediaReplyInput) {
   } catch (e) {
     await db.from("messages").delete().eq("id", messageId);
     await removeFiles(CHAT_BUCKET, storedPaths);
+    // รูป/ไฟล์: บันทึกไว้ค้นย้อนหลัง หน้าเว็บแจ้งเตือนตอนกดส่งอยู่แล้ว (ส่งอีกครั้งต้องเลือกไฟล์ใหม่)
+    await logSend({
+      conversation_id: input.conversationId, channel: channel.type, kind: "media", sender_type: "staff",
+      sender_id: input.senderId, status: "failed", error: sendErrorText(e), body_th: captionTh || null,
+    });
     throw e;
   }
+  await logSend({ conversation_id: input.conversationId, channel: channel.type, kind: "media", sender_type: "staff", sender_id: input.senderId, status: "sent", message_id: messageId });
 
   await db.from("conversations").update({
     unread_count: 0,

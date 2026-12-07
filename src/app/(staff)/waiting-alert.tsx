@@ -7,6 +7,7 @@ import type { BusinessHoursConfig } from "@/lib/business-hours";
 import { titleWithCount } from "@/lib/case-flow";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { usePreferences } from "./preferences";
+import { everyVisible } from "@/lib/visible-poll";
 
 const REPEAT_MS = 60_000;
 /** นัดที่ยังไม่ลงระบบเตือนทุกเครื่อง ไม่ขึ้นกับผู้ดูแล จนกว่าจะกดลงนัด */
@@ -82,8 +83,8 @@ export function WaitingAlert({ meId }: { meId: string }) {
       .on("postgres_changes", { event: "*", schema: "public", table: "conversations" }, (p) => onChange(p as never))
       .subscribe();
     // เผื่อ realtime หลุด
-    const poll = setInterval(load, REPEAT_MS);
-    return () => { sb.removeChannel(channel); clearInterval(poll); };
+    const stop = everyVisible(load, 2 * 60_000);
+    return () => { sb.removeChannel(channel); stop(); };
   }, [sb]);
 
   useEffect(() => {

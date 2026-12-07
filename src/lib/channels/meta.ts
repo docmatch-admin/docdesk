@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { fetchWithRetry, type RetryPolicy } from "./http";
 
 /**
  * Facebook Messenger + Instagram Direct (ผ่าน Facebook Page ที่เชื่อม IG Professional account)
@@ -112,6 +113,26 @@ export function metaMessagingType(lastInboundAt: Date | null, senderType: "staff
   );
 }
 
+/**
+ * Meta ไม่มี key กันส่งซ้ำ: ลองซ้ำเฉพาะเมื่อแน่ใจว่ายังไม่ได้ส่ง
+ * - 429 (เรียกถี่เกิน) และเชื่อมต่อไม่ได้เลย → ลองซ้ำ
+ * - 5xx หรือรอนานจนหมดเวลา → ไม่ลองซ้ำ เพราะ Meta อาจส่งถึงลูกค้าแล้ว
+ */
+export const META_POLICY: RetryPolicy = { retryStatus: (status) => status === 429, retryNetwork: (timeout) => !timeout };
+
+function metaPost(payload: Record<string, unknown>) {
+  return fetchWithRetry(`${GRAPH()}/me/messages?access_token=${pageToken()}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }, META_POLICY);
+}
+
+/** ข้อความยาวถูกแบ่งหลายส่วน ส่วนแรกๆ ถึงลูกค้าแล้ว: บอกในสาเหตุ เจ้าหน้าที่จะได้ไม่ส่งซ้ำทั้งก้อนโดยไม่รู้ */
+function partial(reason: string, sentParts: number, total: number) {
+  return new Error(sentParts > 0 ? `${reason} (ลูกค้าได้รับแล้ว ${sentParts} จาก ${total} ส่วน)` : reason);
+}
+
 export async function metaSend(
   kind: "facebook" | "instagram",
   recipientId: string,
@@ -120,20 +141,23 @@ export async function metaSend(
 ): Promise<string[]> {
   const type = metaMessagingType(opts.lastInboundAt, opts.senderType);
   const mids: string[] = [];
-  for (const part of splitForMeta(kind, text)) {
-    const res = await fetch(`${GRAPH()}/me/messages?access_token=${pageToken()}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ recipient: { id: recipientId }, message: { text: part }, ...type }),
-    });
+  const parts = splitForMeta(kind, text);
+  for (const [i, part] of parts.entries()) {
+    let sent: Awaited<ReturnType<typeof metaPost>>;
+    try {
+      sent = await metaPost({ recipient: { id: recipientId }, message: { text: part }, ...type });
+    } catch (e) {
+      throw partial(e instanceof Error ? e.message : String(e), i, parts.length);
+    }
+    const { res } = sent;
     if (!res.ok) {
-      const body = await res.text();
+      const body = sent.text ?? "";
       if (type.messaging_type === "MESSAGE_TAG" && /permission|tag/i.test(body)) {
         throw new MetaWindowError(
           "เกิน 24 ชั่วโมงแล้ว และแอปยังไม่ได้สิทธิ์ Human Agent จาก Meta จึงส่งไม่ได้ ต้องรอลูกค้าทักมาก่อน",
         );
       }
-      throw new Error(`Meta send failed ${res.status}: ${body}`);
+      throw partial(`Meta send failed ${res.status}: ${body.slice(0, 300)}`, i, parts.length);
     }
     const mid = await sentMid(res);
     if (mid) mids.push(mid);
@@ -151,16 +175,12 @@ async function metaSendAttachment(
   opts: { lastInboundAt: Date | null; senderType: "staff" | "ai" },
 ): Promise<string[]> {
   const messaging = metaMessagingType(opts.lastInboundAt, opts.senderType);
-  const res = await fetch(`${GRAPH()}/me/messages?access_token=${pageToken()}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      recipient: { id: recipientId },
-      message: { attachment: { type, payload: { url } } },
-      ...messaging,
-    }),
+  const { res, text } = await metaPost({
+    recipient: { id: recipientId },
+    message: { attachment: { type, payload: { url } } },
+    ...messaging,
   });
-  if (!res.ok) throw new Error(`Meta send ${type} failed ${res.status}: ${await res.text()}`);
+  if (!res.ok) throw new Error(`Meta send ${type} failed ${res.status}: ${(text ?? "").slice(0, 300)}`);
   const mid = await sentMid(res);
   const captionMids = caption.trim() ? await metaSend(kind, recipientId, caption, opts) : [];
   return [...(mid ? [mid] : []), ...captionMids];
@@ -192,12 +212,8 @@ export async function metaSendFile(
  * ผู้เรียกต้องตรวจกรอบ 24 ชม. ก่อน ข้อความระบบห้ามใช้ message tag
  */
 export async function metaSendMessage(recipientId: string, message: Record<string, unknown>): Promise<string | null> {
-  const res = await fetch(`${GRAPH()}/me/messages?access_token=${pageToken()}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ recipient: { id: recipientId }, message, messaging_type: "RESPONSE" }),
-  });
-  if (!res.ok) throw new Error(`Meta send failed ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const { res, text } = await metaPost({ recipient: { id: recipientId }, message, messaging_type: "RESPONSE" });
+  if (!res.ok) throw new Error(`Meta send failed ${res.status}: ${(text ?? "").slice(0, 300)}`);
   return sentMid(res);
 }
 

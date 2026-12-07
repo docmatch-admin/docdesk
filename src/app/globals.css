@@ -245,6 +245,12 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 .meta { font-size: 11.5px; color: var(--muted); display: flex; gap: 6px; align-items: center; margin-top: 2px; }
 .star { border: 0; background: none; cursor: pointer; font-size: 15px; color: var(--muted); padding: 0; }
 .star.on { color: var(--star); cursor: default; }
+/* ส่งไม่สำเร็จ: บับเบิลขอบแดง + ป้าย + ปุ่มส่งอีกครั้ง */
+.msg.send-failed .bubble { background: var(--danger-soft); color: var(--ink); border: 1px solid var(--danger-border); }
+.send-failed-tag { color: var(--danger-ink); font-weight: 600; white-space: normal; }
+.send-retry { border: 1px solid var(--danger-border); background: var(--card); color: var(--danger-ink); border-radius: 999px; padding: 2px 10px; font: inherit; font-weight: 600; cursor: pointer; }
+.send-retry:hover:not(:disabled) { background: var(--danger-soft); }
+.send-retry:disabled { opacity: .6; cursor: default; }
 
 .suggest { background: var(--card); border-top: 1px solid var(--line); padding: 10px 16px; }
 .suggest-head { display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; min-height: 32px; margin-bottom: 6px; font-weight: 600; white-space: nowrap; }
@@ -2310,6 +2316,8 @@ button.lab-card { cursor: pointer; }
   .msg .meta { font-size: 12px; margin-top: 2px; color: var(--muted); flex-wrap: wrap; }
   .msg.out .meta { color: inherit; opacity: .85; }
   .msg.out .meta .star { color: inherit; }
+  .msg.out.send-failed, .msg.out.ai.send-failed { background: var(--danger-soft); color: var(--ink); border: 1px solid var(--danger-border); }
+  .msg.out.send-failed .meta { opacity: 1; }
 
   /* ช่องพิมพ์: กล่องเดียว แนบ · พิมพ์ · ส่ง */
   .composer { background: transparent; border-top: 0; padding: 0 12px 8px; }

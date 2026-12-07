@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { healthProblems, type HealthRow } from "@/lib/health-rules";
 import { supabaseBrowser } from "@/lib/supabase/browser";
+import { everyVisible } from "@/lib/visible-poll";
 
 const POLL_MS = 60_000;
 
@@ -17,8 +18,7 @@ export function HealthBanner() {
       setProblems(healthProblems((data ?? []) as HealthRow[]));
     };
     load();
-    const poll = setInterval(load, POLL_MS);
-    return () => clearInterval(poll);
+    return everyVisible(load, POLL_MS);
   }, [sb]);
 
   if (!problems.length) return null;

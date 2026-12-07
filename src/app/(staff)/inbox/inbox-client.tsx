@@ -3,7 +3,8 @@
 import { DepositDrawer, type DepositDefaults } from "../deposits/deposit-drawer";
 import { DepositsBlock } from "./deposits-block";
 import { thaiDateTime } from "@/lib/time-format";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FailedSend } from "@/lib/send-log";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { useLiveChannel } from "@/lib/use-live-channel";
 import type { RealtimeChannel } from "@supabase/supabase-js";
@@ -33,6 +34,8 @@ import { CustomerCard } from "./customer-card";
 import { latestFacts, useVisitHistory, VisitHistoryBlock } from "./visit-history";
 import { WebBookingCard } from "./web-booking-card";
 import { MobileChatTabs, useMobileTyping, type ApptSummary, type MobileTab } from "./mobile-chat";
+import { everyVisible } from "@/lib/visible-poll";
+import { AvatarImg } from "../avatar-img";
 import {
   AI_MODE_HINT, AI_MODE_LABEL, CHANNEL_LABEL,
   type AiMode, type Conversation, type Message, type SuggestionOption, type SuggestionResult,
@@ -140,6 +143,9 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
   const [sending, setSending] = useState(false);
   // ส่งไม่ออก (เช่น โควตา LINE หมด): แสดงค้างไว้ ไม่หายเงียบ
   const [sendError, setSendError] = useState("");
+  // ข้อความที่ส่งไม่สำเร็จ (send_log) แสดงป้ายแดง + ปุ่มส่งอีกครั้ง
+  const [failed, setFailed] = useState<FailedSend[]>([]);
+  const [retrying, setRetrying] = useState<string | null>(null);
   useEffect(() => { setSendError(""); }, [selectedId]);
   const [globalMode, setGlobalMode] = useState<AiMode>("assist");
   const [toast, setToast] = useState("");
@@ -344,8 +350,7 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
     if (me.canViewSensitive) return;
     const load = () => sb.rpc("masked_sensitive_waiting").then(({ data }) => setMaskedWaiting((data ?? []) as { key: string; waiting_since: string | null }[]));
     load();
-    const t = setInterval(load, 30_000);
-    return () => clearInterval(t);
+    return everyVisible(load, 30_000);
   }, [sb, me.canViewSensitive]);
 
   // ลิงก์จากหน้านัดหมาย
@@ -525,6 +530,7 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
     setConfirmUntag(false);
     setConfirmSplit(false);
     setMessages([]);
+    setFailed([]);
     setText(""); setChosen(null); setSuggestion(null); setRawMode(false); setAttachment(null); setCaption("");
     if (draftTimer.current) clearTimeout(draftTimer.current);
     let stale = false;
@@ -539,9 +545,12 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
         if (!acked) return;
         const res = await fetch(`/api/conversations/${selectedId}/messages`);
         if (stale || !res.ok) return;
-        setMessages(((await res.json()) as { messages: Message[] }).messages);
+        const j = (await res.json()) as { messages: Message[]; failedSends?: FailedSend[] };
+        setMessages(j.messages);
+        setFailed(j.failedSends ?? []);
       } else if (b?.messages) {
         setMessages(b.messages as Message[]);
+        setFailed((b.failedSends ?? []) as FailedSend[]);
       } else {
         // เอาล่าสุด 300 ข้อความ ประวัติที่นำเข้าต้องไม่ดันข้อความใหม่ตกหล่น
         const { data } = await sb.from("messages").select("*").eq("conversation_id", selectedId).order("created_at", { ascending: false }).limit(300);
@@ -643,14 +652,32 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
   async function send() {
     if (!selectedId || !text.trim() || sending) return;
     setSending(true);
-    const res = await fetch(`/api/conversations/${selectedId}/send`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, suggestionId: suggestion?.id ?? null, chosenIndex: chosen, skipTranslate: rawMode, cancelBookingId }),
-    });
-    setSending(false);
+    let res: Response;
+    try {
+      res = await fetch(`/api/conversations/${selectedId}/send`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, suggestionId: suggestion?.id ?? null, chosenIndex: chosen, skipTranslate: rawMode, cancelBookingId }),
+      });
+    } catch {
+      // เน็ตหลุด / คำขอถูกตัด: ปุ่มส่งต้องกลับมากดได้ ไม่ค้าง
+      const msg = "เชื่อมต่อไม่ได้ ไม่แน่ใจว่าส่งถึงหรือยัง โปรดตรวจในแชทก่อนส่งซ้ำ";
+      setSendError(msg);
+      return flash(msg);
+    } finally {
+      setSending(false);
+    }
     if (!res.ok) {
-      const msg = (await res.json().catch(() => ({}))).error ?? "ส่งไม่สำเร็จ";
+      const j = (await res.json().catch(() => ({}))) as { error?: string; failed?: FailedSend | null };
+      const msg = j.error ?? "ส่งไม่สำเร็จ";
+      if (j.failed) {
+        // บันทึกไว้แล้ว: ข้อความย้ายไปเป็นบับเบิลแดงในแชท กดส่งอีกครั้งจากตรงนั้น
+        const f = j.failed;
+        setFailed((prev) => [...prev, f]);
+        setSendError("");
+        setText(""); setChosen(null);
+        return flash(`ส่งไม่สำเร็จ: ${failReason(msg)}`);
+      }
       setSendError(msg);
       return flash(msg);
     }
@@ -658,6 +685,24 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
     patchLocal(selectedId, { last_direction: "out", waiting_since: null, last_message_at: new Date().toISOString() });
     setText(""); setChosen(null); setSuggestion(null); setCancelBookingId(null);
     if (cancelBookingId) loadBookings(selectedId);
+  }
+
+  async function retryFailed(f: FailedSend) {
+    if (retrying) return;
+    setRetrying(f.id);
+    const res = await fetch(`/api/send-log/${f.id}/retry`, { method: "POST" }).catch(() => null);
+    setRetrying(null);
+    if (!res) return flash("เชื่อมต่อไม่ได้ ไม่แน่ใจว่าส่งถึงหรือยัง โปรดตรวจในแชทก่อนส่งซ้ำ");
+    const j = (await res.json().catch(() => ({}))) as { error?: string; code?: string; failed?: FailedSend | null };
+    if (res.ok || j.code === "already") {
+      // ข้อความที่ส่งสำเร็จเข้ามาทาง realtime
+      setFailed((prev) => prev.filter((x) => x.id !== f.id));
+      if (res.ok && selectedId) patchLocal(selectedId, { last_direction: "out", waiting_since: null, last_message_at: new Date().toISOString() });
+      return;
+    }
+    const next = j.failed;
+    if (next) setFailed((prev) => [...prev.filter((x) => x.id !== f.id), next]);
+    flash(`ส่งไม่สำเร็จ: ${failReason(j.error ?? "")}`);
   }
 
   async function draftReschedule(id: string) {
@@ -874,6 +919,21 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
   const statusTags = tags.filter((t) => t.group === "status" && t.active && t.name !== SENSITIVE_TAG);
   const locked = !!selected?.sensitive && !acked;
   const blurred = !!selected?.sensitive && !revealed;
+  const renderFailed = (f: FailedSend) => (
+    <div key={`failed-${f.id}`} className={`msg out ${f.sender_type} send-failed`}>
+      <div className="bubble">{f.body_th}</div>
+      <div className="meta">
+        <span className="send-failed-tag" role="alert" title={f.error ?? undefined}>
+          ⚠ {f.sender_type === "ai" ? "AI " : ""}ส่งไม่สำเร็จ · {failReason(f.error ?? "")} · {timeTh(f.created_at)}
+        </span>
+        {!selected?.archived && (
+          <button type="button" className="send-retry" disabled={retrying === f.id} onClick={() => retryFailed(f)}>
+            {retrying === f.id ? "กำลังส่ง…" : "ส่งอีกครั้ง"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
   // เจ้าหน้าที่ตอบแล้วถือว่ายืนยันว่าเป็นคนเดียวกัน ไม่ต้องมีปุ่มแยกอีก ข้อความ AI ไม่นับเป็นการยืนยัน
   const canSplitImported = messages.some((m) => m.imported)
     && !messages.some((m) => m.direction === "out" && m.sender_type === "staff" && !m.imported);
@@ -1131,8 +1191,10 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
                 <span className={`status-chip ${selected.status === "closed" ? "done" : statusText === "รอตอบ" ? "wait" : ""}`}>{statusText}</span>
                 {doneHint && selected.status === "open" && <span id="done-hint" className="status-hint">{doneHint}</span>}
               </div>
-              {messages.map((m) => (
-                <div key={m.id} className={`msg ${m.direction} ${m.sender_type} ${m.imported ? "imported" : ""}`}>
+              {failedBefore(failed, messages[0]?.created_at).map(renderFailed)}
+              {messages.map((m, i) => (
+                <Fragment key={m.id}>
+                <div className={`msg ${m.direction} ${m.sender_type} ${m.imported ? "imported" : ""}`}>
                   <div className="bubble">
                     {m.media_type === "file" ? <ChatFile message={m} /> : m.media_type && <ChatImage message={m} />}
                     {m.direction === "in" && m.media_type === "image" && m.media_path && !selected.archived && (
@@ -1154,6 +1216,8 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
                     )}
                   </div>
                 </div>
+                {failedBetween(failed, m.created_at, messages[i + 1]?.created_at).map(renderFailed)}
+                </Fragment>
               ))}
             </div>
 
@@ -1437,8 +1501,27 @@ function WaitChip({ since }: { since: string | null }) {
   return badge ? <span className={`chip wait-${badge.level}`}>{badge.text}</span> : null;
 }
 
+/** ข้อความที่ส่งไม่สำเร็จ เรียงแทรกตามเวลา: ก่อนข้อความแรก / ระหว่างข้อความ m กับข้อความถัดไป */
+function failedBefore(list: FailedSend[], first: string | undefined) {
+  return first ? list.filter((f) => f.created_at < first) : list;
+}
+function failedBetween(list: FailedSend[], from: string, to: string | undefined) {
+  return list.filter((f) => f.created_at >= from && (to === undefined || f.created_at < to));
+}
+/** สาเหตุแบบสั้นที่เจ้าหน้าที่อ่านเข้าใจ (ข้อความเต็มอยู่ใน title และ send_log) */
+function failReason(error: string): string {
+  if (/โควตา/.test(error)) return "โควตา LINE เดือนนี้หมด";
+  if (/เกิน (24 ชั่วโมง|7 วัน)/.test(error)) return error.replace(/^.*?(เกิน)/, "$1");
+  if (/ไม่ตอบภายใน|timeout|aborted/i.test(error)) return "LINE/Meta ไม่ตอบ (หมดเวลา)";
+  const part = /\((ลูกค้าได้รับแล้ว [^)]*ส่วน)\)/.exec(error)?.[1];
+  if (part) return `ส่งไม่ครบ (${part})`;
+  if (/\b429\b/.test(error)) return "LINE/Meta ปฏิเสธชั่วคราว (ส่งถี่เกิน)";
+  if (/\b5\d\d\b/.test(error)) return "ระบบ LINE/Meta ขัดข้อง";
+  if (/fetch failed|ECONN|ENOTFOUND|network/i.test(error)) return "เชื่อมต่อ LINE/Meta ไม่ได้";
+  if (/\b40[013]\b/.test(error)) return "LINE/Meta ไม่รับข้อความ (ลูกค้าอาจบล็อกหรือเลิกติดตาม)";
+  return "ไม่ทราบสาเหตุ";
+}
+
 function Avatar({ name, url, small }:{ name?: string | null; url?: string | null; small?: boolean }) {
-  const cls = small ? "avatar small" : "avatar";
-  if (url) return <img className={cls} src={url} alt="" />;
-  return <div className={cls}>{(name || "?").slice(0, 1)}</div>;
+  return <AvatarImg className={small ? "avatar small" : "avatar"} url={url} name={name} size={small ? 30 : 40} />;
 }

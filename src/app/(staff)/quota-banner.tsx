@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { quotaBanner, type QuotaState } from "@/lib/line-usage-rules";
+import { everyVisible } from "@/lib/visible-poll";
 
 const POLL_MS = 10 * 60_000;
 
@@ -12,8 +13,7 @@ export function QuotaBanner() {
   useEffect(() => {
     const load = () => fetch("/api/line/quota-state").then(async (r) => { if (r.ok) setState(await r.json()); }).catch(() => {});
     load();
-    const t = setInterval(load, POLL_MS);
-    return () => clearInterval(t);
+    return everyVisible(load, POLL_MS);
   }, []);
 
   const b = state ? quotaBanner(state) : null;
