@@ -58,25 +58,54 @@ export function useMobileTyping(active: boolean) {
       const el = document.activeElement;
       return mq.matches && !!el && el.closest(".composer") !== null && (el.tagName === "TEXTAREA" || el.tagName === "INPUT");
     };
-    const update = () => {
+    let lastH = 0;
+    let lastTop = -1;
+    const apply = () => {
+      const on = typing();
       if (vv) {
-        root.style.setProperty("--app-h", `${Math.round(vv.height)}px`);
-        root.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
+        const h = Math.round(vv.height);
+        const top = Math.round(vv.offsetTop);
+        if (h !== lastH) root.style.setProperty("--app-h", `${h}px`);
+        if (top !== lastTop) root.style.setProperty("--vv-top", `${top}px`);
+        // คีย์บอร์ดขึ้น (พื้นที่หด): รายการข้อความเลื่อนไปข้อความล่าสุด ไม่ให้ฟองสุดท้ายถูกตัด
+        if (on && lastH && h < lastH) {
+          const list = document.querySelector<HTMLElement>(".chat > .messages");
+          if (list) list.scrollTop = list.scrollHeight;
+        }
+        lastH = h; lastTop = top;
       }
-      root.toggleAttribute("data-typing", typing());
+      root.toggleAttribute("data-typing", on);
+      // iOS เลื่อนหน้าเว็บเองตอนแตะช่องพิมพ์ แม้ body เป็น overflow:hidden → ดึงกลับ หัวแชทจะได้ไม่หลุดจอ
+      if (on && (window.scrollY || document.scrollingElement?.scrollTop)) window.scrollTo(0, 0);
+    };
+    // รวมหลาย event ในเฟรมเดียว (เร็ว ไม่กระตุก)
+    let raf = 0;
+    const update = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; apply(); }); };
+    // คีย์บอร์ด iOS ค่อย ๆ เลื่อนขึ้น (~0.3–0.5 วิ) และไม่ส่ง resize ทุกช่วง → ตามค่าทุกเฟรมช่วงสั้น ๆ หลังโฟกัสเปลี่ยน
+    let follow = 0;
+    const track = (ms = 700) => {
+      cancelAnimationFrame(follow);
+      const end = performance.now() + ms;
+      const step = () => { apply(); if (performance.now() < end) follow = requestAnimationFrame(step); };
+      follow = requestAnimationFrame(step);
     };
     // focusout เกิดก่อน focus ไปที่อื่น รอให้ activeElement เปลี่ยนก่อน
-    const later = () => setTimeout(update, 0);
-    update();
+    const onFocusIn = () => { apply(); track(); };
+    const onFocusOut = () => setTimeout(() => { apply(); track(); }, 0);
+    apply();
     vv?.addEventListener("resize", update);
     vv?.addEventListener("scroll", update);
-    document.addEventListener("focusin", update);
-    document.addEventListener("focusout", later);
+    window.addEventListener("scroll", update, { passive: true });
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
     return () => {
+      cancelAnimationFrame(raf);
+      cancelAnimationFrame(follow);
       vv?.removeEventListener("resize", update);
       vv?.removeEventListener("scroll", update);
-      document.removeEventListener("focusin", update);
-      document.removeEventListener("focusout", later);
+      window.removeEventListener("scroll", update);
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
       root.removeAttribute("data-typing");
       root.style.removeProperty("--app-h");
       root.style.removeProperty("--vv-top");

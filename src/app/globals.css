@@ -1738,10 +1738,12 @@ html[data-nav="collapsed"] .nav-foot > .install-app .install-btn { justify-conte
   .suggest-toggle { width: 26px; height: 26px; }
   .sugg .note { display: none; }
   .sugg-meta { font-size: 12px; margin-bottom: 0; }
-  .sugg-list { display: flex; flex-direction: column; gap: 6px; max-height: 150px; overflow-y: auto; scrollbar-width: none; }
+  /* ชิปเลื่อนแนวนอน (2 ตัวเลือก) ข้อความ 2 บรรทัดตัดด้วย … · ตัวที่สองโผล่ให้เห็นว่าเลื่อนได้ */
+  .sugg-list { display: flex; flex-direction: row; gap: 8px; max-height: none; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
   .sugg-list::-webkit-scrollbar { display: none; }
-  .sugg { padding: 6px 12px; min-height: 44px; font-size: 14px; line-height: 1.4; border-radius: 12px; }
-  .sugg > div:nth-child(2) { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+  .sugg { flex: 0 0 84%; min-width: 0; scroll-snap-align: start; padding: 6px 12px; min-height: 44px; font-size: 14px; line-height: 1.4; border-radius: 12px; }
+  .sugg-list > .sugg:only-child { flex-basis: 100%; }
+  .sugg > div:nth-child(2) { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 
   .composer { padding: 6px 12px calc(6px + env(safe-area-inset-bottom)); }
   .composer-input { display: flex; gap: 8px; align-items: flex-end; }
@@ -1855,10 +1857,11 @@ html[data-nav="collapsed"] .nav-foot > .install-app .install-btn { justify-conte
 
 /* มือถือ: กำลังพิมพ์ (คีย์บอร์ดขึ้น) — หน้าแชทพอดีพื้นที่ที่เห็น เหลือหัวแชท ข้อความ และช่องพิมพ์ */
 @media (max-width: 899px) {
-  html[data-typing], html[data-typing] body { overflow: hidden; }
+  html[data-typing], html[data-typing] body { overflow: hidden; overscroll-behavior: none; }
   html[data-typing] .staff-root { position: fixed; left: 0; right: 0; top: var(--vv-top, 0); height: var(--app-h, 100dvh); }
   html[data-typing] .chat-area > .chat { height: var(--app-h, 100dvh); }
-  html[data-typing] .mtabs, html[data-typing] .next-appt, html[data-typing] .suggest, html[data-typing] .chat > .banner,
+  /* คำตอบแนะนำ AI ไม่ซ่อนตอนพิมพ์: ต้องเห็นเหนือกล่องพิมพ์ตลอด (พนักงานพับเองได้ด้วยปุ่มเดิม) */
+  html[data-typing] .mtabs, html[data-typing] .next-appt, html[data-typing] .chat > .banner,
   html[data-typing] .health-banner, html[data-typing] .quota-banner, html[data-typing] .install-banner { display: none; }
   html[data-typing] .composer { padding-bottom: 6px; }
 }
@@ -2272,7 +2275,11 @@ button.lab-card { cursor: pointer; }
   .staff-root:has(.inbox.has-chat) .mobile-tabbar { display: grid; }
   html[data-typing] .mobile-tabbar { display: none !important; }
   .staff-root:has(.inbox.has-chat) .main { padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+  /* ตอนพิมพ์แถบล่างถูกซ่อน: ไม่เว้นที่ให้แถบ (เดิมเหลือพื้นว่าง ~100px ใต้กล่องพิมพ์ และดันหัวแชทหลุดจอ) */
+  html[data-typing] .staff-root:has(.inbox.has-chat) .main { padding-bottom: 0; overflow: hidden; }
   .chat-area > .chat { height: calc(100dvh - 68px - env(safe-area-inset-bottom)); background: var(--bg); }
+  .chat > .messages { flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; }
+  .chat > .chat-head, .chat > .suggest, .chat > .composer { flex: none; }
 
   /* หัวแชท 60px: ← · ชื่อ · HN / ช่องทาง · สิทธิ · แท็ก · เสร็จแล้ว */
   .chat-head { min-height: 60px; padding: calc(env(safe-area-inset-top)) 8px 0; gap: 8px; background: var(--card); border-bottom: 1px solid var(--line); }
