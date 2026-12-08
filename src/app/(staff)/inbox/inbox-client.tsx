@@ -33,7 +33,7 @@ import { TeamPanel } from "./team-panel";
 import { CustomerCard } from "./customer-card";
 import { latestFacts, useVisitHistory, VisitHistoryBlock } from "./visit-history";
 import { WebBookingCard } from "./web-booking-card";
-import { MobileChatTabs, useMobileTyping, type ApptSummary, type MobileTab } from "./mobile-chat";
+import { MobileChatTabs, useIsMobile, useMobileTyping, type ApptSummary, type MobileTab } from "./mobile-chat";
 import { everyVisible } from "@/lib/visible-poll";
 import { AvatarImg } from "../avatar-img";
 import {
@@ -911,6 +911,9 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
   const showMasked = qfilter === "all" || qfilter === "waiting";
   useEffect(() => { setMtab("chat"); setApptSummary(null); setNoteCount(0); }, [selectedId]);
   useMobileTyping(!!selectedId);
+  // มือถือ: หน้าแชทมีช่องที่โฟกัสได้แค่กล่องพิมพ์ (แถบ ^ ∨ ของ iOS จะไม่กระโดดไปช่องอื่น เช่น ผู้ดูแล)
+  const isMobile = useIsMobile();
+  const mobileSkip = isMobile ? -1 : undefined;
   const openTasks = selected?.open_tasks ?? 0;
   // กดเสร็จแล้วไม่ได้เมื่อยังมีนัดรอลง หรืองานของทีมยังไม่ครบ server ตรวจซ้ำอีกชั้น
   const doneHint = selected?.booking_pending ? "ลงนัดก่อน" : openTasks > 0 ? `เหลือ ${openTasks} งานที่ยังไม่เสร็จ` : "";
@@ -1073,7 +1076,7 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
               <div className="chat-head-main">
                 {editingName != null ? (
                   <form className="name-edit" onSubmit={(e) => { e.preventDefault(); saveContactName(); }}>
-                    <input autoFocus value={editingName} maxLength={80} aria-label="ชื่อลูกค้า"
+                    <input autoFocus tabIndex={mobileSkip} value={editingName} maxLength={80} aria-label="ชื่อลูกค้า"
                       onChange={(e) => setEditingName(e.target.value)}
                       onKeyDown={(e) => { if (e.key === "Escape") setEditingName(null); }} />
                     <button className="btn small" type="submit">บันทึก</button>
@@ -1106,8 +1109,11 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
                 <span className="chip">LINE OA เดิม</span>
               ) : (
                 <>
-                  <AssigneeControl me={me} assignedTo={selected.assigned_to} onChange={assign}
-                    staff={selected.sensitive ? staffList.filter((s) => s.role === "admin" || s.can_view_sensitive) : staffList} />
+                  {/* มือถือ: ผู้ดูแลอยู่ในแท็บข้อมูลลูกค้า (ไม่อยู่ใน DOM หน้าแชท) */}
+                  {!isMobile && (
+                    <AssigneeControl me={me} assignedTo={selected.assigned_to} onChange={assign}
+                      staff={selected.sensitive ? staffList.filter((s) => s.role === "admin" || s.can_view_sensitive) : staffList} />
+                  )}
                   {selected.status === "open" && (
                     <div className="close-anchor">
                       <button className="btn done head-done" title={doneHint || "Ctrl+Shift+E"} disabled={doneBlocked}
@@ -1125,12 +1131,6 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
 
             {!selected.archived && (
               <MobileChatTabs tab={mtab} onTab={setMtab} appointments={apptSummary?.count ?? 0} tasks={openTasks} notes={noteCount} />
-            )}
-            {!selected.archived && (
-              <div className="m-assignee-row">
-                <AssigneeControl me={me} assignedTo={selected.assigned_to} onChange={assign} showClaim
-                  staff={selected.sensitive ? staffList.filter((s) => s.role === "admin" || s.can_view_sensitive) : staffList} />
-              </div>
             )}
             {!selected.archived && openTasks > 0 && mtab === "chat" && (
               <button type="button" className="m-task-banner" onClick={() => setMtab("info")}>
@@ -1160,7 +1160,7 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
             {locked && (
               <div className="sensitive-ack card">
                 <label className="raw">
-                  <input type="checkbox" checked={ackChecked} onChange={(e) => setAckChecked(e.target.checked)} />
+                  <input type="checkbox" tabIndex={mobileSkip} checked={ackChecked} onChange={(e) => setAckChecked(e.target.checked)} />
                   รับทราบว่าข้อมูลนี้เป็นความลับผู้ป่วย จะไม่พูดชื่อหรืออาการต่อหน้าผู้อื่น ไม่ถ่ายหน้าจอ และไม่ส่งต่อ
                 </label>
                 <button className="btn primary small" disabled={!ackChecked} onClick={acknowledgeSensitive}>รับทราบ</button>
@@ -1245,7 +1245,7 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
                 )}
                 {customerLang !== "th" && (
                   <label className="raw">
-                    <input type="checkbox" checked={rawMode} onChange={(e) => setRawMode(e.target.checked)} />
+                    <input type="checkbox" tabIndex={mobileSkip} checked={rawMode} onChange={(e) => setRawMode(e.target.checked)} />
                     <span className="hide-sm">ส่งตามที่พิมพ์ </span>(ไม่แปล)
                   </label>
                 )}
@@ -1292,7 +1292,7 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
                   ) : (
                     <img src={attachment.previewUrl} alt={attachment.name} />
                   )}
-                  <input value={caption} onChange={(e) => setCaption(e.target.value)} onKeyDown={onKey}
+                  <input tabIndex={mobileSkip} value={caption} onChange={(e) => setCaption(e.target.value)} onKeyDown={onKey}
                     placeholder={attachment.kind === "file" ? "ข้อความประกอบไฟล์ (ไม่ใส่ก็ได้)" : "คำบรรยายรูป (ไม่ใส่ก็ได้)"}
                     aria-label={attachment.kind === "file" ? "ข้อความประกอบไฟล์" : "คำบรรยายรูป"} />
                   <button className="btn ghost small" onClick={() => { setAttachment(null); setCaption(""); }}>ยกเลิก</button>
@@ -1345,6 +1345,13 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
       </section>
       {selected && !locked && (
         <aside className="team-panel" aria-label="ข้อมูลลูกค้า">
+          {/* มือถือ: ผู้ดูแล + รับเคสนี้ อยู่บนสุดของแท็บข้อมูลลูกค้า สร้างเฉพาะตอนเปิดแท็บนี้ · เปลี่ยนต้องกดยืนยัน */}
+          {isMobile && mtab === "info" && !selected.archived && (
+            <div className="m-assignee-row">
+              <AssigneeControl me={me} assignedTo={selected.assigned_to} onChange={assign} showClaim confirm
+                staff={selected.sensitive ? staffList.filter((s) => s.role === "admin" || s.can_view_sensitive) : staffList} />
+            </div>
+          )}
           <section className="side-block tp-info">
             <div className="cust-header">
               <h2 className="cust-title">ข้อมูลลูกค้า</h2>

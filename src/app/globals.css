@@ -2308,6 +2308,13 @@ button.lab-card { cursor: pointer; }
   .m-assignee-row .assignee > .muted { flex: 1; font-size: 14px; }
   .m-assignee-row .assignee-claim { height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
   .m-assignee-row .assignee-claim:disabled { opacity: .45; }
+  /* แท็บข้อมูลลูกค้า: ผู้ดูแลเป็นการ์ดบนสุด เหมือนการ์ดอื่นในแท็บ */
+  .team-panel > .m-assignee-row { border-bottom: 0; border-radius: 14px; }
+  .m-assignee-row .assignee { flex-wrap: wrap; height: auto; min-height: 48px; padding: 6px 12px; row-gap: 8px; }
+  .assignee-confirm { flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--warning-border); border-radius: 12px; background: var(--warning-soft); color: var(--warning-ink); font-size: 14px; }
+  .assignee-confirm-text b { color: var(--ink); }
+  .assignee-confirm-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .assignee-confirm-actions .btn { min-height: 44px; }
 
   /* งานค้าง */
   .m-task-banner { display: flex; flex: none; align-items: center; gap: 8px; width: 100%; padding: 8px 16px; border: 0; background: var(--warning-soft); color: var(--warning-ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
