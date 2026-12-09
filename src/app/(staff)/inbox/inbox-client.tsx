@@ -3,7 +3,7 @@
 import { DepositDrawer, type DepositDefaults } from "../deposits/deposit-drawer";
 import { DepositsBlock } from "./deposits-block";
 import { thaiDateTime } from "@/lib/time-format";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FailedSend } from "@/lib/send-log";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { useLiveChannel } from "@/lib/use-live-channel";
@@ -139,7 +139,14 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
   // พับกล่องคำตอบแนะนำ (จำต่อเครื่อง) · พับแล้วเหลือแค่หัวข้อ
   const [suggestOpen, setSuggestOpen] = useState(true);
   useEffect(() => { try { if (localStorage.getItem("docdesk:suggest-open") === "0") setSuggestOpen(false); } catch {} }, []);
-  const toggleSuggest = () => setSuggestOpen((v) => { try { localStorage.setItem("docdesk:suggest-open", v ? "0" : "1"); } catch {} return !v; });
+  // ข้อความในช่องพิมพ์ยาวเกิน 3 บรรทัด: พับคำตอบแนะนำให้เอง (ไม่เปลี่ยนค่าที่จำไว้) · กดเปิดดูได้ · ส่งแล้วกลับปกติ
+  const [longDraft, setLongDraft] = useState(false);
+  const [peekSuggest, setPeekSuggest] = useState(false);
+  const showSuggest = suggestOpen && (!longDraft || peekSuggest);
+  const toggleSuggest = () => {
+    if (suggestOpen && longDraft) return setPeekSuggest((v) => !v);
+    setSuggestOpen((v) => { try { localStorage.setItem("docdesk:suggest-open", v ? "0" : "1"); } catch {} return !v; });
+  };
   const [sending, setSending] = useState(false);
   // ส่งไม่ออก (เช่น โควตา LINE หมด): แสดงค้างไว้ ไม่หายเงียบ
   const [sendError, setSendError] = useState("");
@@ -155,6 +162,23 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
   selectedRef.current = selectedId;
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  // ช่องพิมพ์ขยายตามข้อความ (ทุกเบราว์เซอร์ รวม Safari) ถึงความสูงสูงสุดใน CSS แล้วค่อยมีแถบเลื่อน
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const cs = getComputedStyle(el);
+    const border = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    const max = parseFloat(cs.maxHeight) || Infinity;
+    const full = el.scrollHeight + border;
+    el.style.height = `${Math.min(full, max)}px`;
+    const line = parseFloat(cs.lineHeight) || 22;
+    const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    const long = el.scrollHeight - pad > line * 3 + 2;
+    setLongDraft(long);
+    if (!long) setPeekSuggest(false);
+  }, [text]);
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [caption, setCaption] = useState("");
   const [quickMedia, setQuickMedia] = useState<QuickMedia[]>([]);
@@ -1226,17 +1250,17 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
             ) : (
             <>
             {/* ---------- คำแนะนำ ---------- */}
-            <div className={`suggest ${suggestOpen ? "" : "closed"} ${blurred ? "sensitive-blur" : ""}`}>
+            <div className={`suggest ${showSuggest ? "" : "closed"} ${blurred ? "sensitive-blur" : ""}`}>
               {/* หัวข้อบรรทัดเดียว: [พับ] คำตอบแนะนำ · แท็กที่ AI แนะนำ · ส่งตามที่พิมพ์ · แนะนำใหม่ */}
               <div className="suggest-head">
-                <button type="button" className="suggest-toggle" aria-expanded={suggestOpen} onClick={toggleSuggest}
-                  aria-label={suggestOpen ? "พับคำตอบแนะนำ" : "เปิดคำตอบแนะนำ"} title={suggestOpen ? "พับ" : "เปิด"}>
+                <button type="button" className="suggest-toggle" aria-expanded={showSuggest} onClick={toggleSuggest}
+                  aria-label={showSuggest ? "พับคำตอบแนะนำ" : "เปิดคำตอบแนะนำ"} title={showSuggest ? "พับ" : longDraft && suggestOpen ? "เปิด (พับให้เองเพราะข้อความยาว)" : "เปิด"}>
                   <Icon name="chevronLeft" size={16} />
                 </button>
                 <span className="suggest-title"><Icon name="sparkle" /> คำตอบแนะนำ <span className="muted small">(Alt+1/2)</span></span>
                 {/* เตือนเรื่องอาการ/ยา: แสดงแม้พับ (ความปลอดภัย) */}
                 {suggestion?.needs_human && <span className="chip red needs-human" title="เรื่องอาการ/ยา/ร้องเรียน — โปรดตรวจก่อนส่ง"><Icon name="alert" size={14} /> <span className="hide-sm">โปรด</span>ตรวจก่อนส่ง</span>}
-                {suggestOpen && suggestedTags.length > 0 && (
+                {showSuggest && suggestedTags.length > 0 && (
                   <span className="ai-tags" aria-label="แท็กที่ AI แนะนำ">
                     {suggestedTags.map((t) => (
                       <button key={t} className="ai-tag" aria-label={`ติดแท็ก ${t}`} onClick={() => changeTag(t, "add")}>{t} ✓</button>
@@ -1249,13 +1273,13 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
                     <span className="hide-sm">ส่งตามที่พิมพ์ </span>(ไม่แปล)
                   </label>
                 )}
-                {suggestOpen && (
+                {showSuggest && (
                   <button className="btn ghost small suggest-refresh" onClick={refreshSuggestions} disabled={suggesting} aria-label="แนะนำใหม่" title="แนะนำใหม่">
                     {suggesting ? "กำลังคิด…" : <>↻<span className="hide-sm"> แนะนำใหม่</span></>}
                   </button>
                 )}
               </div>
-              {suggestOpen && <div className="sugg-list">
+              {showSuggest && <div className="sugg-list">
                 {!suggestion && !suggesting && <div className="muted small">ยังไม่มีคำแนะนำ กด “แนะนำใหม่”</div>}
                 {suggestion?.options.map((o, i) => (
                   <button key={i} className={`sugg ${chosen === i ? "on" : ""}`} onClick={() => pick(i)}>
@@ -1305,6 +1329,8 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
               <input ref={fileInput} type="file" accept="image/*,.heic,.heif,application/pdf,.pdf" hidden
                 onChange={(e) => { attachFile(e.target.files?.[0]); e.target.value = ""; }} />
               <textarea
+                ref={composerRef}
+                rows={1}
                 value={text}
                 onChange={(e) => { setText(e.target.value); if (!e.target.value.trim()) setCancelBookingId(null); }}
                 onKeyDown={onKey}

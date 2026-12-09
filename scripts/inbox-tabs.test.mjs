@@ -646,10 +646,10 @@ test("migration 063: คอลัมน์ queue + trigger ทุกตารา
 test("กล่องคำตอบแนะนำ: หัวข้อบรรทัดเดียว พับได้ และ 'ส่งตามที่พิมพ์' อยู่ที่หัวข้อ", () => {
   const src = readFileSync("src/app/(staff)/inbox/inbox-client.tsx", "utf8");
   const head = src.slice(src.indexOf('<div className="suggest-head">'), src.indexOf('<div className="sugg-list">'));
-  assert.match(head, /className="suggest-toggle" aria-expanded=\{suggestOpen\}/, "ปุ่มพับอยู่ซ้ายสุดของหัวข้อ");
+  assert.match(head, /className="suggest-toggle" aria-expanded=\{showSuggest\}/, "ปุ่มพับอยู่ซ้ายสุดของหัวข้อ");
   assert.match(head, /ส่งตามที่พิมพ์ <\/span>\(ไม่แปล\)/, "ติ๊กไม่แปลย้ายมาที่หัวข้อ (มือถือเหลือ \"(ไม่แปล)\")");
   assert.match(head, /suggestion\?\.needs_human &&/, "คำเตือนเรื่องอาการแสดงแม้พับ");
-  assert.match(src, /\{suggestOpen && <div className="sugg-list">/, "พับแล้วซ่อนรายการคำตอบ");
+  assert.match(src, /\{showSuggest && <div className="sugg-list">/, "พับแล้วซ่อนรายการคำตอบ");
   const foot = src.slice(src.indexOf('<div className="composer-foot">'));
   assert.doesNotMatch(foot.slice(0, 800), /ส่งตามที่พิมพ์/, "ไม่ซ้ำที่ด้านล่าง");
 });
@@ -676,4 +676,14 @@ test("066: สิทธิ/วินิจฉัย/อายุ ใน his_visi
   assert.doesNotMatch(grant[1], /rights|diagnosis|age_y/);
   const route = readFileSync("src/app/api/conversations/[id]/visits/route.ts", "utf8");
   assert.match(route, /denySensitiveChat\(id, canViewSensitive\)/);
+});
+
+test("ช่องพิมพ์ขยายตามข้อความ · ข้อความยาวพับคำตอบแนะนำให้เอง", () => {
+  const src = readFileSync("src/app/(staff)/inbox/inbox-client.tsx", "utf8");
+  const css = readFileSync("src/app/globals.css", "utf8");
+  assert.match(src, /ref=\{composerRef\}/);
+  assert.match(src, /el\.style\.height = `\$\{Math\.min\(full, max\)\}px`/, "สูงตามข้อความ ไม่เกิน max-height");
+  assert.match(src, /const showSuggest = suggestOpen && \(!longDraft \|\| peekSuggest\)/, "ยาวเกิน 3 บรรทัดพับให้เอง กดเปิดดูได้");
+  assert.match(css, /\.composer textarea \{[^}]*max-height: min\(300px, 40vh\)/);
+  assert.doesNotMatch(css, /\.composer textarea \{[^}]*field-sizing/);
 });
