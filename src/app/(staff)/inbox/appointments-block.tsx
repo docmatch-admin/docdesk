@@ -7,6 +7,7 @@ import { chatBundle } from "@/lib/chat-bundle";
 import { AppointmentDrawer } from "../appointments/appointment-drawer";
 import { AppointmentForm, deliveryText, EMPTY_DRAFT, type SaveResult } from "../appointments/appointment-form";
 import type { LinkedAccountRow } from "../appointments/linked-accounts";
+import { maskPhone, shortHn } from "../appointments/new-appointment";
 import { AppointmentsSideView, type SideGroup } from "./appointments-side-view";
 import { summarize, type ApptSummary } from "./mobile-chat";
 
@@ -39,11 +40,31 @@ export function AppointmentsBlock({ conversationId, contactName, blurred, isAdmi
     return () => { window.removeEventListener("docdesk:new-appt", onNew); window.removeEventListener("docdesk:link-hn", onLink); };
   }, []);
   const [open, setOpen] = useState<{ id: string; mode: "view" | "edit" | "cancel" } | null>(null);
-  // แอดมินยืนยันการจับคู่ HN: ค้นชื่อจาก iService ก่อน แล้วกดยืนยัน
+  // ผูก HN: พิมพ์ชื่อ เบอร์ หรือ HN → เลือกคนจากรายการ → ตรวจชื่อจาก iService อีกครั้ง → ยืนยัน
   const [linking, setLinking] = useState(false);
   const [hnInput, setHnInput] = useState("");
   const [preview, setPreview] = useState<{ hn: string; name: string } | null>(null);
   const [linkErr, setLinkErr] = useState("");
+  const [found, setFound] = useState<{ hn: string; name: string; phone?: string }[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const sbLink = useMemo(() => supabaseBrowser(), []);
+
+  // ค้นอัตโนมัติหลังหยุดพิมพ์ 300ms (ชื่อต้องอย่างน้อย 2 ตัว) · เลือกคนแล้ว (มี preview) ไม่ค้นซ้ำ
+  useEffect(() => {
+    const q = hnInput.trim();
+    if (!linking || preview || !q || (/[^\d\s-]/.test(q) && q.length < 2)) { setFound(null); return; }
+    let alive = true;
+    const t = setTimeout(async () => {
+      setSearching(true);
+      const { data, error } = await sbLink.functions.invoke("iservice", { body: { action: "patients", q } });
+      if (!alive) return;
+      setSearching(false);
+      if (error) { setLinkErr("เชื่อมต่อ iService ไม่สำเร็จ — ลองใหม่อีกครั้ง"); setFound(null); return; }
+      setLinkErr("");
+      setFound(((data as { patients?: { hn: string; name: string; phone?: string }[] } | null)?.patients ?? []).slice(0, 8));
+    }, 300);
+    return () => { alive = false; clearTimeout(t); };
+  }, [hnInput, linking, preview, sbLink]);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/conversations/${conversationId}/appointments`);
@@ -87,8 +108,16 @@ export function AppointmentsBlock({ conversationId, contactName, blurred, isAdmi
 
   async function checkHn(e: React.FormEvent) {
     e.preventDefault();
-    setLinkErr(""); setPreview(null);
-    const res = await fetch(`/api/conversations/${conversationId}/patient-link?hn=${encodeURIComponent(hnInput.trim())}`);
+    const q = hnInput.trim();
+    // พิมพ์ชื่อแล้วกด Enter: เลือกจากรายการแทน (ผลเดียวเลือกให้เลย)
+    if (/[^\d\s-]/.test(q)) { if (found?.length === 1) await pickHn(found[0].hn); return; }
+    await pickHn(q);
+  }
+
+  /** เลือกคน: ดึงชื่อจาก iService ตาม HN อีกครั้งให้ตรวจก่อนยืนยัน */
+  async function pickHn(hn: string) {
+    setLinkErr(""); setPreview(null); setFound(null);
+    const res = await fetch(`/api/conversations/${conversationId}/patient-link?hn=${encodeURIComponent(hn.trim())}`);
     const j = await res.json().catch(() => ({}));
     if (!res.ok) return setLinkErr(j.error ?? "ค้นไม่สำเร็จ");
     setPreview(j as { hn: string; name: string });
@@ -136,13 +165,24 @@ export function AppointmentsBlock({ conversationId, contactName, blurred, isAdmi
         {linking && (
           <div className="appt-link-box">
             <form className="row" onSubmit={checkHn}>
-              <input style={{ flex: 1, width: "auto", minWidth: 0 }} placeholder="HN" value={hnInput} onChange={(e) => { setHnInput(e.target.value); setPreview(null); }} inputMode="numeric" />
-              <button className="btn ghost small" disabled={!hnInput.trim()}>ค้นใน iService</button>
+              <input type="search" style={{ flex: 1, width: "auto", minWidth: 0 }} placeholder="ชื่อ, HN หรือเบอร์โทร" aria-label="ค้นหาคนไข้เพื่อผูก HN" value={hnInput} onChange={(e) => { setHnInput(e.target.value); setPreview(null); }} />
+              <button className="btn ghost small" disabled={!hnInput.trim()}>ค้นหา</button>
             </form>
+            {searching && !found && <div className="muted small">กำลังค้นใน iService…</div>}
+            {found && !preview && (found.length ? (
+              <div className="appt-pick-list" role="listbox" aria-label="คนไข้ที่ตรง">
+                {found.map((p) => (
+                  <button type="button" key={p.hn} className="appt-pick" role="option" aria-selected={false} onClick={() => pickHn(p.hn)}>
+                    <span className="appt-pick-name">{p.name}</span>
+                    <span className="appt-pick-hn">HN {shortHn(p.hn)}{p.phone ? ` · ${maskPhone(p.phone)}` : ""}</span>
+                  </button>
+                ))}
+              </div>
+            ) : <div className="muted small">ไม่พบคนไข้ที่ตรง</div>)}
             {preview && (
               <div className="row">
-                <span className="small">ชื่อใน HIS: <b>{preview.name}</b></span>
-                <button type="button" className="btn primary small" onClick={confirmLink}>ยืนยันการจับคู่</button>
+                <span className="small">ชื่อใน HIS: <b>{preview.name}</b> · HN {shortHn(preview.hn)}</span>
+                <button type="button" className="btn primary small" onClick={confirmLink}>ยืนยันผูก</button>
               </div>
             )}
             {linkErr && <div className="error small" role="alert">{linkErr}</div>}

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { denySensitiveChat, requireStaff } from "@/lib/auth";
 import { staffMayRename } from "@/lib/patient-name";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { LANGUAGE_NAME } from "@/lib/translate-names";
 
 export const runtime = "nodejs";
 
@@ -16,7 +17,22 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const denied = await denySensitiveChat(id, canViewSensitive);
   if (denied) return denied;
 
-  const b = (await req.json().catch(() => ({}))) as { displayName?: unknown };
+  const b = (await req.json().catch(() => ({}))) as { displayName?: unknown; language?: unknown };
+
+  // เจ้าหน้าที่เลือกภาษาของลูกค้าเอง: ล็อกไว้ ข้อความลูกค้าภาษาอื่นจะไม่เปลี่ยนภาษานี้
+  if (b.language !== undefined) {
+    const language = typeof b.language === "string" ? b.language : "";
+    if (!LANGUAGE_NAME[language]) return NextResponse.json({ error: "ไม่รู้จักภาษานี้" }, { status: 400 });
+    const db = supabaseAdmin();
+    const { data: conv } = await db.from("conversations").select("contact_id").eq("id", id).maybeSingle();
+    if (!conv) return NextResponse.json({ error: "ไม่พบแชทนี้" }, { status: 404 });
+    const { error: upErr } = await db.from("contacts").update({ language, language_locked: true }).eq("id", conv.contact_id as string);
+    if (upErr) {
+      console.error("set contact language failed", upErr.code);
+      return NextResponse.json({ error: "เปลี่ยนภาษาไม่สำเร็จ" }, { status: 500 });
+    }
+    return NextResponse.json({ language });
+  }
   const name = typeof b.displayName === "string" ? b.displayName.replace(/\s+/g, " ").trim() : "";
   if (!name || [...name].length > 80) return NextResponse.json({ error: "ชื่อต้องยาว 1–80 ตัวอักษร" }, { status: 400 });
 

@@ -24,6 +24,19 @@ export function foreignEnough(text: string, language: string): boolean {
   return cjk >= 2 || letters.length >= 8;
 }
 
+/** ข้อความที่ใช้ตัดสินภาษาของลูกค้าได้: ต่างชาติยาวพอ หรือไทยอย่างน้อย 3 ตัวอักษรไทย */
+export function decidesLanguage(text: string, language: string): boolean {
+  if (language === "th") return (text.match(/[\u0E01-\u0E2E]/g) ?? []).length >= 3;
+  return foreignEnough(text, language);
+}
+
+/** ภาษาของลูกค้ายึดภาษาแรกที่พิมพ์มา: ล็อกแล้วไม่เปลี่ยน · ยังไม่ล็อกและข้อความตัดสินได้ = ยึดภาษานี้ */
+export function contactLanguageAfter(current: { language: string | null; locked: boolean }, text: string, detected: string) {
+  if (current.locked) return { language: current.language || "th", lock: false };
+  if (decidesLanguage(text, detected)) return { language: detected, lock: true };
+  return { language: detected, lock: false };
+}
+
 export const NOTICE_TH: Record<NoticeKind, string> = {
   language: "ท่านสามารถพิมพ์ข้อความเป็นภาษาของท่านได้ ระบบปัญญาประดิษฐ์ (AI) จะแปลให้โดยอัตโนมัติ",
   sensitive: "การสนทนานี้เป็นความลับ จะมีเพียงแพทย์ พยาบาล และเฉพาะเจ้าหน้าที่ที่ได้รับอนุญาตเท่านั้นที่เปิดดูแชทได้ค่ะ",

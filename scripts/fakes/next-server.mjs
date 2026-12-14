@@ -20,4 +20,5 @@ export class NextResponse extends Response {
     return withCookies(new Response(JSON.stringify(body), { ...init, headers: { "Content-Type": "application/json", ...init?.headers } }));
   }
 }
-export const after = (fn) => { fn(); };
+// คืน promise ให้ inBackground (pipeline.ts) รอได้ในเทสต์ · after() จริงคืน void
+export const after = (fn) => fn();

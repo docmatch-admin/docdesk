@@ -19,3 +19,12 @@ test("ค่าตั้งต้นเปิดทั้งคู่ ปิด�
   assert.deepEqual(n.normalizeAutoNotices(undefined), { language: true, sensitive: true });
   assert.deepEqual(n.normalizeAutoNotices({ language: false }), { language: false, sensitive: true });
 });
+
+test("ภาษาของลูกค้ายึดภาษาแรก: พิมพ์ไทยผ่านแอปแปลแล้วยังเป็นจีน", () => {
+  const first = n.contactLanguageAfter({ language: "th", locked: false }, "我想预约检查", "zh");
+  assert.deepEqual(first, { language: "zh", lock: true });
+  assert.deepEqual(n.contactLanguageAfter({ language: "zh", locked: true }, "คุณช่วยส่งผลตรวจให้ฉันได้ไหมคะ", "th"), { language: "zh", lock: false });
+  // ข้อความสั้นยังไม่ตัดสิน
+  assert.deepEqual(n.contactLanguageAfter({ language: "th", locked: false }, "OK", "en"), { language: "en", lock: false });
+  assert.deepEqual(n.contactLanguageAfter({ language: "th", locked: false }, "สวัสดีค่ะ", "th"), { language: "th", lock: true });
+});

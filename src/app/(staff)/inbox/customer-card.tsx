@@ -33,7 +33,23 @@ export function CustomerCard({ conversation: c, patient, facts, blurred, tags, l
   const name = patient?.name || ct?.patient_full_name || ct?.display_name || "ลูกค้า";
   const platformName = ct?.platform_name || ct?.display_name || null;
   const phone = (patient?.phone ?? "").replace(/\D/g, "");
-  const lang = ct?.language && ct.language !== "th" ? (LANGUAGE_NAME[ct.language] ?? ct.language) : null;
+  const [language, setLanguage] = useState(ct?.language || "th");
+  const [langBusy, setLangBusy] = useState(false);
+  const [langErr, setLangErr] = useState("");
+  const lang = language !== "th" ? (LANGUAGE_NAME[language] ?? language) : null;
+  async function changeLanguage(next: string) {
+    const prev = language;
+    setLanguage(next); setLangBusy(true); setLangErr("");
+    const res = await fetch(`/api/conversations/${c.id}/contact`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ language: next }) });
+    setLangBusy(false);
+    if (!res.ok) { setLanguage(prev); setLangErr(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "เปลี่ยนภาษาไม่สำเร็จ"); }
+  }
+  const langSelect = (
+    <select className="cust-lang" aria-label="ภาษาของลูกค้า" value={language} disabled={langBusy} onChange={(e) => changeLanguage(e.target.value)}>
+      {!LANGUAGE_NAME[language] && <option value={language}>{language}</option>}
+      {Object.entries(LANGUAGE_NAME).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+    </select>
+  );
   const relative = patient?.role === "relative";
   // ผู้ติดต่อ = คนที่คุยในแชท เมื่อไม่ใช่คนไข้เอง
   const contact = relative && platformName && platformName !== name ? `${platformName} (ญาติ/คนดูแล)` : null;
@@ -64,6 +80,8 @@ export function CustomerCard({ conversation: c, patient, facts, blurred, tags, l
           {platformName && <span className="one">{platformName}</span>}
           {hn && <span className="cust-ok" title="เชื่อมกับคนไข้แล้ว">✓</span>}
         </dd>
+        <dt>ภาษา</dt>
+        <dd>{langSelect}{langErr && <span className="err small">{langErr}</span>}</dd>
       </dl>
 
       {(phone || onNewAppointment) && (
@@ -73,6 +91,7 @@ export function CustomerCard({ conversation: c, patient, facts, blurred, tags, l
         </div>
       )}
       {linkSuggestions.map((d) => <LinkSuggestion key={d.id} conversationId={c.id} d={d} isAdmin={isAdmin} />)}
+      <div className="cust-lang-row m-only"><span>ภาษา</span>{langSelect}{langErr && <span className="err small">{langErr}</span>}</div>
       <div className="cust-contact m-only">
         {contact && <>ผู้ติดต่อ: <span>{contact}</span> · </>}
         <span className={hn ? "ok" : undefined}>{channelLabel(c.channels?.type)}{hn ? " เชื่อมแล้ว ✓" : ""}</span>

@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { embed } from "./ai";
 import { logSystemError } from "./health";
 import { maskForLearning, saveConfirmedBooking } from "./booking-store";
@@ -25,7 +26,7 @@ import { MAX_IMAGE_BYTES } from "./media";
 import { AUTO_SEND_MIN_CONFIDENCE, generateSuggestions, pendingCustomerText } from "./suggest";
 import { supabaseAdmin } from "./supabase/admin";
 import { fromThai, toThai } from "./translate";
-import { AUTO_NOTICE_SETTING_KEY, DEFAULT_AUTO_NOTICES, foreignEnough, NOTICE_FIXED, NOTICE_TH, normalizeAutoNotices, noticeSender, sentKinds, type NoticeKind } from "./auto-notice";
+import { contactLanguageAfter, AUTO_NOTICE_SETTING_KEY, DEFAULT_AUTO_NOTICES, foreignEnough, NOTICE_FIXED, NOTICE_TH, normalizeAutoNotices, noticeSender, sentKinds, type NoticeKind } from "./auto-notice";
 import type { AiMode, ChannelType, SuggestionOption } from "./types";
 import { isStoredAvatar } from "./avatar-store";
 import { attachFailed, logSend, sendErrorText } from "./send-log";
@@ -74,7 +75,7 @@ export async function storeIncoming(input: IncomingInput) {
   if (input.avatarUrl && !isStoredAvatar(existing?.avatar_url as string | null | undefined)) contactPatch.avatar_url = input.avatarUrl;
   const { data: contact, error: ctErr } = await db
     .from("contacts").upsert(contactPatch, { onConflict: "channel_id,external_id" })
-    .select("id, language, display_name, patient_full_name").single();
+    .select("*").single(); // * = ไม่พังถ้ายังไม่ได้รัน migration 078 (language_locked)
   if (ctErr || !contact) throw ctErr ?? new Error("contact upsert failed");
 
   // dedupe: LINE อาจส่ง webhook ซ้ำ
@@ -167,8 +168,16 @@ export async function storeIncoming(input: IncomingInput) {
     if (flagErr) console.error("no_reply_needed flag", flagErr.message);
   }
 
+  // ภาษาของลูกค้ายึดภาษาแรกที่พิมพ์มา (หรือที่เจ้าหน้าที่เลือก): ต่างชาติที่พิมพ์ไทยผ่านแอปแปล ยังได้ข้อความเป็นภาษาเขา
+  const contactLang = input.skipAi || imageOnly
+    ? { language: contact.language as string, lock: false }
+    : contactLanguageAfter({ language: contact.language as string | null, locked: !!contact.language_locked }, input.text, language);
   await Promise.all([
-    db.from("contacts").update({ language }).eq("id", contact.id),
+    db.from("contacts").update({ language: contactLang.language }).eq("id", contact.id),
+    contactLang.lock
+      ? db.from("contacts").update({ language_locked: true }).eq("id", contact.id)
+        .then(({ error }) => { if (error) console.error("language lock (migration 078?)", error.message); })
+      : null,
     db.from("conversations").update({
       ...(stayClosed ? {} : closeNow ? CLOSE_PATCH : { status: "open" }),
       ...(ackOnly ? { last_direction: "out", waiting_since: null } : {}),
@@ -262,6 +271,20 @@ export async function setConversationTag(conversationId: string, tag: string, ac
   });
   if (error) throw error;
   return (data ?? []) as string[];
+}
+
+/**
+ * งานที่ผู้ใช้ไม่ต้องรอ: ใน request ทำหลังส่งคำตอบแล้ว (after() จริงคืน void จึงไม่รอ)
+ * เทสต์ใช้ after ปลอมที่คืน promise จึงรอให้เสร็จ · นอก request ไม่มี after() ก็รอเอง
+ */
+async function inBackground(run: () => Promise<unknown>) {
+  let queued: unknown;
+  try {
+    queued = after(run);
+  } catch {
+    return void (await run());
+  }
+  await queued;
 }
 
 /** auto/fallback: รอให้ลูกค้าพิมพ์จบก่อน ข้อความใหม่จะเริ่มนับใหม่ และร่างครั้งเดียวจากทั้งชุด */
@@ -557,7 +580,8 @@ export async function sendReply(input: ReplyInput) {
         repliedAt: (msg?.created_at as string | undefined) ?? new Date().toISOString(),
       });
     }
-    if (!input.skipLearn) await learnFromStaffReply(input, msg?.id ?? null).catch((e) => console.error("learn failed", e));
+    // เรียนรู้คำตอบ (DB หลายรอบ + embedding) ทำหลังตอบเจ้าหน้าที่แล้ว ปุ่มส่งไม่ต้องรอ
+    if (!input.skipLearn) await inBackground(() => learnFromStaffReply(input, msg?.id ?? null).catch((e) => console.error("learn failed", e)));
   } else if (input.suggestionId != null && input.chosenIndex != null) {
     await db.from("suggestions").update({ chosen_index: input.chosenIndex, edited: false }).eq("id", input.suggestionId);
   }
