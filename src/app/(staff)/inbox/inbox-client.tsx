@@ -1381,7 +1381,7 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
           <section className="side-block tp-info">
             <div className="cust-header">
               <h2 className="cust-title">ข้อมูลลูกค้า</h2>
-              {isAdmin && !selected.archived && (
+              {!selected.archived && (
                 <button type="button" className="icon-btn cust-link" aria-label="แก้ไขการเชื่อมคนไข้" title="เปลี่ยนคนไข้ที่เชื่อม (ผูก HN)"
                   onClick={() => window.dispatchEvent(new CustomEvent("docdesk:link-hn"))}><Icon name="link" /></button>
               )}

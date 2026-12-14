@@ -50,7 +50,7 @@ export async function POST(req: Request) {
     }
   }
   try {
-    return NextResponse.json(await createAppointment(b, user.id, { canLink: role === "admin" }));
+    return NextResponse.json(await createAppointment(b, user.id, { canLink: role !== "pharmacy" }));
   } catch (e) {
     return appointmentErrorResponse(e);
   }

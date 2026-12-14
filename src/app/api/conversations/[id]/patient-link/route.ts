@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { denySensitiveChat, requireAdmin } from "@/lib/auth";
+import { denySensitiveChat, requireAdmin, requireStaff } from "@/lib/auth";
 import { lookupHisPatient } from "@/lib/his";
 import { linkConversationToHn, setPatientRelation, setPrimaryHn, unlinkConversation } from "@/lib/patient-link-store";
 
@@ -8,8 +8,8 @@ export const runtime = "nodejs";
 type Ctx = { params: Promise<{ id: string }> };
 const cleanHn = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 30) : "");
 
-async function guard(id: string) {
-  const r = await requireAdmin();
+async function guard(id: string, auth: typeof requireStaff = requireAdmin) {
+  const r = await auth();
   if (r.error) return { error: r.error, user: null } as const;
   const denied = await denySensitiveChat(id, r.canViewSensitive);
   if (denied) return { error: denied, user: null } as const;
@@ -19,7 +19,7 @@ async function guard(id: string) {
 /** ?hn= ดูชื่อจาก iService ก่อนยืนยันการจับคู่ */
 export async function GET(req: Request, { params }: Ctx) {
   const { id } = await params;
-  const { error } = await guard(id);
+  const { error } = await guard(id, requireStaff);
   if (error) return error;
   const hn = cleanHn(new URL(req.url).searchParams.get("hn"));
   if (!hn) return NextResponse.json({ error: "กรอก HN" }, { status: 400 });
@@ -29,10 +29,10 @@ export async function GET(req: Request, { params }: Ctx) {
   return NextResponse.json({ hn: his.hn, name: his.name });
 }
 
-/** แอดมินยืนยันการจับคู่ { hn } ชื่อเอาจาก iService เท่านั้น */
+/** เจ้าหน้าที่ยืนยันการจับคู่ { hn } ชื่อเอาจาก iService เท่านั้น */
 export async function POST(req: Request, { params }: Ctx) {
   const { id } = await params;
-  const { error, user } = await guard(id);
+  const { error, user } = await guard(id, requireStaff);
   if (error) return error;
   const b = (await req.json().catch(() => ({}))) as { hn?: unknown };
   const hn = cleanHn(b.hn);

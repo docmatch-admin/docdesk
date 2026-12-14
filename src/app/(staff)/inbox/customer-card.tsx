@@ -81,7 +81,7 @@ export function CustomerCard({ conversation: c, patient, facts, blurred, tags, l
   );
 }
 
-/** "ใบเสร็จ RE… หักมัดจำ DP… ของ HN … — ผูกแชทนี้?" · ปุ่มอยู่ที่เดิมเสมอ จางเมื่อไม่ใช่แอดมิน */
+/** "ใบเสร็จ RE… หักมัดจำ DP… ของ HN … — ผูกแชทนี้?" · ยืนยันผูกได้ทุกคน ปุ่ม "ไม่ใช่" จางเมื่อไม่ใช่แอดมิน */
 function LinkSuggestion({ conversationId, d, isAdmin }: { conversationId: string; d: DepositLinkSuggestion; isAdmin: boolean }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -97,12 +97,12 @@ function LinkSuggestion({ conversationId, d, isAdmin }: { conversationId: string
     window.dispatchEvent(new Event("docdesk:appt-reload"));
   }
   if (done) return null;
-  const tip = isAdmin ? undefined : "แอดมินเท่านั้นที่ยืนยันได้";
+  const tip = isAdmin ? undefined : "แอดมินเท่านั้นที่ปัดตกได้";
   return (
     <div className="cust-link-suggest" role="status">
       <div>ใบเสร็จ <b>{d.used_receipt_no ?? "–"}</b> หักมัดจำ <b>{d.receipt_no}</b> ของ HN <b>{hn}</b>{d.used_patient_name ? ` ${d.used_patient_name}` : ""} — ผูกแชทนี้กับคนไข้คนนี้?</div>
       <div className="cust-link-actions">
-        <button type="button" className="btn primary small" disabled={!isAdmin || busy} title={tip}
+        <button type="button" className="btn primary small" disabled={busy}
           onClick={() => act(`/api/conversations/${conversationId}/patient-link`, { hn: d.used_hn })}>ยืนยันผูก</button>
         <button type="button" className="btn ghost small" disabled={!isAdmin || busy} title={tip}
           onClick={() => act(`/api/deposits/${d.id}/dismiss-link`)}>ไม่ใช่</button>

@@ -483,7 +483,7 @@ test("แปลงนัดที่ AI รับไว้เป็นนัด�
   assert.equal(state.tables.bookings[0].status, "recorded");
   assert.equal(conv("conv-line").booking_pending, false);
   assert.ok(conv("conv-line").tags.includes("นัดแล้ว"));
-  assert.equal(state.tables.patient_links.length, 0, "agent ทำนัดพร้อม HN ไม่ถือว่ายืนยันการจับคู่");
+  assert.equal(state.tables.patient_links.length, 1, "agent ทำนัดจากแชทพร้อม HN ผูกให้เลย");
 });
 
 test("ข้อความนัดไม่เข้า AI: suggest ข้ามข้อความระบบ", () => {
@@ -582,7 +582,7 @@ test("migration 038: ชื่อที่ AI ตั้งคืนเป็น�
 test("แอดมินยืนยันการจับคู่ HN และยกเลิกการผูก: กลับไปใช้ชื่อเดิมและเก็บ log ว่าใครทำ", async () => {
   his["900"] = { name: "มานี มีนา", phone: "0811111111" };
   state.currentUser = { id: "agent", email: "a@test" };
-  assert.equal((await patientLinkRoute.POST(jsonReq("POST", { hn: "900" }), ctx("conv-line"))).status, 403, "agent ผูกเองไม่ได้");
+  assert.notEqual((await patientLinkRoute.POST(jsonReq("POST", { hn: "900" }), ctx("conv-line"))).status, 403, "agent ผูกเองได้");
 
   state.currentUser = { id: "adm", email: "adm@test" };
   const pre = await patientLinkRoute.GET(new Request("https://app.test/x?hn=900"), ctx("conv-line"));

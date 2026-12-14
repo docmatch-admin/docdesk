@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { BOOKING_TEMPLATE_LABEL, DEFAULT_BOOKING_TEMPLATES, normalizeBookingTemplates, type BookingTemplates } from "@/lib/booking-rules";
 import { AUTO_CLOSE_EXEMPT_TAGS, DEFAULT_AUTO_CLOSE_HOURS, normalizeAutoCloseHours } from "@/lib/case-flow";
 import { DEFAULT_SCORE_RULES, normalizeScoreRules, type ScoreRules } from "@/lib/scoring";
+import { AUTO_NOTICE_SETTING_KEY, DEFAULT_AUTO_NOTICES, normalizeAutoNotices } from "@/lib/auto-notice";
 import { DEFAULT_SENSITIVE_KEYWORDS, DEFAULT_SENSITIVE_RETENTION_DAYS, normalizeSensitiveKeywords } from "@/lib/sensitive-rules";
 import { bangkokDate, summarizeUsage, USD_TO_THB, type LlmUsageRow } from "@/lib/llm-usage";
 import { supabaseBrowser } from "@/lib/supabase/browser";
@@ -43,6 +44,7 @@ const CORE_CARDS: Record<string, { label: string; tab: SettingsTab; keys: string
   hours: { label: "เวลาทำการ", tab: "chat", keys: ["hours"] },
   autoclose: { label: "ย้ายไปเสร็จแล้วอัตโนมัติ", tab: "chat", keys: ["autoCloseHours"] },
   sensitive: { label: "แชทลับ", tab: "chat", keys: ["sensitiveKeywords", "sensitiveDays"] },
+  notices: { label: "ข้อความแจ้งลูกค้าอัตโนมัติ", tab: "chat", keys: ["autoNotices"] },
   booking: { label: "ข้อความการจอง", tab: "appointments", keys: ["bookingTemplates"] },
   score: { label: "เกณฑ์คะแนนเจ้าหน้าที่", tab: "team", keys: ["scoreRules"] },
   retention: { label: "การเก็บรูปภาพ", tab: "team", keys: ["retentionDays"] },
@@ -89,6 +91,7 @@ export function SettingsClient({ preview, role = "admin", meId }: { preview?: Se
   const [autoCloseHours, setAutoCloseHours] = useState(DEFAULT_AUTO_CLOSE_HOURS);
   const [sensitiveKeywords, setSensitiveKeywords] = useState(DEFAULT_SENSITIVE_KEYWORDS.join("\n"));
   const [sensitiveDays, setSensitiveDays] = useState(DEFAULT_SENSITIVE_RETENTION_DAYS);
+  const [autoNotices, setAutoNotices] = useState(DEFAULT_AUTO_NOTICES);
   const [bookingTemplates, setBookingTemplates] = useState<BookingTemplates>(DEFAULT_BOOKING_TEMPLATES);
   // ค่าที่บันทึกล่าสุดต่อคีย์ (JSON) เทียบกับค่าปัจจุบัน → การ์ดไหนยังไม่บันทึก
   const [baseline, setBaseline] = useState<Record<string, string> | null>(null);
@@ -127,6 +130,7 @@ export function SettingsClient({ preview, role = "admin", meId }: { preview?: Se
         mode: "assist" as AiMode, minutes: 5, hours: { tz: "Asia/Bangkok", days: {} } as Hours, profile: { name: "", tone: "" },
         retentionDays: 90, taskKeepDays: RETENTION_DEFAULTS.taskDays as number, cancelledKeepDays: RETENTION_DEFAULTS.cancelledAppointmentDays as number, scoreRules: DEFAULT_SCORE_RULES, autoCloseHours: DEFAULT_AUTO_CLOSE_HOURS, bookingTemplates: DEFAULT_BOOKING_TEMPLATES,
         sensitiveKeywords: DEFAULT_SENSITIVE_KEYWORDS.join("\n"), sensitiveDays: DEFAULT_SENSITIVE_RETENTION_DAYS,
+        autoNotices: DEFAULT_AUTO_NOTICES,
         channels: (ch ?? []) as Channel[],
       };
       for (const r of data ?? []) {
@@ -139,18 +143,20 @@ export function SettingsClient({ preview, role = "admin", meId }: { preview?: Se
         if (r.key === RETENTION_SETTING_KEYS.cancelledAppointmentDays) v.cancelledKeepDays = normalizeRetentionDays(r.value, RETENTION_DEFAULTS.cancelledAppointmentDays);
         if (r.key === "score_rules") v.scoreRules = normalizeScoreRules(r.value);
         if (r.key === "auto_close_hours") v.autoCloseHours = normalizeAutoCloseHours(r.value);
+        if (r.key === AUTO_NOTICE_SETTING_KEY) v.autoNotices = normalizeAutoNotices(r.value);
         if (r.key === "booking_templates") v.bookingTemplates = normalizeBookingTemplates(r.value);
         if (r.key === "sensitive_keywords") v.sensitiveKeywords = normalizeSensitiveKeywords(r.value).join("\n");
         if (r.key === "sensitive_media_retention_days") v.sensitiveDays = Number(r.value);
       }
       setMode(v.mode); setMinutes(v.minutes); setHours(v.hours); setProfile(v.profile); setRetentionDays(v.retentionDays); setTaskKeepDays(v.taskKeepDays); setCancelledKeepDays(v.cancelledKeepDays);
       setScoreRules(v.scoreRules); setAutoCloseHours(v.autoCloseHours); setBookingTemplates(v.bookingTemplates);
+      setAutoNotices(v.autoNotices);
       setSensitiveKeywords(v.sensitiveKeywords); setSensitiveDays(v.sensitiveDays); setChannels(v.channels);
       setBaseline(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, JSON.stringify(x)])));
     });
   }, [sb]);
 
-  const values: Record<string, unknown> = { mode, minutes, hours, profile, retentionDays, taskKeepDays, cancelledKeepDays, scoreRules, autoCloseHours, bookingTemplates, sensitiveKeywords, sensitiveDays, channels };
+  const values: Record<string, unknown> = { mode, minutes, hours, profile, retentionDays, taskKeepDays, cancelledKeepDays, scoreRules, autoCloseHours, bookingTemplates, sensitiveKeywords, sensitiveDays, autoNotices, channels };
   const keyDirty = (k: string) => baseline !== null && baseline[k] !== JSON.stringify(values[k]);
   const cardDirty = (id: keyof typeof CORE_CARDS) => CORE_CARDS[id].keys.some(keyDirty);
   const coreDirty = Object.keys(CORE_CARDS).some((id) => cardDirty(id));
@@ -171,6 +177,7 @@ export function SettingsClient({ preview, role = "admin", meId }: { preview?: Se
       { key: "auto_close_hours", value: normalizeAutoCloseHours(autoCloseHours), updated_at: now },
       { key: "score_rules", value: normalizeScoreRules(scoreRules), updated_at: now },
       { key: "booking_templates", value: normalizeBookingTemplates(bookingTemplates), updated_at: now },
+      { key: AUTO_NOTICE_SETTING_KEY, value: autoNotices, updated_at: now },
       { key: "sensitive_keywords", value: normalizeSensitiveKeywords(sensitiveKeywords.split("\n")), updated_at: now },
       { key: "sensitive_media_retention_days", value: Math.max(1, Math.floor(sensitiveDays) || DEFAULT_SENSITIVE_RETENTION_DAYS), updated_at: now },
     ]);
@@ -335,6 +342,14 @@ export function SettingsClient({ preview, role = "admin", meId }: { preview?: Se
                   </SetLine>
                 </SetGroup>
                 <TagSettings initialTags={preview?.tags} initialRules={preview?.tagRules} />
+                <SetGroup title="ข้อความแจ้งลูกค้าอัตโนมัติ" area="sensitive" dirty={cardDirty("notices")} info="ส่งครั้งเดียวต่อแชท เป็นภาษาของลูกค้า">
+                  <SetLine label="ลูกค้าต่างชาติ" desc="แจ้งว่าพิมพ์ภาษาของตัวเองได้" htmlFor="set-notice-language">
+                    <input id="set-notice-language" type="checkbox" checked={autoNotices.language} onChange={(e) => setAutoNotices({ ...autoNotices, language: e.target.checked })} />
+                  </SetLine>
+                  <SetLine label="แชทลับ" desc="แจ้งว่าใครเปิดดูแชทได้" htmlFor="set-notice-sensitive">
+                    <input id="set-notice-sensitive" type="checkbox" checked={autoNotices.sensitive} onChange={(e) => setAutoNotices({ ...autoNotices, sensitive: e.target.checked })} />
+                  </SetLine>
+                </SetGroup>
                 <SetGroup title="แชทลับ" area="sensitive" dirty={cardDirty("sensitive")} info="ติดแล้วไม่หายเอง เอาออกได้เฉพาะ admin ในห้องแชท">
                   <SetLine label="คำสำคัญ" desc="บรรทัดละคำ ข้อความลูกค้าที่มีคำเหล่านี้จะถูกตั้งเป็นแชทลับ" htmlFor="set-sensitive">
                     <textarea id="set-sensitive" rows={6} value={sensitiveKeywords} onChange={(e) => setSensitiveKeywords(e.target.value)} />

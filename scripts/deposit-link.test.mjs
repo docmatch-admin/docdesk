@@ -77,7 +77,7 @@ test("ปุ่ม \"ไม่ใช่\": แอดมินเท่านั�
 test("UI: กล่องแนะนำในข้อมูลลูกค้า ปุ่มจางเมื่อไม่ใช่แอดมิน · ข้อมูลมากับชุดข้อมูลแชทเดิม", () => {
   const card = readFileSync("src/app/(staff)/inbox/customer-card.tsx", "utf8");
   assert.match(card, /ผูกแชทนี้กับคนไข้คนนี้\?/);
-  assert.match(card, /disabled=\{!isAdmin \|\| busy\}[^>]*\n?[^>]*onClick=\{\(\) => act\(`\/api\/conversations\/\$\{conversationId\}\/patient-link`, \{ hn: d\.used_hn \}\)\}>ยืนยันผูก/);
+  assert.match(card, /disabled=\{busy\}[^>]*\n?[^>]*onClick=\{\(\) => act\(`\/api\/conversations\/\$\{conversationId\}\/patient-link`, \{ hn: d\.used_hn \}\)\}>ยืนยันผูก/);
   assert.match(card, /act\(`\/api\/deposits\/\$\{d\.id\}\/dismiss-link`\)\}>ไม่ใช่/);
   const block = readFileSync("src/app/(staff)/inbox/appointments-block.tsx", "utf8");
   assert.match(block, /summarize\(g, b\.appointments\.linkSuggestions \?\? \[\]\)/, "ใช้ชุดข้อมูลตอนเปิดแชท ไม่ยิงแยก");

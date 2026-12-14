@@ -594,7 +594,7 @@ async function insertWithCode(row: Record<string, unknown>): Promise<Appointment
  * ลงนัด: จากหน้านัดหมาย (ไม่มีแชท) หรือจากกล่องขวาของแชท
  * ถ้า HN ผูกกับแชทแล้ว หรือทำนัดจากแชท ส่งข้อความนัดทันที booking_id = แปลงนัดที่ AI รับไว้เป็นนัดจริง
  */
-/** canLink = ผู้ทำนัดเป็นแอดมิน ทำนัดจากแชทพร้อม HN ถือเป็นการยืนยันการจับคู่ */
+/** canLink = ผู้ทำนัดเปิดแชทได้ (แอดมินและเจ้าหน้าที่ ไม่รวมห้องยา) ทำนัดจากแชทพร้อม HN ถือเป็นการยืนยันการจับคู่ */
 export async function createAppointment(b: AppointmentInput, staffId: string, opts: { canLink?: boolean } = {}, now = Date.now()): Promise<{ appointment: Appointment; delivery: DeliveryResult }> {
   const db = supabaseAdmin();
   const fields = await resolveFields(b, bangkokToday(now));

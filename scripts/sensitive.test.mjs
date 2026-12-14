@@ -57,7 +57,7 @@ beforeEach(() => setup());
 
 const incoming = (text) => storeIncoming({ channelType: "web", externalId: SESSION, text });
 const conv = () => state.tables.conversations[0];
-const out = () => state.tables.messages.filter((m) => m.direction === "out");
+const out = () => state.tables.messages.filter((m) => m.direction === "out" && m.sender_type !== "system"); // ไม่นับข้อความแจ้งอัตโนมัติ
 const post = (body) => new Request("https://a.test/x", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
 const ctx = (id) => ({ params: Promise.resolve({ id }) });
 async function secretChat() {
@@ -268,6 +268,17 @@ for (const mode of ["off", "assist"]) {
     assert.equal(out().length, 0);
   });
 }
+
+test("แชทลับ: แจ้งเรื่องความลับครั้งเดียว ทุกโหมด", async () => {
+  setup("off");
+  const { conversationId, messageId } = await secretChat();
+  await processIncoming(conversationId, messageId);
+  const next = await incoming("ถามเพิ่มอีกหน่อย");
+  await processIncoming(conversationId, next.messageId);
+  const notices = state.tables.messages.filter((m) => m.imported_sender_name === "ข้อความอัตโนมัติ · แชทลับ");
+  assert.equal(notices.length, 1);
+  assert.match(notices[0].body, /เจ้าหน้าที่ที่ได้รับอนุญาต/);
+});
 
 test("tryAutoSend โดยตรง แม้ตัวเลือกมั่นใจ 100%: ไม่ส่งคำตอบ AI", async () => {
   setup("auto");

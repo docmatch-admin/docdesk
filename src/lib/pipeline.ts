@@ -25,6 +25,7 @@ import { MAX_IMAGE_BYTES } from "./media";
 import { AUTO_SEND_MIN_CONFIDENCE, generateSuggestions, pendingCustomerText } from "./suggest";
 import { supabaseAdmin } from "./supabase/admin";
 import { fromThai, toThai } from "./translate";
+import { AUTO_NOTICE_SETTING_KEY, DEFAULT_AUTO_NOTICES, foreignEnough, NOTICE_FIXED, NOTICE_TH, normalizeAutoNotices, noticeSender, sentKinds, type NoticeKind } from "./auto-notice";
 import type { AiMode, ChannelType, SuggestionOption } from "./types";
 import { isStoredAvatar } from "./avatar-store";
 import { attachFailed, logSend, sendErrorText } from "./send-log";
@@ -266,6 +267,50 @@ export async function setConversationTag(conversationId: string, tag: string, ac
 /** auto/fallback: รอให้ลูกค้าพิมพ์จบก่อน ข้อความใหม่จะเริ่มนับใหม่ และร่างครั้งเดียวจากทั้งชุด */
 export const aiTiming = { debounceMs: 8_000 };
 
+async function sendAutoNotice(conversationId: string, messageId: string, sensitive: boolean, replyToken?: string) {
+  const db = supabaseAdmin();
+  const { data: m } = await db.from("messages").select("body, language").eq("id", messageId).maybeSingle();
+  if (!m) return;
+  const language = ((m.language as string | null) || "th").toLowerCase();
+  const settings = normalizeAutoNotices(await getSetting(AUTO_NOTICE_SETTING_KEY, DEFAULT_AUTO_NOTICES));
+  const due: NoticeKind[] = [];
+  if (settings.sensitive && sensitive) due.push("sensitive");
+  if (settings.language && foreignEnough((m.body as string | null) ?? "", language)) due.push("language");
+  if (!due.length) return;
+
+  const { data: sentRows } = await db.from("messages").select("imported_sender_name")
+    .eq("conversation_id", conversationId).eq("direction", "out").eq("sender_type", "system");
+  const sent = sentKinds(((sentRows ?? []) as { imported_sender_name: string | null }[]).map((r) => r.imported_sender_name));
+  const kinds = due.filter((k) => !sent.has(k));
+  if (!kinds.length) return;
+
+  const { data: conv } = await db.from("conversations").select("contacts(external_id), channels(type)").eq("id", conversationId).single();
+  if (!conv) return;
+  const contact = (Array.isArray(conv.contacts) ? conv.contacts[0] : conv.contacts) as { external_id: string };
+  const channel = (Array.isArray(conv.channels) ? conv.channels[0] : conv.channels) as { type: ChannelType };
+  assertChannelConfigured(channel.type);
+
+  const texts = await Promise.all(kinds.map(async (k) => {
+    const fixed = NOTICE_FIXED[language]?.[k] ?? NOTICE_FIXED[language.split("-")[0]]?.[k];
+    if (fixed) return fixed;
+    return fromThai(NOTICE_TH[k], language).catch(() => NOTICE_FIXED.en[k]);
+  }));
+  const body = texts.join("\n\n");
+  const claimed = channel.type === "line" ? await claimReplyTokenWithAge(db, conversationId) : undefined;
+  const sentAt = new Date().toISOString();
+  const mids = await sendToChannel(channel.type, contact.external_id, body, {
+    replyToken: claimed?.token ?? (channel.type === "line" ? undefined : replyToken), lastInboundAt: new Date(), senderType: "ai",
+    lineMeta: { kind: "chat", conversationId, tokenAgeMs: claimed?.ageMs ?? null },
+  });
+  const isMeta = channel.type === "facebook" || channel.type === "instagram";
+  await db.from("messages").insert({
+    conversation_id: conversationId, direction: "out", sender_type: "system", body,
+    body_th: language === "th" ? null : kinds.map((k) => NOTICE_TH[k]).join("\n\n"), language,
+    imported_sender_name: noticeSender(kinds),
+    ...(isMeta ? { created_at: sentAt, external_id: mids?.[0] ?? null } : {}),
+  });
+}
+
 /** หลังบันทึก: ตัดสินใจตามโหมด AI (เรียกใน after()) */
 export async function processIncoming(conversationId: string, messageId: string, replyToken?: string) {
   const db = supabaseAdmin();
@@ -274,6 +319,9 @@ export async function processIncoming(conversationId: string, messageId: string,
   if (!conv) return;
   // ยังปิดอยู่ = ลูกค้าแค่ตอบรับหรือบอกลา ไม่ต้องร่างหรือตอบ
   if (conv.status === "closed") return;
+  // แจ้งลูกค้าต่างชาติ / แชทลับ ครั้งเดียวต่อแชท ทำทุกโหมด AI · พลาดต้องไม่กระทบการตอบ
+  await sendAutoNotice(conversationId, messageId, !!conv.sensitive, replyToken)
+    .catch((e) => console.error("auto notice failed", e instanceof Error ? e.message : e));
 
   const channel = (Array.isArray(conv.channels) ? conv.channels[0] : conv.channels) as { ai_mode: AiMode | null };
   const mode = await resolveAiMode(conv as { ai_mode: AiMode | null }, channel ?? { ai_mode: null });

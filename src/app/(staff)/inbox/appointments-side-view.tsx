@@ -227,10 +227,10 @@ export function AppointmentsSideView(props: SideViewProps) {
       {!linked.length && (
         <div className="appt-side-sub">
           <span>ยังไม่ผูก HN</span>
-          {isAdmin && props.onLinkHn && <><span className="appt-side-dot">·</span><button type="button" className="link-btn" onClick={props.onLinkHn}>ผูก HN</button></>}
+          {props.onLinkHn && <><span className="appt-side-dot">·</span><button type="button" className="link-btn" onClick={props.onLinkHn}>ผูก HN</button></>}
         </div>
       )}
-      {linked.length > 0 && isAdmin && props.onLinkHn && many && (
+      {linked.length > 0 && props.onLinkHn && many && (
         <div className="appt-side-sub"><span>ผูก {linked.length} HN</span><span className="appt-side-dot">·</span><button type="button" className="link-btn" onClick={props.onLinkHn}>ผูก HN เพิ่ม</button></div>
       )}
 
@@ -238,7 +238,7 @@ export function AppointmentsSideView(props: SideViewProps) {
 
       {groups.map((g) => <Group key={g.hn ?? "none"} g={g} props={props} setAsk={setAsk} showHead={many || !g.hn || g.role === "relative"} />)}
       {!groups.length && !props.creating && <div className="muted small">ยังไม่มีนัด</div>}
-      {linked.length === 1 && isAdmin && props.onLinkHn && (
+      {linked.length === 1 && props.onLinkHn && (
         <button type="button" className="link-btn appt-side-more" onClick={props.onLinkHn}>+ ผูก HN เพิ่ม (ญาติ/คนที่ดูแล)</button>
       )}
       {props.footer}
