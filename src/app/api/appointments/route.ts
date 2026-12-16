@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { denySensitiveChat, requireAppointmentStaff } from "@/lib/auth";
 import { appointmentErrorResponse } from "@/lib/appointment-http";
-import { appointmentCallCounts, appointmentTabCounts, createAppointment, LIST_LIMIT, listAppointments, upcomingAppointmentHns } from "@/lib/appointment-store";
+import { APPT_PAGE_SIZE, appointmentCallCounts, appointmentTabCounts, createAppointment, LIST_LIMIT, listAppointments, listAppointmentsPage, upcomingAppointmentHns } from "@/lib/appointment-store";
 import { parseDate } from "@/lib/appointment-rules";
 
 export const runtime = "nodejs";
@@ -23,8 +23,19 @@ export async function GET(req: Request) {
     includeCancelled: u.searchParams.get("include_cancelled") === "1",
     queue: (["call", "reschedule", "noshow"] as const).find((k) => k === u.searchParams.get("queue")) ?? null,
   };
+  const listTab = tab === "today" || tab === "all" ? tab : "tomorrow";
+  // ?page= (หน้าคอม): ครั้งละ 30 นัด · ไม่ส่ง page (มือถือ/ค้นหา) = แบบเดิม
+  const pageParam = Number(u.searchParams.get("page"));
+  if (Number.isInteger(pageParam) && pageParam >= 1) {
+    const [list, counts, tabCounts] = await Promise.all([
+      listAppointmentsPage({ tab: listTab, ...filters }, pageParam),
+      appointmentCallCounts(),
+      appointmentTabCounts(filters),
+    ]);
+    return NextResponse.json({ rows: list.rows, total: list.total, page: list.page, pageSize: APPT_PAGE_SIZE, counts, tabCounts }, { headers: { "Cache-Control": "no-store" } });
+  }
   const [rows, counts, tabCounts] = await Promise.all([
-    listAppointments({ tab: tab === "today" || tab === "all" ? tab : "tomorrow", ...filters }),
+    listAppointments({ tab: listTab, ...filters }),
     appointmentCallCounts(),
     appointmentTabCounts(filters),
   ]);

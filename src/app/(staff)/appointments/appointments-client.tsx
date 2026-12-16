@@ -16,6 +16,7 @@ import { shortHn } from "./new-appointment";
 import { NewAppointment } from "./new-appointment";
 import { AppointmentsMobile } from "./appointments-mobile";
 import { AttendancePanel } from "./attendance-panel";
+import { LabPager } from "../lab-results/lab-results-client";
 
 type Row = Appointment & { channel: ChannelType | null; chat_name: string | null; series_total: number | null; reschedule_request?: { date: string; time_start: string; time_end: string } | null };
 type Tab = "tomorrow" | "today" | "all";
@@ -57,7 +58,11 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
     (ch) => ch.on("postgres_changes", { event: "*", schema: "public", table: "bookings" }, () => countAi()),
     () => countAi());
   const [tabCounts, setTabCounts] = useState<Record<Tab, number> | null>(null);
-  const [limit, setLimit] = useState(500);
+  // หน้าละ 30 นัด (เกินนี้กดหน้าถัดไป) · ลำดับหน้าชื่อเริ่ม 1 ใหม่ทุกหน้า
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [pageSize, setPageSize] = useState(30);
+  const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [status, setStatus] = useState("");
@@ -76,14 +81,14 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
 
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(""), 4000); };
 
-  // ตาราง + แผงสรุปวางข้างกันตามแบบ: ต้องการ 1556px (รวมระยะขอบ) ถ้าที่ไม่พอ ย่อทั้งหน้าให้พอดี (ไม่บีบตาราง)
+  // ตาราง + แผงสรุปวางข้างกันตามแบบ: ต้องการ 1590px (รวมระยะขอบ ตารางมีคอลัมน์ลำดับ) ถ้าที่ไม่พอ ย่อทั้งหน้าให้พอดี (ไม่บีบตาราง)
   // ย่อได้ถึง 75% · แคบกว่านั้นแผงเป็นแถบเดียวเหนือตาราง
   const pageRef = useRef<HTMLDivElement>(null);
   const [side, setSide] = useState({ on: false, zoom: 1 });
   useEffect(() => {
     const parent = pageRef.current?.parentElement;
     if (!parent) return;
-    const NEED = 1556, MIN_ZOOM = 0.75;
+    const NEED = 1590, MIN_ZOOM = 0.75;
     const fit = () => {
       const zoom = Math.min(1, parent.clientWidth / NEED);
       setSide(zoom >= MIN_ZOOM ? { on: true, zoom: Math.floor(zoom * 1000) / 1000 } : { on: false, zoom: 1 });
@@ -108,20 +113,26 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
     if (from) p.set("from", from);
     if (to) p.set("to", to);
     if (tab === "all" && queue) p.set("queue", queue);
-    const res = await fetch(`/api/appointments?${p}`);
+    p.set("page", String(page));
+    setLoading(true);
+    const res = await fetch(`/api/appointments?${p}`).finally(() => setLoading(false));
     if (!res.ok) return;
     const j = await res.json();
     setRows(j.rows as Row[]);
     setCounts(j.counts);
     if (j.tabCounts) setTabCounts(j.tabCounts);
-    if (j.limit) setLimit(j.limit);
+    setTotal(j.total ?? 0);
+    if (j.pageSize) setPageSize(j.pageSize);
+    if (j.page && j.page !== page) setPage(j.page);
     setReloadKey((n) => n + 1);
-  }, [tab, q, from, to, purpose, status, withCancelled, queue]);
+  }, [tab, q, from, to, purpose, status, withCancelled, queue, page]);
+  // เปลี่ยนแท็บ/ตัวกรอง → กลับหน้า 1
+  useEffect(() => { setPage(1); }, [tab, q, from, to, purpose, status, withCancelled, queue]);
 
   const queueOn = tab === "all" && !!queue;
   const filtered = !!purpose || (tab === "all" && (!!q.trim() || !!from || !!to || !!status || withCancelled || !!queue));
   const clearFilters = () => { setPurpose(""); setQ(""); setFrom(""); setTo(""); setStatus(""); setWithCancelled(false); setQueue(""); };
-  const shownTotal = queueOn ? rows.length : tabCounts?.[tab] ?? rows.length;
+  const shownTotal = total;
 
   useEffect(() => {
     fetch("/api/appointments/form-data").then((r) => (r.ok ? r.json() : null)).then((j) => j && setPresets(j.presets)).catch(() => {});
@@ -221,21 +232,18 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
             )}
           </div>
         )}
-        {rows.length > 0 && shownTotal > rows.length && (
-          <div className="small muted">แสดง {rows.length.toLocaleString("th-TH")} รายการแรกจาก {shownTotal.toLocaleString("th-TH")} (ครั้งละไม่เกิน {limit}) — ตั้งช่วงวันที่เพื่อดูส่วนที่เหลือ</div>
-        )}
         {rows.length > 0 && (
           <div className="report-table-wrap">
             <table className="report-table appt-table">
               <thead>
                 <tr>
                   {tab === "all" && <th scope="col">วัน</th>}
-                  <th scope="col">เวลา</th><th scope="col">ชื่อ</th><th scope="col">HN</th><th scope="col">เบอร์</th>
+                  <th scope="col">เวลา</th><th scope="col" className="appt-no-cell">#</th><th scope="col">ชื่อ</th><th scope="col">HN</th><th scope="col">เบอร์</th>
                   <th scope="col">เหตุผลนัด</th><th scope="col">ช่องทาง</th><th scope="col">สถานะ</th><th scope="col">โทรแล้ว</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => {
+                {rows.map((r, i) => {
                   const state = deliveryState(r);
                   const open = state !== "closed";
                   return (
@@ -244,6 +252,7 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
                       onKeyDown={(e) => { if (e.key === "Enter") setOpenId(r.id); }}>
                       {tab === "all" && <td>{thaiShortDate(r.appoint_date)}</td>}
                       <td className="appt-time-cell">{timeShort(r)}</td>
+                      <td className="appt-no-cell">{i + 1}</td>
                       <td className="appt-name-cell" title={r.patient_name}>{r.status === "attended" && <span className="appt-done-mark" aria-hidden="true">✓ </span>}{r.patient_name}</td>
                       <td className="appt-hn">{r.hn ? shortHn(r.hn) : "–"}</td>
                       <td className="appt-hn">{r.phone ? <a href={`tel:${r.phone.replace(/[^\d+]/g, "")}`} onClick={(e) => e.stopPropagation()}>{r.phone}</a> : "–"}</td>
@@ -271,6 +280,11 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
               </tbody>
             </table>
           </div>
+        )}
+        {/* ตัวแบ่งหน้าแสดงเสมอ (ปุ่มจางเมื่อกดไม่ได้) แบบหน้าผลแล็บ */}
+        {rows.length > 0 && (
+          <LabPager page={page} total={total} size={pageSize} loading={loading} label="แบ่งหน้านัดหมาย" unit="นัด"
+            onPage={(p) => { setPage(p); window.scrollTo({ top: 0 }); }} />
         )}
       </section>
       <AttendancePanel reloadKey={reloadKey} onShowMissed={() => openQueue("noshow")} onOpen={setOpenId} />

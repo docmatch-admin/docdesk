@@ -44,17 +44,17 @@ export function notifyText(n: unknown): string {
 }
 
 /** ตัวแบ่งหน้าใต้ตาราง: อยู่ที่เดิมเสมอ ปุ่มที่กดไม่ได้จางลง (ไม่ซ่อน) */
-export function LabPager({ page, total, size, loading, onPage }: { page: number; total: number; size: number; loading: boolean; onPage: (p: number) => void }) {
+export function LabPager({ page, total, size, loading, onPage, label = "แบ่งหน้าผลแล็บ", unit = "รายการ" }: { page: number; total: number; size: number; loading: boolean; onPage: (p: number) => void; label?: string; unit?: string }) {
   const last = lastLabPage(total, size);
   return (
-    <nav className="lab-pager" aria-label="แบ่งหน้าผลแล็บ">
+    <nav className="lab-pager" aria-label={label}>
       <button type="button" className="btn ghost small" disabled={page <= 1 || loading} onClick={() => onPage(page - 1)} aria-label="หน้าก่อนหน้า">‹</button>
       {labPageNumbers(page, last).map((p, i) => p === "gap"
         ? <span key={`gap-${i}`} className="lab-pager-gap" aria-hidden="true">…</span>
         : <button key={p} type="button" className={`btn small lab-pager-num ${p === page ? "primary" : "ghost"}`} aria-current={p === page ? "page" : undefined}
             disabled={loading && p !== page} onClick={() => p !== page && onPage(p)}>{p}</button>)}
       <button type="button" className="btn ghost small" disabled={page >= last || loading} onClick={() => onPage(page + 1)} aria-label="หน้าถัดไป">›</button>
-      <span className="lab-pager-info" aria-live="polite">ทั้งหมด {total} รายการ</span>
+      <span className="lab-pager-info" aria-live="polite">ทั้งหมด {total.toLocaleString("th-TH")} {unit}</span>
     </nav>
   );
 }

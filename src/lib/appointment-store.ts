@@ -1099,6 +1099,63 @@ export async function listAppointments(opts: { tab: ListTab } & ListFilters, now
     ({ data } = await applyListFilters(base, opts.tab, opts, today)
       .order("appoint_date", { ascending: true }).order("time_start", { ascending: true }).limit(LIST_LIMIT));
   }
+  return decorateListRows(data);
+}
+
+/** หน้าคอม: ครั้งละ APPT_PAGE_SIZE นัด ตัดหน้าที่ฐานข้อมูล (แท็บทั้งหมด: นัดที่ยังไม่ถึงก่อน แล้วต่อด้วยนัดที่ผ่านแล้ว) */
+export const APPT_PAGE_SIZE = 30;
+export async function listAppointmentsPage(opts: { tab: ListTab } & ListFilters, page: number, now = Date.now()): Promise<{ rows: AppointmentListRow[]; total: number; page: number }> {
+  // คิวต้องโทร/ขอเลื่อน กรองละเอียดในโค้ด (จำนวนน้อย) จึงตัดหน้าหลังกรอง
+  if (opts.queue === "call" || opts.queue === "reschedule") {
+    const all = await listAppointments(opts, now);
+    const last = Math.max(1, Math.ceil(all.length / APPT_PAGE_SIZE));
+    const p = Math.min(Math.max(1, page), last);
+    return { rows: all.slice((p - 1) * APPT_PAGE_SIZE, p * APPT_PAGE_SIZE), total: all.length, page: p };
+  }
+  const today = bangkokToday(now);
+  await autoMatchNewPatients(now).catch((e) => console.error("auto hn match", e instanceof Error ? e.message : e));
+  const sel = (head = false) => supabaseAdmin().from("appointments")
+    .select(head ? "id" : `${APPOINTMENT_COLUMNS}, conversations!appointments_conversation_id_fkey(channels(type), contacts(display_name, platform_name, hn, patient_full_name, patient_relation, name_locked))`, head ? { count: "exact", head: true } : undefined);
+  const size = APPT_PAGE_SIZE;
+  if (opts.tab !== "all") {
+    const { count } = await applyListFilters(sel(true), opts.tab, opts, today);
+    const total = count ?? 0;
+    const p = Math.min(Math.max(1, page), Math.max(1, Math.ceil(total / size)));
+    const { data } = await applyListFilters(sel(), opts.tab, opts, today)
+      .order("appoint_date", { ascending: true }).order("time_start", { ascending: true }).range((p - 1) * size, p * size - 1);
+    return { rows: await decorateListRows(data), total, page: p };
+  }
+  const [{ count: upCount }, { count: pastCount }] = await Promise.all([
+    applyListFilters(sel(true), "all", opts, today).gte("appoint_date", today),
+    applyListFilters(sel(true), "all", opts, today).lt("appoint_date", today),
+  ]);
+  const up = upCount ?? 0, total = up + (pastCount ?? 0);
+  const p = Math.min(Math.max(1, page), Math.max(1, Math.ceil(total / size)));
+  const split = pageSplit(p, size, up);
+  const parts: unknown[] = [];
+  if (split.up) {
+    const { data } = await applyListFilters(sel(), "all", opts, today).gte("appoint_date", today)
+      .order("appoint_date", { ascending: true }).order("time_start", { ascending: true }).range(split.up[0], split.up[1]);
+    parts.push(...(data ?? []));
+  }
+  if (split.past) {
+    const { data } = await applyListFilters(sel(), "all", opts, today).lt("appoint_date", today)
+      .order("appoint_date", { ascending: false }).order("time_start", { ascending: false }).range(split.past[0], split.past[1]);
+    parts.push(...(data ?? []));
+  }
+  return { rows: await decorateListRows(parts), total, page: p };
+}
+
+/** แท็บทั้งหมดหน้า p: ช่วงแถว (รวมปลาย) ที่ดึงจากนัดที่ยังไม่ถึง (up นัด) และจากนัดที่ผ่านแล้ว */
+export function pageSplit(page: number, size: number, up: number): { up: [number, number] | null; past: [number, number] | null } {
+  const start = (page - 1) * size, end = start + size;
+  return {
+    up: start < up ? [start, Math.min(end, up) - 1] : null,
+    past: end > up ? [Math.max(0, start - up), end - up - 1] : null,
+  };
+}
+
+async function decorateListRows(data: unknown[] | null): Promise<AppointmentListRow[]> {
   // วันนี้: เรียงตามเวลาอย่างเดียว คนที่มาแล้วอยู่ที่เดิม (แถวพื้นเทา + ✓ ที่หน้ารายการ)
   const seriesIds = [...new Set(((data ?? []) as { series_id?: string | null }[]).map((r) => r.series_id).filter((x): x is string => !!x))];
   const seriesTotal = new Map<string, number>();

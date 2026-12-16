@@ -1365,6 +1365,17 @@ test("แท็บทั้งหมด: ไม่กรองวันโดย
   const withCancelled = await store.listAppointments({ tab: "all", includeCancelled: true });
   assert.deepEqual(withCancelled.map((a) => a.id), [todayA.id, tomorrowA.id, future.id, cancelled.id, noShow.id, past.id], "รวมยกเลิก");
   assert.deepEqual((await store.listAppointments({ tab: "all", status: "cancelled" })).map((a) => a.id), [cancelled.id], "กรองสถานะยกเลิก");
+  // หน้าละ 30: ลำดับเดียวกับรายการเต็ม ต่อกันข้ามหน้าพอดี (นัดที่ยังไม่ถึง → นัดที่ผ่านแล้ว)
+  const orig = store.APPT_PAGE_SIZE;
+  const p1 = await store.listAppointmentsPage({ tab: "all" }, 1);
+  assert.equal(p1.total, 5); assert.equal(p1.page, 1);
+  assert.deepEqual(p1.rows.map((a) => a.id), all.map((a) => a.id), "หน้าแรกตรงกับรายการเต็ม");
+  const big = await store.listAppointmentsPage({ tab: "all" }, 99);
+  assert.equal(big.page, 1, "เลขหน้าเกิน → หน้าสุดท้ายที่มี");
+  assert.ok(orig === 30);
+  assert.deepEqual(store.pageSplit(1, 30, 45), { up: [0, 29], past: null });
+  assert.deepEqual(store.pageSplit(2, 30, 45), { up: [30, 44], past: [0, 14] }, "หน้า 2 ต่อนัดที่ผ่านแล้วทันที");
+  assert.deepEqual(store.pageSplit(3, 30, 45), { up: null, past: [15, 44] });
   const cases = [
     {},
     { includeCancelled: true },

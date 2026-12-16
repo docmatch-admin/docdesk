@@ -992,7 +992,8 @@ test("หน้าเว็บ: ตัวแบ่งหน้าใต้ตา
   assert.match(ui, /aria-label="หน้าก่อนหน้า">‹<\/button>/);
   assert.match(ui, /aria-label="หน้าถัดไป">›<\/button>/);
   assert.match(ui, /labPageNumbers\(page, last\)/, "กดเลขหน้าได้");
-  assert.match(ui, /ทั้งหมด \{total\} รายการ/);
+  assert.match(ui, /ทั้งหมด \{total\.toLocaleString\("th-TH"\)\} \{unit\}/);
+  assert.match(ui, /unit = "รายการ"/);
   assert.match(ui, /disabled=\{page <= 1 \|\| loading\}/);
   assert.match(ui, /disabled=\{page >= last \|\| loading\}/);
   assert.doesNotMatch(ui, /\{(total|page) > 1 && <LabPager/, "ตัวแบ่งหน้าแสดงเสมอ");

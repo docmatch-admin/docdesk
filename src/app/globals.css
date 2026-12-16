@@ -585,6 +585,8 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 .appt-table .appt-name-cell { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 .appt-table .appt-purpose-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .appt-table .appt-time-cell { font-variant-numeric: tabular-nums; }
+/* ลำดับหน้าชื่อ: เรียงตามรายการที่แสดง (กรองแล้วนับใหม่จาก 1) */
+.appt-table .appt-no-cell { width: 1%; padding-right: 4px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .appt-table td:last-child, .appt-table th:last-child { text-align: center; }
 /* นัดที่ปิดแล้ว (มา/ไม่มา/ยกเลิก): ตัวอักษรสีรอง ไม่ลด opacity (คอนทราสต์ ≥ 4.5:1 ทั้งสองโหมด) */
 .appt-table tr.appt-closed td, .appt-table tr.appt-closed td .muted { color: var(--muted-strong); }
@@ -708,12 +710,12 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 
 /* รายการนัด */
 .appt-list-card { padding: 16px; }
-/* ตารางนัด + แผงสรุปการมาตามนัด ตามแบบที่อนุมัติ: แผงอยู่ขวาของตาราง ตารางกว้างเท่าเดิม 1152 (หน้า 1556 = 1200 + ช่องไฟ 16 + แผง 340)
+/* ตารางนัด + แผงสรุปการมาตามนัด ตามแบบที่อนุมัติ: แผงอยู่ขวาของตาราง ตาราง 1186 (เดิม 1152 + คอลัมน์ลำดับ 34) · หน้า 1590 = 1186 + ระยะขอบ 48 + ช่องไฟ 16 + แผง 340
    จอไม่พอ: appointments-client ย่อทั้งหน้า (zoom) ให้พอดีแบบเดียวกับตัวอย่าง · จอแคบมาก (ย่อเกิน 75%) แผงเหลือแถบเดียวเหนือตาราง */
 .appt-body { display: flex; flex-direction: column-reverse; gap: 16px; }
 .appt-body > .appt-list-card { min-width: 0; }
 /* .appt-side ใส่โดย appointments-client ตามพื้นที่จริง (ย่อทั้งหน้าเล็กน้อยถ้าจอไม่พอ แบบตัวอย่างที่อนุมัติ) */
-.page.appt-page.appt-side { max-width: 1556px; }
+.page.appt-page.appt-side { max-width: 1590px; }
 .appt-side .appt-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
 .appt-side .att-panel { position: sticky; top: 16px; }
 .att-panel { padding: 16px; font-size: 14px; display: flex; flex-direction: column; }
