@@ -585,16 +585,18 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 /* ตัวหนังสือใหญ่ขึ้น · ทุกคอลัมน์กว้างพอดีเนื้อหา ช่องไฟเท่ากัน (20px) · เหตุผลนัดรับที่ว่างที่เหลือ */
 .appt-table { font-size: 15px; }
 .appt-table th, .appt-table td { width: 1%; padding-left: 10px; padding-right: 10px; }
-.appt-table .appt-purpose-cell { width: auto; min-width: 200px; }
+/* ชื่อ + เหตุผลนัด: คอลัมน์ยืดหด แบ่งที่ว่างที่เหลือ ยาวเกินตัด … (ชี้ดูเต็มได้) → ตารางไม่มีวันกว้างเกินกล่อง ไม่มีแถบเลื่อนแนวนอน */
+.appt-table .appt-name-cell { width: 19%; }
+.appt-table .appt-purpose-cell { width: auto; }
 /* ป้ายในตารางนัดใหญ่ตามตัวหนังสือ (ไม่ให้เล็กกว่าข้อความอื่นมาก) */
 .appt-table .small { font-size: 14px; }
 .appt-table .appt-state, .appt-table .chip { font-size: 13px; }
-.appt-table .appt-name-cell { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
-.appt-table td.appt-purpose-cell { max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.appt-table td.appt-name-cell, .appt-table td.appt-purpose-cell { max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.appt-list-card .report-table-wrap { overflow-x: hidden; }
 .appt-table .appt-time-cell { font-variant-numeric: tabular-nums; }
 /* ลำดับหน้าชื่อ: เรียงตามรายการที่แสดง (กรองแล้วนับใหม่จาก 1) */
 .appt-table .appt-no-cell { text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
-.appt-table td:last-child, .appt-table th:last-child { text-align: center; }
+.appt-table td:last-child, .appt-table th:last-child { text-align: center; padding-left: 4px; }
 /* นัดที่ปิดแล้ว (มา/ไม่มา/ยกเลิก): ตัวอักษรสีรอง ไม่ลด opacity (คอนทราสต์ ≥ 4.5:1 ทั้งสองโหมด) */
 .appt-table tr.appt-closed td, .appt-table tr.appt-closed td .muted { color: var(--muted-strong); }
 .appt-actions { white-space: nowrap; }

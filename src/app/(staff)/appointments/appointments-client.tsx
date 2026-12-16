@@ -239,7 +239,7 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
                 <tr>
                   <th scope="col" className="appt-no-cell">ลำดับ</th>
                   {tab === "all" && <th scope="col">วัน</th>}
-                  <th scope="col">เวลา</th><th scope="col">ชื่อ</th><th scope="col">HN</th><th scope="col">เบอร์</th>
+                  <th scope="col">เวลา</th><th scope="col" className="appt-name-cell">ชื่อ</th><th scope="col">HN</th><th scope="col">เบอร์</th>
                   <th scope="col" className="appt-purpose-cell">เหตุผลนัด</th><th scope="col">ช่องทาง</th><th scope="col">สถานะ</th><th scope="col">โทรแล้ว</th>
                 </tr>
               </thead>
