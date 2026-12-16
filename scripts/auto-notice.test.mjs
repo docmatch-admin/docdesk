@@ -25,6 +25,9 @@ test("ภาษาของลูกค้ายึดภาษาแรก: พ
   assert.deepEqual(first, { language: "zh", lock: true });
   assert.deepEqual(n.contactLanguageAfter({ language: "zh", locked: true }, "คุณช่วยส่งผลตรวจให้ฉันได้ไหมคะ", "th"), { language: "zh", lock: false });
   // ข้อความสั้นยังไม่ตัดสิน
-  assert.deepEqual(n.contactLanguageAfter({ language: "th", locked: false }, "OK", "en"), { language: "en", lock: false });
+  assert.deepEqual(n.contactLanguageAfter({ language: "th", locked: false }, "OK", "en"), { language: "th", lock: false });
+  // แชทอังกฤษที่ยังไม่ล็อก ลูกค้าส่ง "??" มา ต้องยังเป็นอังกฤษ (เคส Guy 16 ธ.ค.)
+  assert.deepEqual(n.contactLanguageAfter({ language: "en", locked: false }, "??", "th"), { language: "en", lock: false });
+  assert.deepEqual(n.contactLanguageAfter({ language: null, locked: false }, "OK", "en"), { language: "en", lock: false });
   assert.deepEqual(n.contactLanguageAfter({ language: "th", locked: false }, "สวัสดีค่ะ", "th"), { language: "th", lock: true });
 });

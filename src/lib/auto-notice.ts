@@ -34,7 +34,8 @@ export function decidesLanguage(text: string, language: string): boolean {
 export function contactLanguageAfter(current: { language: string | null; locked: boolean }, text: string, detected: string) {
   if (current.locked) return { language: current.language || "th", lock: false };
   if (decidesLanguage(text, detected)) return { language: detected, lock: true };
-  return { language: detected, lock: false };
+  // ข้อความสั้นหรือไม่มีตัวอักษร ("??", "OK", อีโมจิ) ตรวจภาษาไม่ได้ → คงภาษาเดิม ไม่ให้แชทต่างชาติกลายเป็นไทย
+  return { language: current.language || detected, lock: false };
 }
 
 export const NOTICE_TH: Record<NoticeKind, string> = {
