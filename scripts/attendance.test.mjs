@@ -48,6 +48,17 @@ test("ขาดนัดยังไม่ได้โทร: ขาดซ้ำ
   assert.equal(s.missed.top[0].repeat, 2);
 });
 
+test("ขาดนัดนับเป็นคน: คนเดียวขาด 2 นัด แสดงแถวเดียว (นัดล่าสุด)", () => {
+  const rows = [
+    row({ id: "a1", hn: "170", appoint_date: "2026-12-08", status: "no_show" }),
+    row({ id: "a2", hn: "170", appoint_date: "2026-11-27", status: "no_show" }),
+    row({ id: "b", hn: "4739", appoint_date: "2026-12-08", status: "no_show" }),
+  ];
+  const s = a.summarizeAttendance(rows, { range: "30", today, target: 85, purposeNames: new Map() });
+  assert.equal(s.missed.count, 2);
+  assert.deepEqual(s.missed.top.map((m) => m.id).sort(), ["a1", "b"]);
+});
+
 test("แยกตามเหตุผลนัด: ใช้ชื่อ preset · 3 อันดับที่มีนัดมากสุด", () => {
   const names = new Map([["p1", "โรคเรื้อรัง-รับยาต่อเนื่อง"]]);
   const rows = [

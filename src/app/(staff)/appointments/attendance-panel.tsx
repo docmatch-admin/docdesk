@@ -10,6 +10,12 @@ const PREV_LABEL: Record<AttendanceRange, string> = { "7": "7 วันก่อ
 const WEEKDAY = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 const weekday = (d: string) => WEEKDAY[new Date(`${d}T12:00:00Z`).getUTCDay()];
 const BAR_MAX_PX = 64;
+const MONTH = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+/** "15 ธ.ค." (ตามแบบ: ไม่มีวันในสัปดาห์และปี) */
+const dayMonth = (d: string) => `${Number(d.slice(8, 10))} ${MONTH[Number(d.slice(5, 7)) - 1]}`;
+/** ชื่อเหตุผลนัดแบบสั้นให้อยู่บรรทัดเดียว: "โรคเรื้อรัง-รับยาต่อเนื่อง" → "โรคเรื้อรัง" · วัคซีน → "วัคซีน เข็ม 4/5" */
+const shortPurpose = (purpose: string, series: string | null) =>
+  /วัคซีน/.test(purpose) ? `วัคซีน${series ? ` ${series}` : ""}` : purpose.split(/\s*-\s*/)[0] + (series ? ` ${series}` : "");
 
 /**
  * แผงสรุปการมาตามนัด (ขวาของตารางนัด · จอแคบอยู่เหนือตาราง)
@@ -56,7 +62,7 @@ export function AttendancePanel({ reloadKey, onShowMissed, onOpen }: {
           <div className="att-rate-row">
             <span className={`att-rate ${data.rate == null ? "" : good ? "good" : "low"}`}>{data.rate == null ? "–" : `${data.rate}%`}</span>
             {data.delta != null && data.delta !== 0 && (
-              <span className={`att-delta ${data.delta > 0 ? "up" : "down"}`}>{data.delta > 0 ? "▲" : "▼"} {Math.abs(data.delta)}% จาก{PREV_LABEL[data.range]}</span>
+              <span className={`att-delta ${data.delta > 0 ? "up" : "down"}`}>{data.delta > 0 ? "▲" : "▼"} {Math.abs(data.delta)}% จาก {PREV_LABEL[data.range]}</span>
             )}
           </div>
           <div className="att-sub">มาตามนัด · เป้าคลินิก {data.target}%</div>
@@ -68,7 +74,7 @@ export function AttendancePanel({ reloadKey, onShowMissed, onOpen }: {
           <div className="att-tiles">
             <div className="att-tile"><span>มาตามนัด</span><b className="good">{data.attended}</b></div>
             <div className="att-tile"><span>ขาดนัด</span><b className="bad">{data.noShow}</b></div>
-            <div className="att-tile"><span>ยกเลิก</span><b>{data.cancelled}</b></div>
+            <div className="att-tile"><span>ยกเลิก/เลื่อน</span><b>{data.cancelled}</b></div>
           </div>
 
           <div className="att-label-row"><span>รายวัน 14 วันล่าสุด</span><span><i className="att-dot good" />มา <i className="att-dot bad" />ขาด</span></div>
@@ -98,9 +104,8 @@ export function AttendancePanel({ reloadKey, onShowMissed, onOpen }: {
                 <div key={m.id} className="att-missed-row">
                   <button type="button" className="att-missed-who" onClick={() => onOpen(m.id)}>
                     <span className="one">{m.name}</span>
-                    <span className="att-missed-meta">
-                      {m.hn ? `HN ${shortHn(m.hn)} · ` : ""}{m.series ? `${m.purpose} ${m.series}` : m.purpose} · ขาด {thaiShortDate(m.date).replace(/ \d{2}$/, "")}
-                      {m.repeat > 1 && <em> · ครั้งที่ {m.repeat}</em>}
+                    <span className="att-missed-meta one">
+                      {m.hn ? `HN ${shortHn(m.hn)} · ` : ""}{shortPurpose(m.purpose, m.series)} · ขาด {dayMonth(m.date)}{m.repeat > 1 && <em> · ครั้งที่ {m.repeat}</em>}
                     </span>
                   </button>
                   {m.phone ? <a className="btn ghost small" href={`tel:${m.phone.replace(/\D/g, "")}`}>โทร</a> : <span className="btn ghost small disabled" aria-disabled="true">โทร</span>}

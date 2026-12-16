@@ -708,10 +708,12 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 
 /* รายการนัด */
 .appt-list-card { padding: 16px; }
-/* ตารางนัด + แผงสรุปการมาตามนัด: จอกว้างวางข้างกัน · จอแคบแผงขึ้นเหนือตาราง */
+/* ตารางนัด + แผงสรุปการมาตามนัด: แผงอยู่ในที่ว่างขวาของตาราง ตารางกว้างเท่าเดิม (หน้าขยายจาก 1200 เป็น 1556 = เดิม + ช่องไฟ 16 + แผง 340)
+   จอที่ไม่พอวางข้างกันโดยไม่บีบตาราง (เมนูซ้าย ~210 + 1556): แผงขึ้นเหนือตาราง */
 .appt-body { display: flex; flex-direction: column-reverse; gap: 16px; }
 .appt-body > .appt-list-card { min-width: 0; }
-@media (min-width: 1500px) {
+@media (min-width: 1780px) {
+  .page.appt-page { max-width: 1556px; }
   .appt-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
   .att-panel { position: sticky; top: 16px; }
 }
@@ -719,6 +721,7 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 .att-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 14px; }
 .att-head h2 { font-size: 16px; margin: 0; }
 .att-range button { min-height: 28px; padding: 2px 9px; font-size: 12px; }
+.att-range button.on { background: var(--accent-solid); color: var(--on-accent); box-shadow: none; }
 .att-rate-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
 .att-rate { font-size: 40px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
 .att-rate.good { color: var(--success-ink); } .att-rate.low { color: var(--warning-ink); }

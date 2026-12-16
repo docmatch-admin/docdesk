@@ -113,8 +113,15 @@ export function summarizeAttendance(rows: AttendanceRow[], opts: { range: Attend
   const noShowsByHn = new Map<string, number>();
   for (const r of rows) if (r.status === "no_show" && r.hn) noShowsByHn.set(r.hn, (noShowsByHn.get(r.hn) ?? 0) + 1);
   const missedFrom = addDays(today, -MISSED_LOOKBACK_DAYS);
-  const missedRows = rows
-    .filter((r) => r.status === "no_show" && !r.called_at && r.appoint_date >= missedFrom && r.appoint_date < today)
+  // นับเป็นคน: คนเดียวขาดหลายนัด แสดงแถวเดียว (นัดที่ขาดล่าสุด)
+  const latestByPerson = new Map<string, AttendanceRow>();
+  for (const r of rows) {
+    if (r.status !== "no_show" || r.called_at || r.appoint_date < missedFrom || r.appoint_date >= today) continue;
+    const key = r.hn?.trim() || `${r.patient_name.trim()}|${r.phone ?? ""}`;
+    const prev = latestByPerson.get(key);
+    if (!prev || r.appoint_date > prev.appoint_date) latestByPerson.set(key, r);
+  }
+  const missedRows = [...latestByPerson.values()]
     .map((r) => ({
       id: r.id, name: r.patient_name, hn: r.hn, phone: r.phone, purpose: purposeOf(r), date: r.appoint_date,
       repeat: r.hn ? noShowsByHn.get(r.hn) ?? 1 : 1, series: r.series_id ? r.series_label : null,
