@@ -4,7 +4,7 @@ import { thaiDateTime } from "@/lib/time-format";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  canRestore, CANCEL_REASON_LABEL, doseGiven, DELIVERY_LABEL, deliveryState, isEditable, STATUS_LABEL, thaiFullDate, thaiMediumDate as thaiShortDateFull, timePhrase, timeShort,
+  canRestore, CANCEL_REASON_LABEL, doseGiven, DELIVERY_LABEL, deliveryState, isEditable, STATUS_LABEL, statusText, thaiFullDate, thaiMediumDate as thaiShortDateFull, timePhrase, timeShort,
   type Appointment, type CancelReason,
 } from "@/lib/appointment-rules";
 import { repeatReason } from "@/lib/appointment-repeat";
@@ -20,7 +20,7 @@ const EVENT_LABEL: Record<string, string> = {
   created: "ลงนัด", edited: "แก้ไขรายละเอียด", rescheduled: "เปลี่ยนวัน/เวลา", cancelled: "ยกเลิกนัด", restored: "กู้คืนนัด",
   sent: "ส่งข้อความ", send_failed: "ส่งไม่ได้", send_skipped: "ไม่ได้ส่งข้อความ", confirmed: "คนไข้กดยืนยัน",
   reschedule_requested: "คนไข้ขอเลื่อน", reschedule_approved: "อนุมัติวันที่คนไข้เลือก", reschedule_dismissed: "ไม่ใช้วันที่คนไข้เลือก (โทรคุย)", linked: "คนไข้สแกน QR ผูกแชท", called: "ติ๊กโทรแล้ว", call_unmarked: "เอาติ๊กโทรออก",
-  attended: "มาตามนัด", repeat_handled: "จัดการนัดครั้งต่อไปแล้ว", no_show: "ไม่มาตามนัด", reminder_skipped: "ข้ามการเตือน", hn_match_suggested: "เสนอจับคู่ HN",
+  attended: "มาตามนัด", wrong_date: "มาผิดนัด (มาตรวจวันอื่น)", repeat_handled: "จัดการนัดครั้งต่อไปแล้ว", no_show: "ไม่มาตามนัด", reminder_skipped: "ข้ามการเตือน", hn_match_suggested: "เสนอจับคู่ HN",
   hn_match_accepted: "ยืนยันจับคู่ HN", unlinked: "ยกเลิกการผูกแชท",
 };
 const KIND_LABEL: Record<string, string> = { new: "นัดใหม่", changed: "เปลี่ยนนัด", reminder: "เตือนก่อนวันนัด", cancelled: "แจ้งยกเลิก", linked: "ผูกแชท" };
@@ -163,7 +163,7 @@ export function AppointmentDrawer({ id, canOpenChat, isAdmin = false, initialMod
               <div className={`drawer-when ${a.status === "cancelled" ? "struck" : ""}`}>{thaiFullDate(a.appoint_date)}</div>
               <div className="muted">{timePhrase(a)}</div>
               <div className="drawer-chips">
-                <span className={`chip appt-status-${a.status}`}>{STATUS_LABEL[a.status]}</span>
+                <span className={`chip appt-status-${a.status}`}>{statusText(a)}</span>
                 {state !== "closed" && <span className="chip">{DELIVERY_LABEL[state]}</span>}
                 {a.called_at && <span className="chip">โทรแล้ว</span>}
               </div>

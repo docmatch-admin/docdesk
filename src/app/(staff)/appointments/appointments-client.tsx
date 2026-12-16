@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  DELIVERY_LABEL, deliveryState, STATUS_LABEL, thaiShortDate, timeShort,
+  DELIVERY_LABEL, deliveryState, STATUS_LABEL, statusText, thaiShortDate, timeShort,
   type Appointment, type DeliveryState,
 } from "@/lib/appointment-rules";
 import { supabaseBrowser } from "@/lib/supabase/browser";
@@ -269,7 +269,7 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
                       <td>
                         {r.status === "attended" && r.arrived_time
                           ? <span className="appt-state confirmed">มาแล้ว {r.arrived_time}</span>
-                          : <span className={state === "closed" ? `appt-state closed status-${r.status}` : STATE_CLASS[state]} title={r.last_send_error ?? undefined}>{state === "closed" ? STATUS_LABEL[r.status] : r.reschedule_request ? `ขอเลื่อน → ${thaiShortDate(r.reschedule_request.date).replace(/ \d{2}$/, "")} ${r.reschedule_request.time_start}` : DELIVERY_LABEL[state]}</span>}
+                          : <span className={state === "closed" ? `appt-state closed status-${r.status}` : STATE_CLASS[state]} title={r.last_send_error ?? undefined}>{state === "closed" ? statusText(r) : r.reschedule_request ? `ขอเลื่อน → ${thaiShortDate(r.reschedule_request.date).replace(/ \d{2}$/, "")} ${r.reschedule_request.time_start}` : DELIVERY_LABEL[state]}</span>}
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <input type="checkbox" aria-label={`โทรหา ${r.patient_name} แล้ว`} checked={!!r.called_at} disabled={!open && r.status !== "no_show"}

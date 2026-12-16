@@ -7,7 +7,7 @@ import type { ChannelType } from "./types";
  */
 
 export type TimeMode = "slot" | "exact";
-export type AppointmentStatus = "scheduled" | "confirmed" | "reschedule_requested" | "cancelled" | "attended" | "no_show";
+export type AppointmentStatus = "scheduled" | "confirmed" | "reschedule_requested" | "cancelled" | "attended" | "no_show" | "wrong_date";
 export const OPEN_STATUSES: AppointmentStatus[] = ["scheduled", "confirmed", "reschedule_requested"];
 
 export interface Appointment {
@@ -20,6 +20,8 @@ export interface Appointment {
   name_from_his?: boolean;
   /** เวลาลงทะเบียน visit ใน iService วันนัด (HH:MM) — ระบบขีดว่ามาแล้วอัตโนมัติ */
   arrived_time?: string | null;
+  /** มาผิดนัด: วันที่มาตรวจจริง */
+  attended_on?: string | null;
   appoint_date: string;
   /** slot = มาได้ในช่วง (ตรวจตามลำดับคิว), exact = เวลาตรง */
   time_mode: TimeMode;
@@ -56,7 +58,7 @@ export interface Appointment {
 }
 
 /** เข็มในชุดที่ฉีดแล้ว: ลงย้อนหลังตอนทำนัด (series_done) หรือคนไข้มาตามนัดแล้ว */
-export const doseGiven = (a: Pick<Appointment, "series_done" | "status">) => !!a.series_done || a.status === "attended";
+export const doseGiven = (a: Pick<Appointment, "series_done" | "status">) => !!a.series_done || a.status === "attended" || a.status === "wrong_date";
 
 /** เหตุผลยกเลิก: ลงนัดผิดไม่ส่งข้อความแจ้งคนไข้ */
 export type CancelReason = "patient" | "doctor" | "mistake" | "other";
@@ -82,7 +84,14 @@ export const STATUS_LABEL: Record<AppointmentStatus, string> = {
   cancelled: "ยกเลิก",
   attended: "มาตามนัด",
   no_show: "ไม่มาตามนัด",
+  wrong_date: "มาผิดนัด",
 };
+const SHORT_MONTH = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+/** ป้ายสถานะ: มาผิดนัดบอกวันที่มาจริง "มาผิดนัด 18 ธ.ค." */
+export const statusText = (a: { status: AppointmentStatus; attended_on?: string | null }) =>
+  a.status === "wrong_date" && a.attended_on
+    ? `มาผิดนัด ${Number(a.attended_on.slice(8, 10))} ${SHORT_MONTH[Number(a.attended_on.slice(5, 7)) - 1]}`
+    : STATUS_LABEL[a.status];
 
 // ---------------------------------------------------------------------------
 // ตั้งค่า

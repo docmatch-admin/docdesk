@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { bangkokToday, DELIVERY_LABEL, deliveryState, STATUS_LABEL, thaiShortDate, timeShort, type Appointment, type DeliveryState } from "@/lib/appointment-rules";
+import { bangkokToday, DELIVERY_LABEL, deliveryState, STATUS_LABEL, statusText, thaiShortDate, timeShort, type Appointment, type DeliveryState } from "@/lib/appointment-rules";
 import { fullHn } from "@/lib/appointment-slip";
 import { Icon } from "../icons";
 import type { LinkedAccountRow } from "../appointments/linked-accounts";
@@ -50,7 +50,7 @@ const ROLE_LABEL = { patient: "ของตัวเอง", relative: "ญา�
 
 function stateOf(a: Appointment): { label: string; cls: string } {
   const s = deliveryState(a);
-  if (s === "closed") return { label: STATUS_LABEL[a.status], cls: a.status === "cancelled" ? "cancelled" : "closed" };
+  if (s === "closed") return { label: statusText(a), cls: a.status === "cancelled" ? "cancelled" : "closed" };
   return { label: DELIVERY_LABEL[s] || STATUS_LABEL[a.status], cls: STATE_CLASS[s] ?? "" };
 }
 
@@ -97,7 +97,7 @@ function Card({ a, past, props }: { a: Appointment; past?: boolean; props: SideV
     );
   }
   const d = new Date(`${a.appoint_date}T12:00:00+07:00`);
-  const live = a.status !== "cancelled" && a.status !== "attended" && a.status !== "no_show";
+  const live = a.status !== "cancelled" && a.status !== "attended" && a.status !== "no_show" && a.status !== "wrong_date";
   return (
     <div className="appt-card" role="button" tabIndex={0} aria-label={`ดูรายละเอียดนัด ${a.purpose_text ?? ""}`}
       onClick={() => props.onOpen(a.id)} onKeyDown={(e) => { if (e.key === "Enter") props.onOpen(a.id); }}>

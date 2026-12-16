@@ -608,6 +608,7 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 .appt-state.status-cancelled { background: var(--danger-soft); color: var(--danger-ink); border-color: var(--danger-border); }
 .appt-state.status-attended { background: var(--success-soft); color: var(--success-ink); }
 .appt-state.status-no_show { background: var(--warning-soft); color: var(--warning-ink); border-color: var(--warning-border); }
+.appt-state.status-wrong_date { background: var(--blue-soft); color: var(--blue); border-color: transparent; }
 .appt-side-card { padding: 8px 10px; margin-top: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 13px; }
 @media (max-width: 720px) {
   .appt-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -740,19 +741,20 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 .att-meter { position: relative; height: 10px; border-radius: 5px; background: var(--danger-soft); margin-bottom: 14px; }
 .att-meter-fill { height: 100%; background: var(--success); border-radius: 5px; }
 .att-meter-target { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); transform: translateX(-1px); }
-.att-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
-.att-tile { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; }
-.att-tile span { font-size: 12px; color: var(--muted); }
+.att-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 16px; }
+.att-tile { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; min-width: 0; }
+.att-tile span { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .att-tile b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .att-panel b.good, .att-panel .good:not(div) { color: var(--success-ink); }
 .att-panel b.bad { color: var(--danger-ink); }
+.att-panel b.wrong { color: var(--blue); }
 .att-panel b.warn { color: var(--warning-ink); }
 .att-label-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
 .att-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin: 0 4px 0 8px; }
-.att-dot.good { background: var(--success); } .att-dot.bad { background: var(--red); }
+.att-dot.good { background: var(--success); } .att-dot.bad { background: var(--red); } .att-dot.wrong { background: var(--blue); }
 .att-chart { display: flex; align-items: flex-end; gap: 4px; height: 68px; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
 .att-col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; }
-.att-bar.good { background: var(--success); } .att-bar.bad { background: var(--red); }
+.att-bar.good { background: var(--success); } .att-bar.bad { background: var(--red); } .att-bar.wrong { background: var(--blue); }
 .att-col > .att-bar:first-child { border-radius: 3px 3px 0 0; }
 .att-bar-pending { height: 44px; border: 1px dashed var(--line); border-radius: 3px; }
 .att-days { display: flex; gap: 4px; margin: 4px 0 16px; }
@@ -823,6 +825,7 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 .btn.danger-solid { background: var(--danger-solid); color: var(--on-accent); }
 .appt-status-cancelled { background: var(--red-soft); color: var(--red-ink); border-color: transparent; }
 .appt-status-confirmed, .appt-status-attended { background: var(--mint-soft); color: var(--green-ink); border-color: transparent; }
+.appt-status-wrong_date { background: var(--blue-soft); color: var(--blue); border-color: transparent; }
 .appt-status-reschedule_requested { background: var(--warn-soft); color: var(--warn-ink); border-color: transparent; }
 .appt-row { cursor: pointer; }
 .appt-row:hover td { background: var(--bg); }
@@ -2624,7 +2627,7 @@ button.lab-card { cursor: pointer; }
   .att-panel .att-days, .att-panel .att-reason, .att-panel .att-missed-row { display: none; }
   .att-panel .att-rate { font-size: 28px; }
   .att-panel .att-delta { margin-bottom: 2px; }
-  .att-panel .att-tiles { margin: 0; grid-template-columns: repeat(3, 110px); }
+  .att-panel .att-tiles { margin: 0; grid-template-columns: repeat(4, 96px); }
   .att-panel .att-tile { padding: 4px 10px; }
   .att-panel .att-tile b { font-size: 16px; }
   .att-panel .att-missed { margin: 0; padding: 6px 12px; }

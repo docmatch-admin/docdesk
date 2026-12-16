@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  addDays, bangkokToday, deliveryState, DELIVERY_LABEL, STATUS_LABEL, thaiMediumDate, thaiShortDate,
+  addDays, bangkokToday, deliveryState, DELIVERY_LABEL, STATUS_LABEL, statusText, thaiMediumDate, thaiShortDate,
   type Appointment,
 } from "@/lib/appointment-rules";
 import { supabaseBrowser } from "@/lib/supabase/browser";
@@ -164,7 +164,7 @@ function MRow({ r, showDate, onOpen, onCalled }: { r: Row; showDate?: boolean; o
   const tel = r.phone?.replace(/[^\d+]/g, "");
   const label = r.status === "attended"
     ? `มาแล้ว${r.arrived_time ? ` ${r.arrived_time}` : ""}`
-    : state === "closed" ? STATUS_LABEL[r.status] : state === "failed" || state === "no_chat" ? "ต้องโทร"
+    : state === "closed" ? statusText(r) : state === "failed" || state === "no_chat" ? "ต้องโทร"
     : r.reschedule_request ? `ขอเลื่อน → ${thaiShortDate(r.reschedule_request.date).replace(/ \d{2}$/, "")}` : DELIVERY_LABEL[state];
   const tone = r.status === "attended" ? "done" : state === "confirmed" ? "ok" : state === "reschedule" ? "warn" : state === "failed" || state === "no_chat" ? "bad" : "";
   const sub = [
