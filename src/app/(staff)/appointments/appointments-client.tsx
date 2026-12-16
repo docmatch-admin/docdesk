@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DELIVERY_LABEL, deliveryState, STATUS_LABEL, thaiShortDate, timeShort,
   type Appointment, type DeliveryState,
@@ -76,6 +76,26 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
 
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(""), 4000); };
 
+  // ตาราง + แผงสรุปวางข้างกันตามแบบ: ต้องการ 1556px (รวมระยะขอบ) ถ้าที่ไม่พอ ย่อทั้งหน้าให้พอดี (ไม่บีบตาราง)
+  // ย่อได้ถึง 75% · แคบกว่านั้นแผงเป็นแถบเดียวเหนือตาราง
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [side, setSide] = useState({ on: false, zoom: 1 });
+  useEffect(() => {
+    const parent = pageRef.current?.parentElement;
+    if (!parent) return;
+    const NEED = 1556, MIN_ZOOM = 0.75;
+    const fit = () => {
+      const zoom = Math.min(1, parent.clientWidth / NEED);
+      setSide(zoom >= MIN_ZOOM ? { on: true, zoom: Math.floor(zoom * 1000) / 1000 } : { on: false, zoom: 1 });
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(parent);
+    return () => ro.disconnect();
+  }, []);
+  // ย่อเฉพาะหัวหน้า + ตาราง/แผง (ไม่ย่อ drawer/ป๊อปอัปที่ลอยอยู่)
+  const zoomStyle = side.zoom < 1 ? { zoom: side.zoom } : undefined;
+
   // แผงสรุปโหลดใหม่ตามรายการ (ติ๊กโทรแล้ว คนไข้มาแล้ว ฯลฯ)
   const [reloadKey, setReloadKey] = useState(0);
   const load = useCallback(async () => {
@@ -124,7 +144,7 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
   }
 
   return (
-    <div className="page appt-page">
+    <div ref={pageRef} className={`page appt-page ${side.on ? "appt-side" : ""}`}>
       {aiPending > 0 && (
         <Link className="appt-ai-banner" href="/bookings">
           <b>AI รับนัดไว้ {aiPending} รายการ รอยืนยัน</b>
@@ -134,7 +154,7 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
       {/* มือถือ: แถบวัน + รายการแยกช่วงเวลา (จอใหญ่ซ่อน) */}
       <AppointmentsMobile counts={counts} onCreate={() => setCreating(true)} onOpen={setOpenId}
         onCalled={(id, called) => patch(id, { called })} />
-      <header className="appt-header appt-desktop">
+      <header className="appt-header appt-desktop" style={zoomStyle}>
         <div className="appt-title">
           <h1>นัดหมาย</h1>
           {counts.mustCall > 0 && <button type="button" className={`chip red appt-queue-chip ${queueOn && queue === "call" ? "on" : ""}`} onClick={() => openQueue("call")} title="ดูรายการที่ต้องโทร">ต้องโทร {counts.mustCall}</button>}
@@ -149,7 +169,7 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
       {creating && <NewAppointment onClose={() => setCreating(false)} />}
       {isAdmin && <HnMatches onChanged={load} onMessage={flash} />}
 
-      <div className="appt-body appt-desktop">
+      <div className="appt-body appt-desktop" style={zoomStyle}>
       <section className="card appt-list-card">
         <div className="appt-toolbar">
           <div className="segmented" role="tablist" aria-label="ช่วงวันนัด">

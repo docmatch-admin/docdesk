@@ -708,15 +708,14 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 
 /* รายการนัด */
 .appt-list-card { padding: 16px; }
-/* ตารางนัด + แผงสรุปการมาตามนัด: แผงอยู่ในที่ว่างขวาของตาราง ตารางกว้างเท่าเดิม (หน้าขยายจาก 1200 เป็น 1556 = เดิม + ช่องไฟ 16 + แผง 340)
-   จอที่ไม่พอวางข้างกันโดยไม่บีบตาราง (เมนูซ้าย ~210 + 1556): แผงขึ้นเหนือตาราง */
+/* ตารางนัด + แผงสรุปการมาตามนัด ตามแบบที่อนุมัติ: แผงอยู่ขวาของตาราง ตารางกว้างเท่าเดิม 1152 (หน้า 1556 = 1200 + ช่องไฟ 16 + แผง 340)
+   จอไม่พอ: appointments-client ย่อทั้งหน้า (zoom) ให้พอดีแบบเดียวกับตัวอย่าง · จอแคบมาก (ย่อเกิน 75%) แผงเหลือแถบเดียวเหนือตาราง */
 .appt-body { display: flex; flex-direction: column-reverse; gap: 16px; }
 .appt-body > .appt-list-card { min-width: 0; }
-@media (min-width: 1780px) {
-  .page.appt-page { max-width: 1556px; }
-  .appt-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
-  .att-panel { position: sticky; top: 16px; }
-}
+/* .appt-side ใส่โดย appointments-client ตามพื้นที่จริง (ย่อทั้งหน้าเล็กน้อยถ้าจอไม่พอ แบบตัวอย่างที่อนุมัติ) */
+.page.appt-page.appt-side { max-width: 1556px; }
+.appt-side .appt-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
+.appt-side .att-panel { position: sticky; top: 16px; }
 .att-panel { padding: 16px; font-size: 14px; display: flex; flex-direction: column; }
 .att-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 14px; }
 .att-head h2 { font-size: 16px; margin: 0; }
@@ -2607,3 +2606,18 @@ button.lab-card { cursor: pointer; }
   }
 }
 .att-panel .one { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* จอที่วางข้างตารางไม่ได้: แผงเหลือแถบเดียวเหนือตาราง (อัตรา · มา/ขาด/ยกเลิก · ขาดนัดยังไม่ได้โทร) ตารางไม่ถูกดันลงไปไกล */
+.appt-page:not(.appt-side) {
+  .att-panel { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 12px 16px; }
+  .att-panel .att-head { order: 5; margin: 0 0 0 auto; }
+  .att-panel .att-head h2 { display: none; }
+  .att-panel .att-sub, .att-panel .att-meter, .att-panel .att-label-row, .att-panel .att-chart,
+  .att-panel .att-days, .att-panel .att-reason, .att-panel .att-missed-row { display: none; }
+  .att-panel .att-rate { font-size: 28px; }
+  .att-panel .att-delta { margin-bottom: 2px; }
+  .att-panel .att-tiles { margin: 0; grid-template-columns: repeat(3, 110px); }
+  .att-panel .att-tile { padding: 4px 10px; }
+  .att-panel .att-tile b { font-size: 16px; }
+  .att-panel .att-missed { margin: 0; padding: 6px 12px; }
+  .att-panel .att-missed-head { margin: 0; gap: 12px; }
+}
