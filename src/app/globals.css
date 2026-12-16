@@ -323,7 +323,7 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 .attach-preview { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
 .attach-preview img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; flex-shrink: 0; }
 .attach-preview input { flex: 1; min-width: 0; }
-.quick-bar { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 8px; padding-bottom: 4px; scrollbar-gutter: stable; }
+.quick-bar { display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; margin-bottom: 8px; padding-bottom: 4px; }
 .quick-item { display: flex; flex-direction: column; align-items: center; gap: 2px; flex-shrink: 0; width: 72px; border: 1px solid var(--line); border-radius: 8px; padding: 4px; background: none; cursor: pointer; }
 .quick-item img { width: 60px; height: 44px; object-fit: cover; border-radius: 4px; }
 .quick-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -375,7 +375,7 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 .column-axis { display: flex; gap: 2px; margin-left: 30px; margin-top: 4px; font-size: 11px; color: var(--muted); }
 .column-axis span { flex: 1; min-width: 0; text-align: center; white-space: nowrap; overflow: visible; }
 .chart-tip { position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); z-index: 5; background: var(--solid-dark); color: var(--on-accent); font-size: 12px; padding: 3px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
-.report-table-wrap { overflow-x: auto; scrollbar-gutter: stable; }
+.report-table-wrap { overflow-x: auto; overflow-y: hidden; }
 .report-table { border-collapse: collapse; font-size: 13px; width: 100%; }
 .report-table th, .report-table td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .report-table th:first-child, .report-table td:first-child { text-align: left; position: sticky; left: 0; background: var(--card); }
@@ -582,11 +582,18 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 .appt-table td { vertical-align: middle; height: 48px; }
 /* ทุกนัดอยู่บรรทัดเดียว: ข้อความชิดซ้าย ยาวเกินตัดด้วย … (ชื่อเต็มอยู่ใน tooltip) */
 .appt-table th, .appt-table td { text-align: left; white-space: nowrap; }
+/* ตัวหนังสือใหญ่ขึ้น · ทุกคอลัมน์กว้างพอดีเนื้อหา ช่องไฟเท่ากัน (20px) · เหตุผลนัดรับที่ว่างที่เหลือ */
+.appt-table { font-size: 15px; }
+.appt-table th, .appt-table td { width: 1%; padding-left: 10px; padding-right: 10px; }
+.appt-table .appt-purpose-cell { width: auto; min-width: 200px; }
+/* ป้ายในตารางนัดใหญ่ตามตัวหนังสือ (ไม่ให้เล็กกว่าข้อความอื่นมาก) */
+.appt-table .small { font-size: 14px; }
+.appt-table .appt-state, .appt-table .chip { font-size: 13px; }
 .appt-table .appt-name-cell { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
-.appt-table .appt-purpose-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.appt-table td.appt-purpose-cell { max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .appt-table .appt-time-cell { font-variant-numeric: tabular-nums; }
 /* ลำดับหน้าชื่อ: เรียงตามรายการที่แสดง (กรองแล้วนับใหม่จาก 1) */
-.appt-table .appt-no-cell { width: 1%; padding-right: 4px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.appt-table .appt-no-cell { text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
 .appt-table td:last-child, .appt-table th:last-child { text-align: center; }
 /* นัดที่ปิดแล้ว (มา/ไม่มา/ยกเลิก): ตัวอักษรสีรอง ไม่ลด opacity (คอนทราสต์ ≥ 4.5:1 ทั้งสองโหมด) */
 .appt-table tr.appt-closed td, .appt-table tr.appt-closed td .muted { color: var(--muted-strong); }
@@ -607,7 +614,7 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 }
 
 /* ใบนัด thermal 80mm: กว้างพิมพ์ได้จริงราว 72mm ขาวดำล้วน ฟอนต์ไทยตัวหนาอ่านชัดบนกระดาษความร้อน */
-.appt-slip-preview { display: flex; justify-content: center; padding: 16px; background: var(--neutral-soft); border-radius: var(--radius); overflow-x: auto; scrollbar-gutter: stable; }
+.appt-slip-preview { display: flex; justify-content: center; padding: 16px; background: var(--neutral-soft); border-radius: var(--radius); overflow-x: auto; overflow-y: hidden; }
 .appt-slip-preview .appt-slip { background: var(--card); box-shadow: 0 1px 4px rgba(0,0,0,.15); }
 .appt-settings { display: flex; flex-direction: column; gap: 10px; }
 .name-platform { font-size: 12px; color: var(--muted); opacity: .8; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1037,7 +1044,7 @@ body > .appt-slip { display: none; }
 .var-chip:hover { border-color: var(--blue); color: var(--blue); }
 /* ปุ่มบันทึกติดล่างการ์ด (เหนือแถบบันทึกของหน้าตั้งค่า) */
 .set-save { position: sticky; bottom: 64px; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 10px 0; margin: 4px 0 8px; background: var(--card); border-top: 1px solid var(--line); }
-.set-table-wrap { overflow-x: auto; scrollbar-gutter: stable; }
+.set-table-wrap { overflow-x: auto; overflow-y: hidden; }
 .set-table { width: 100%; border-collapse: collapse; }
 .set-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px 6px; white-space: nowrap; }
 .set-table td, .set-table tbody th { height: 46px; padding: 2px 6px; border-top: 1px solid var(--line); vertical-align: middle; }
@@ -1319,7 +1326,7 @@ body > .appt-slip { display: none; }
   .settings-layout { grid-template-columns: minmax(0, 1fr); padding: 0 16px; }
   .settings-nav { position: sticky; top: 0; z-index: 15; margin: 0 -16px; padding: 12px 16px 0; background: var(--bg); border-bottom: 1px solid var(--line); }
   .settings-nav-title { margin: 0 0 4px; font-size: var(--fs-card-title); }
-  .settings-nav-list { flex-direction: row; overflow-x: auto; scrollbar-width: none; gap: 4px; scrollbar-gutter: stable; }
+  .settings-nav-list { flex-direction: row; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; gap: 4px; }
   .settings-nav-list::-webkit-scrollbar { display: none; }
   .settings-nav-list [role=tab] { border-radius: 8px 8px 0 0; border-bottom: 3px solid transparent; }
   .settings-nav-list [role=tab].on { background: none; border-bottom-color: var(--blue); }
@@ -1764,7 +1771,7 @@ html[data-nav="collapsed"] .nav-foot > .install-app .install-btn { justify-conte
   .head-done { min-height: 36px; padding: 0 12px; white-space: nowrap; }
   .m-only { display: block; }
 
-  .mtabs { display: flex; flex: none; gap: 4px; padding: 0 8px; overflow-x: auto; scrollbar-width: none; background: var(--card); border-bottom: 1px solid var(--line); scrollbar-gutter: stable; }
+  .mtabs { display: flex; flex: none; gap: 4px; padding: 0 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; background: var(--card); border-bottom: 1px solid var(--line); }
   .mtabs::-webkit-scrollbar { display: none; }
   .mtabs button { flex: 1 1 0; justify-content: center; height: 40px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font-size: 14px; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
   .mtabs button.on { color: var(--ink); font-weight: 600; border-bottom-color: var(--blue); }
@@ -1835,7 +1842,7 @@ html[data-nav="collapsed"] .nav-foot > .install-app .install-btn { justify-conte
   .appt-m-add { border: 0; background: var(--accent-solid); color: var(--on-accent); }
   .appt-m-search { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; padding: 0 12px 10px; height: 44px; background: var(--card); color: var(--muted); }
   .appt-m-search input { border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; background: none; height: 44px; outline: none; flex: 1; min-width: 0; }
-  .appt-m-days { display: flex; gap: 8px; padding: 0 12px 10px; background: var(--card); overflow-x: auto; scrollbar-width: none; scrollbar-gutter: stable; }
+  .appt-m-days { display: flex; gap: 8px; padding: 0 12px 10px; background: var(--card); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
   .appt-m-days::-webkit-scrollbar { display: none; }
   .appt-m-days button { flex: none; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--line); background: var(--card); color: var(--muted-strong); font: inherit; font-size: 14px; white-space: nowrap; cursor: pointer; }
   .appt-m-days button.on { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); font-weight: 600; }

@@ -237,9 +237,10 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
             <table className="report-table appt-table">
               <thead>
                 <tr>
+                  <th scope="col" className="appt-no-cell">ลำดับ</th>
                   {tab === "all" && <th scope="col">วัน</th>}
-                  <th scope="col">เวลา</th><th scope="col" className="appt-no-cell">#</th><th scope="col">ชื่อ</th><th scope="col">HN</th><th scope="col">เบอร์</th>
-                  <th scope="col">เหตุผลนัด</th><th scope="col">ช่องทาง</th><th scope="col">สถานะ</th><th scope="col">โทรแล้ว</th>
+                  <th scope="col">เวลา</th><th scope="col">ชื่อ</th><th scope="col">HN</th><th scope="col">เบอร์</th>
+                  <th scope="col" className="appt-purpose-cell">เหตุผลนัด</th><th scope="col">ช่องทาง</th><th scope="col">สถานะ</th><th scope="col">โทรแล้ว</th>
                 </tr>
               </thead>
               <tbody>
@@ -250,9 +251,9 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
                     <tr key={r.id} className={`appt-row ${open ? "" : "appt-closed"} ${r.status === "cancelled" ? "appt-cancelled" : ""} ${r.status === "attended" ? "appt-attended" : ""} ${openId === r.id ? "selected" : ""}`}
                       onClick={() => setOpenId(r.id)} tabIndex={0} aria-label={`ดูรายละเอียดนัด ${r.patient_name}`}
                       onKeyDown={(e) => { if (e.key === "Enter") setOpenId(r.id); }}>
+                      <td className="appt-no-cell">{i + 1}</td>
                       {tab === "all" && <td>{thaiShortDate(r.appoint_date)}</td>}
                       <td className="appt-time-cell">{timeShort(r)}</td>
-                      <td className="appt-no-cell">{i + 1}</td>
                       <td className="appt-name-cell" title={r.patient_name}>{r.status === "attended" && <span className="appt-done-mark" aria-hidden="true">✓ </span>}{r.patient_name}</td>
                       <td className="appt-hn">{r.hn ? shortHn(r.hn) : "–"}</td>
                       <td className="appt-hn">{r.phone ? <a href={`tel:${r.phone.replace(/[^\d+]/g, "")}`} onClick={(e) => e.stopPropagation()}>{r.phone}</a> : "–"}</td>
