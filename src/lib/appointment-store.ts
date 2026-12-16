@@ -1,7 +1,7 @@
 import {
   addDays, appointmentFlex, callQueue, frequentTexts, lineOaMessageUrl, appointmentText, bangkokToday, chooseDelivery, DELIVERY_FAILURE_TEXT, generateLinkCode,
   metaAppointmentMessage, normalizeAppointmentSettings, OPEN_STATUSES, parseDate, pickExactNameMatches, parseTime, parseAppointmentPostback, pickLanguage, REPLY_TEXT, replyFor,
-  parseRescheduleChoice, rescheduleData, callQueueKind, type CallQueueKind, rescheduleDays, dayButtonLabel, slotButtonLabel, callMeLabel, localDate, slotsForDate, thaiFullDate, templateItems, withAllDay,
+  parseRescheduleChoice, rescheduleData, callQueueKind, type ListQueue, rescheduleDays, dayButtonLabel, slotButtonLabel, callMeLabel, localDate, slotsForDate, thaiFullDate, templateItems, withAllDay,
   type RescheduleChoice, type LanguagePack,
   reminderDecision, TEST_APPOINTMENT_ID, thaiShortDate, timeShort, weekdayOf,
   canRestore, CANCEL_REASON_LABEL, doseGiven, DELIVERY_SKIP_TEXT, type DeliverySkip, defaultSeriesLabel, notifiesOnCancel, shiftFollowing,
@@ -24,6 +24,7 @@ import { cleanProviderName, providerOptions, type Provider } from "./providers";
 import { patientContact } from "./patient-contact";
 import { contactName, type ContactNameFields } from "./patient-name";
 import { supabaseAdmin } from "./supabase/admin";
+import { attendanceWindow, MISSED_LOOKBACK_DAYS, summarizeAttendance, type AttendanceRange, type AttendanceRow, type AttendanceSummary } from "./attendance-rules";
 import type { ChannelType } from "./types";
 
 /**
@@ -1031,7 +1032,7 @@ const searchTerm = (q: string) => q.replace(/[,()%*\:"']/g, " ").trim().slice(0,
 
 export type ListTab = "today" | "tomorrow" | "all";
 /** ตัวกรองหน้านัดหมาย: purpose ใช้ทุกแท็บ q/from/to/status ใช้เฉพาะแท็บทั้งหมด (from/to ว่าง = ไม่กรองวัน) */
-export interface ListFilters { q?: string; from?: string | null; to?: string | null; purpose?: string | null; status?: string | null; /** แท็บทั้งหมด: รวมนัดที่ยกเลิก */ includeCancelled?: boolean; /** กดการ์ด ต้องโทร / ขอเลื่อน: แสดงเฉพาะคิวนั้น (เงื่อนไขเดียวกับตัวเลข) */ queue?: CallQueueKind | null }
+export interface ListFilters { q?: string; from?: string | null; to?: string | null; purpose?: string | null; status?: string | null; /** แท็บทั้งหมด: รวมนัดที่ยกเลิก */ includeCancelled?: boolean; /** กดการ์ด ต้องโทร / ขอเลื่อน: แสดงเฉพาะคิวนั้น (เงื่อนไขเดียวกับตัวเลข) */ queue?: ListQueue | null }
 export const LIST_LIMIT = 500;
 const LIST_STATUSES = ["scheduled", "confirmed", "reschedule_requested", "cancelled", "attended", "no_show"];
 
@@ -1053,7 +1054,8 @@ function applyListFilters<Q extends { eq: any; gte: any; lte: any; or: any; neq:
     if (q) qy = qy.or(`patient_name.ilike.%${q}%,hn.ilike.%${q}%,phone.ilike.%${q}%`);
     if (opts.status && LIST_STATUSES.includes(opts.status)) qy = qy.eq("status", opts.status);
     // คิวโทร: ตัดคร่าวๆ ที่ฐานข้อมูล แล้วกรองละเอียดด้วย callQueueKind ใน listAppointments
-    if (opts.queue) qy = qy.gte("appoint_date", today).is("called_at", null).in("status", opts.queue === "reschedule" ? ["reschedule_requested"] : ["scheduled"]);
+    if (opts.queue === "noshow") qy = qy.eq("status", "no_show").is("called_at", null).gte("appoint_date", addDays(today, -MISSED_LOOKBACK_DAYS)).lt("appoint_date", today);
+    else if (opts.queue) qy = qy.gte("appoint_date", today).is("called_at", null).in("status", opts.queue === "reschedule" ? ["reschedule_requested"] : ["scheduled"]);
   }
   qy = qy.neq("series_done", true);
   if (opts.purpose === "none") qy = qy.is("purpose_id", null);
@@ -1092,7 +1094,7 @@ export async function listAppointments(opts: { tab: ListTab } & ListFilters, now
         .order("appoint_date", { ascending: false }).order("time_start", { ascending: false }).limit(LIST_LIMIT),
     ]);
     data = [...(up ?? []), ...(past ?? [])].slice(0, LIST_LIMIT);
-    if (opts.queue) data = (data as Appointment[]).filter((a) => callQueueKind(a, now) === opts.queue);
+    if (opts.queue && opts.queue !== "noshow") data = (data as Appointment[]).filter((a) => callQueueKind(a, now) === opts.queue);
   } else {
     ({ data } = await applyListFilters(base, opts.tab, opts, today)
       .order("appoint_date", { ascending: true }).order("time_start", { ascending: true }).limit(LIST_LIMIT));
@@ -1392,4 +1394,25 @@ export async function setLineFollow(userId: string, following: boolean) {
   const { data: channel } = await db.from("channels").select("id").eq("type", "line").eq("enabled", true).order("created_at").limit(1).maybeSingle();
   if (!channel) return;
   await db.from("contacts").update({ line_unfollowed_at: following ? null : nowIso() }).eq("channel_id", channel.id).eq("external_id", userId);
+}
+
+// ---------------------------------------------------------------------------
+// สรุปการมาตามนัด (แผงขวาหน้านัดหมาย): ดึงคอลัมน์ที่จำเป็นครั้งเดียว ครอบช่วงที่นับ ช่วงก่อนหน้า กราฟ 14 วัน และขาดนัดย้อน 30 วัน
+// ---------------------------------------------------------------------------
+export async function attendanceSummary(range: AttendanceRange, now = Date.now()): Promise<AttendanceSummary> {
+  const today = bangkokToday(now);
+  const w = attendanceWindow(range, today);
+  const db = supabaseAdmin();
+  const [{ data, error }, { data: purposes }, settings] = await Promise.all([
+    db.from("appointments")
+      .select("id, hn, patient_name, phone, appoint_date, status, purpose_id, purpose_text, called_at, series_id, series_label")
+      .gte("appoint_date", w.fetchFrom).lte("appoint_date", today)
+      .in("status", ["attended", "no_show", "cancelled"]).neq("series_done", true)
+      .limit(5000),
+    db.from("appointment_purposes").select("id, name"),
+    loadAppointmentSettings(),
+  ]);
+  if (error) throw error;
+  const purposeNames = new Map(((purposes ?? []) as { id: string; name: string }[]).map((p) => [p.id, p.name]));
+  return summarizeAttendance((data ?? []) as AttendanceRow[], { range, today, target: settings.attendance_target, purposeNames });
 }

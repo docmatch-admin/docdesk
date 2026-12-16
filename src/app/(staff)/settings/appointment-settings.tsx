@@ -137,6 +137,10 @@ export function AppointmentSettings({ initial, children }: { initial?: { setting
         <SetLine label="เบอร์มือถือคลินิก" desc="แทนค่า {mobile} · ว่าง = ไม่แสดง" htmlFor="appt-mobile">
           <input id="appt-mobile" className="w-md" value={s.clinic_mobile} onChange={(e) => set({ clinic_mobile: e.target.value })} placeholder="ว่าง = ไม่แสดง" inputMode="tel" />
         </SetLine>
+        <SetLine label="เป้ามาตามนัด" desc="เส้นเป้าในแผงสรุปหน้านัดหมาย (50–100%)" htmlFor="appt-att-target">
+          <input id="appt-att-target" type="number" min={50} max={100} step={1} className="w-time" value={s.attendance_target}
+            onChange={(e) => set({ attendance_target: Math.min(100, Math.max(50, Math.round(Number(e.target.value) || 85))) })} />
+        </SetLine>
       </SetGroup>
 
       <SetGroup title="LINE และที่อยู่" area="apptContact">

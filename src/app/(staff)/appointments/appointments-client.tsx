@@ -15,6 +15,7 @@ import { channelName } from "./appointment-form";
 import { shortHn } from "./new-appointment";
 import { NewAppointment } from "./new-appointment";
 import { AppointmentsMobile } from "./appointments-mobile";
+import { AttendancePanel } from "./attendance-panel";
 
 type Row = Appointment & { channel: ChannelType | null; chat_name: string | null; series_total: number | null; reschedule_request?: { date: string; time_start: string; time_end: string } | null };
 type Tab = "tomorrow" | "today" | "all";
@@ -60,13 +61,13 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [status, setStatus] = useState("");
-  // กดป้าย ต้องโทร / ขอเลื่อน → แท็บทั้งหมด กรองเฉพาะคิวนั้น (ลิงก์ /appointments?queue=call ก็ได้)
-  const [queue, setQueue] = useState<"" | "call" | "reschedule">("");
+  // กดป้าย ต้องโทร / ขอเลื่อน / ขาดนัด (แผงสรุป) → แท็บทั้งหมด กรองเฉพาะคิวนั้น (ลิงก์ /appointments?queue=call ก็ได้)
+  const [queue, setQueue] = useState<"" | "call" | "reschedule" | "noshow">("");
   useEffect(() => {
     const k = new URLSearchParams(window.location.search).get("queue");
-    if (k === "call" || k === "reschedule") { setTab("all"); setQueue(k); }
+    if (k === "call" || k === "reschedule" || k === "noshow") { setTab("all"); setQueue(k); }
   }, []);
-  const openQueue = (k: "call" | "reschedule") => {
+  const openQueue = (k: "call" | "reschedule" | "noshow") => {
     setPurpose(""); setQ(""); setFrom(""); setTo(""); setStatus(""); setWithCancelled(false);
     setTab("all"); setQueue(k);
   };
@@ -75,6 +76,8 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
 
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(""), 4000); };
 
+  // แผงสรุปโหลดใหม่ตามรายการ (ติ๊กโทรแล้ว คนไข้มาแล้ว ฯลฯ)
+  const [reloadKey, setReloadKey] = useState(0);
   const load = useCallback(async () => {
     // ส่งตัวกรองทั้งหมดเสมอ badge ของแท็บทั้งหมดจะตรงกับที่เห็นเมื่อกดเข้าไป (q/วัน/สถานะ มีผลเฉพาะแท็บทั้งหมด)
     const p = new URLSearchParams({ tab });
@@ -92,6 +95,7 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
     setCounts(j.counts);
     if (j.tabCounts) setTabCounts(j.tabCounts);
     if (j.limit) setLimit(j.limit);
+    setReloadKey((n) => n + 1);
   }, [tab, q, from, to, purpose, status, withCancelled, queue]);
 
   const queueOn = tab === "all" && !!queue;
@@ -145,7 +149,8 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
       {creating && <NewAppointment onClose={() => setCreating(false)} />}
       {isAdmin && <HnMatches onChanged={load} onMessage={flash} />}
 
-      <section className="card appt-list-card appt-desktop">
+      <div className="appt-body appt-desktop">
+      <section className="card appt-list-card">
         <div className="appt-toolbar">
           <div className="segmented" role="tablist" aria-label="ช่วงวันนัด">
             {TABS.map(([k, label]) => (
@@ -178,7 +183,7 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
           )}
         </div>
         {filtered && rows.length > 0 && (
-          <div className="appt-filter-note small muted">{queueOn ? (queue === "call" ? "กำลังดู: ต้องโทร" : "กำลังดู: ขอเลื่อน") : "กรองอยู่"} · พบ {shownTotal.toLocaleString("th-TH")} นัด <button type="button" className="link-btn" onClick={clearFilters}>ล้างตัวกรอง</button></div>
+          <div className="appt-filter-note small muted">{queueOn ? (queue === "call" ? "กำลังดู: ต้องโทร" : queue === "noshow" ? "กำลังดู: ขาดนัด ยังไม่ได้โทร (30 วัน)" : "กำลังดู: ขอเลื่อน") : "กรองอยู่"} · พบ {shownTotal.toLocaleString("th-TH")} นัด <button type="button" className="link-btn" onClick={clearFilters}>ล้างตัวกรอง</button></div>
         )}
         {rows.length === 0 && (
           <div className="appt-empty-state">
@@ -237,7 +242,7 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
                           : <span className={state === "closed" ? `appt-state closed status-${r.status}` : STATE_CLASS[state]} title={r.last_send_error ?? undefined}>{state === "closed" ? STATUS_LABEL[r.status] : r.reschedule_request ? `ขอเลื่อน → ${thaiShortDate(r.reschedule_request.date).replace(/ \d{2}$/, "")} ${r.reschedule_request.time_start}` : DELIVERY_LABEL[state]}</span>}
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
-                        <input type="checkbox" aria-label={`โทรหา ${r.patient_name} แล้ว`} checked={!!r.called_at} disabled={!open}
+                        <input type="checkbox" aria-label={`โทรหา ${r.patient_name} แล้ว`} checked={!!r.called_at} disabled={!open && r.status !== "no_show"}
                           onChange={(e) => patch(r.id, { called: e.target.checked })} />
                       </td>
                     </tr>
@@ -248,6 +253,8 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
           </div>
         )}
       </section>
+      <AttendancePanel reloadKey={reloadKey} onShowMissed={() => openQueue("noshow")} onOpen={setOpenId} />
+      </div>
       {openId && (
         <AppointmentDrawer id={openId} canOpenChat={canOpenChat} isAdmin={isAdmin} onClose={() => setOpenId(null)}
           onChanged={(m) => { if (m) flash(m); load(); }} />

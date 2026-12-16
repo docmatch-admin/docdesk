@@ -102,6 +102,8 @@ export interface AppointmentSettings {
   clinic_name_en: string;
   clinic_address_en: string;
   line_oa_id: string;
+  /** เป้าอัตรามาตามนัด (%) แผงสรุปหน้านัดหมาย */
+  attendance_target: number;
 }
 
 export const TEMPLATE_VARIABLES = ["{name}", "{date}", "{time}", "{clinic}", "{phone}", "{mobile}"];
@@ -112,6 +114,7 @@ export const SUGGESTED_TEMPLATE_EN = "Dear {name},\nYour next appointment at {cl
 
 export const DEFAULT_APPOINTMENT_SETTINGS: AppointmentSettings = {
   reminder_time: "10:00",
+  attendance_target: 85,
   send_purpose_in_message: false,
   send_on_create: true,
   template_th: SUGGESTED_TEMPLATE_TH,
@@ -140,6 +143,7 @@ export function normalizeAppointmentSettings(value: unknown): AppointmentSetting
     clinic_name_en: text(v.clinic_name_en, DEFAULT_APPOINTMENT_SETTINGS.clinic_name_en, 120),
     clinic_address_en: typeof v.clinic_address_en === "string" ? v.clinic_address_en.slice(0, 300) : "",
     line_oa_id: text(v.line_oa_id, DEFAULT_APPOINTMENT_SETTINGS.line_oa_id, 50).trim(),
+    attendance_target: typeof v.attendance_target === "number" && v.attendance_target >= 50 && v.attendance_target <= 100 ? Math.round(v.attendance_target) : DEFAULT_APPOINTMENT_SETTINGS.attendance_target,
   };
 }
 
@@ -1008,6 +1012,8 @@ export function deliveryState(a: Pick<Appointment, "status" | "conversation_id" 
 /** ต้องโทร: นัดวันนี้หรือพรุ่งนี้ที่ส่งข้อความไม่ได้และยังไม่ได้โทร ขอเลื่อน: ทุกนัดที่ขอเลื่อนและยังไม่ได้โทร */
 type QueueRow = Pick<Appointment, "status" | "conversation_id" | "last_send_error" | "confirm_sent_at" | "reminder_sent_at" | "appoint_date" | "called_at">;
 export type CallQueueKind = "call" | "reschedule";
+/** คิวในหน้านัดหมาย: ต้องโทร / ขอเลื่อน / ขาดนัดที่ยังไม่ได้โทร (จากแผงสรุป) */
+export type ListQueue = CallQueueKind | "noshow";
 /** นัดนี้อยู่คิวไหน: ต้องโทร (ส่งไม่ได้/ไม่มีแชท ภายในวันนี้-พรุ่งนี้) · ขอเลื่อน · ไม่อยู่ในคิว (ใช้ทั้งตัวเลขและตอนกดดูรายการ) */
 export function callQueueKind(a: QueueRow, now = Date.now()): CallQueueKind | null {
   if (a.called_at) return null;
