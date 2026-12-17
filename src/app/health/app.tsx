@@ -10,14 +10,18 @@ import { mealText, normalizeDrugName, shortHn, thLongDate, thMonthYear, thShortD
 // ---------------------------------------------------------------------------
 type Level = "ok" | "high" | "veryHigh" | "low";
 interface Person { subject: string; name: string; sub: string; hn: string | null; initial: string; self: boolean; relation: string }
-interface Prefs { activeSubject: string | null; homeCards: { id: "meds" | "bp" | "sugar" | "vaccine"; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean }
+interface Prefs { activeSubject: string | null; homeCards: { id: "meds" | "lab" | "appt" | "bp" | "sugar" | "vaccine"; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean }
 interface DoseItem { medId: string; name: string; dose: string | null; taken: boolean; takenAt: string | null }
 interface Slot { time: string; label: string; meal: "before" | "after" | null; items: DoseItem[]; state: "done" | "now" | "next"; doneAt: string | null }
 interface Vital { id: string; kind: "bp" | "sugar"; sys: number | null; dia: number | null; pulse: number | null; glucose: number | null; meal: "before" | "after" | null; at: string; source: string; level: Level; label: string; mine: boolean }
 interface Home {
   people: Person[]; prefs: Prefs; active: Person | null; isNew: boolean; today?: string; clock?: string; slots?: Slot[]; takenCount?: number; doseCount?: number;
   hasMeds?: boolean; bp?: Vital | null; sugar?: Vital | null; vaccine?: { name: string; doseNo: number; due: string } | null;
+  lab?: { id: string; date: string; isNew: boolean; watch: number } | null; appt?: { date: string; time: string; purpose: string } | null;
 }
+interface ApptView { id: string; who: string; hn: string | null; purpose: string; date: string; time: string; instructions: string | null; status: "scheduled" | "confirmed" | "reschedule_requested"; request: { date: string; time: string } | null }
+interface ApptData { today: string; appointments: ApptView[]; multi: boolean }
+interface ResOptions { appointmentId: string; days: { date: string; slots: { id: string; label: string; start: string; end: string }[] }[] }
 interface Med { id: string; name: string; dose: string | null; times: string[]; meal: "before" | "after" | null; startDate: string; endDate: string | null; source: "clinic" | "self"; remind: boolean; dueToday: boolean }
 interface MedsData { subject: string; today: string; clock: string; slots: Slot[]; meds: Med[] }
 interface VitalsData { subject: string; kind: "bp" | "sugar"; thresholds: { bpHome: { highSys: number; highDia: number }; sugar: { beforeMax: number; afterMax: number; low: number } }; week: Vital[]; recent: Vital[] }
@@ -77,8 +81,8 @@ const fromLocalInput = (v: string) => new Date(`${v}:00+07:00`).toISOString();
 // ---------------------------------------------------------------------------
 type Screen =
   | { n: "home" } | { n: "homeEdit" } | { n: "meds" } | { n: "medAdd" } | { n: "vitals"; kind: "bp" | "sugar" } | { n: "history" }
-  | { n: "visit"; vn: string } | { n: "lab"; id: string } | { n: "vaccines" } | { n: "vaccineAdd" } | { n: "me" } | { n: "familyAdd" };
-const TAB_OF: Record<Screen["n"], NavTab | null> = { home: "home", homeEdit: null, meds: "meds", medAdd: null, vitals: "vitals", history: "history", visit: "history", lab: "history", vaccines: "history", vaccineAdd: null, me: "me", familyAdd: null };
+  | { n: "visit"; vn: string } | { n: "lab"; id: string } | { n: "vaccines" } | { n: "vaccineAdd" } | { n: "me" } | { n: "familyAdd" } | { n: "appts" } | { n: "labs" };
+const TAB_OF: Record<Screen["n"], NavTab | "none" | null> = { appts: "none", labs: "history", home: "home", homeEdit: null, meds: "meds", medAdd: null, vitals: "vitals", history: "history", visit: "history", lab: "history", vaccines: "history", vaccineAdd: null, me: "me", familyAdd: null };
 
 export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
   const liffRef = useRef<Liff | null>(null);
@@ -120,8 +124,10 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
       if (look?.theme) setTheme(look.theme);
       if (look?.size) setSize(look.size);
     } catch { /* ไม่มีที่เก็บ */ }
-    const q = new URLSearchParams(location.search).get("s");
-    const startAt: Screen | null = q === "meds" ? { n: "meds" } : q === "bp" ? { n: "vitals", kind: "bp" } : q === "sugar" ? { n: "vitals", kind: "sugar" } : q === "history" ? { n: "history" } : q === "me" ? { n: "me" } : null;
+    // ?s= ตรง หรือมาจาก LIFF (liff.state="?s=appts") ก่อน SDK พาไปหน้าจริง
+    const sp = new URLSearchParams(location.search);
+    const q = sp.get("s") ?? new URLSearchParams((sp.get("liff.state") ?? "").replace(/^[^?]*\?/, "")).get("s");
+    const startAt: Screen | null = q === "meds" ? { n: "meds" } : q === "bp" ? { n: "vitals", kind: "bp" } : q === "sugar" ? { n: "vitals", kind: "sugar" } : q === "history" ? { n: "history" } : q === "me" ? { n: "me" } : q === "appts" ? { n: "appts" } : q === "labs" ? { n: "labs" } : null;
     (async () => {
       try {
         if (!demo) {
@@ -190,12 +196,14 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
     case "vaccineAdd": body = <VaccineAdd ctx={ctx} />; break;
     case "me": body = <MeScreen ctx={ctx} />; break;
     case "familyAdd": body = <FamilyAdd ctx={ctx} />; break;
+    case "appts": body = <ApptsScreen ctx={ctx} />; break;
+    case "labs": body = <HistoryScreen key={subject + "lab"} ctx={ctx} initialKind="lab" />; break;
   }
   const navTab = home.isNew ? null : TAB_OF[screen.n];
   return (
     <div className={rootCls}>
       <div className={s.page}>{body}</div>
-      {navTab ? <Nav active={navTab} go={tab} /> : null}
+      {navTab ? <Nav active={navTab === "none" ? null : navTab} go={tab} /> : null}
       {sheet === "switch" ? (
         <>
           <div className={s.sheetBg} onClick={() => setSheet(null)} />
@@ -408,6 +416,17 @@ function StatCard({ kind, v, onClick }: { kind: "bp" | "sugar"; v: Vital | null 
   );
 }
 
+function MiniCard({ n, tone, title, line1, line2, onClick }: { n: string; tone: Tone; title: string; line1: string; line2: ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" className={s.stat} onClick={onClick} style={{ border: 0, textAlign: "left", cursor: "pointer", fontFamily: "inherit", fontSize: 17 }}>
+      <div className={s.lab}><Tile n={n} tone={tone} size={28} icon={16} />{title}</div>
+      <div style={{ fontSize: 19, fontWeight: 600, marginTop: 8, lineHeight: 1.3 }}>{line1}</div>
+      <div style={{ marginTop: 4, fontSize: 15 }}>{line2}</div>
+    </button>
+  );
+}
+const NewPill = ({ t }: { t: string }) => <span style={{ display: "inline-flex", alignItems: "center", height: 24, padding: "0 10px", borderRadius: 12, background: "var(--al)", color: "var(--lk)", fontSize: 14, fontWeight: 600 }}>{t}</span>;
+
 function HomeScreen({ ctx }: { ctx: Ctx }) {
   const h = ctx.home;
   const [slots, setSlots] = useState<Slot[]>(h.slots ?? []);
@@ -439,7 +458,10 @@ function HomeScreen({ ctx }: { ctx: Ctx }) {
   }
 
   // การ์ดตามลำดับที่ตั้ง · ความดันกับน้ำตาลติดกันอยู่แถวเดียวกัน (เหลือใบเดียวเต็มแถว)
-  const cards = h.prefs.homeCards.filter((c) => c.on && (c.id !== "vaccine" || h.vaccine));
+  const cards = h.prefs.homeCards.filter((c) => c.on && (c.id !== "vaccine" || h.vaccine) && (c.id !== "lab" || h.lab) && (c.id !== "appt" || h.appt));
+  const mini = (id: "lab" | "appt") => id === "lab"
+    ? <MiniCard key="lab" n="flask" tone="lab" title="ผลแล็บ" line1={thShortDate(h.lab!.date, today)} line2={h.lab!.watch ? <Status label={`ต้องดู ${h.lab!.watch}`} color="var(--wa)" /> : h.lab!.isNew ? <NewPill t="ผลใหม่" /> : <span className={s.muted}>ผลตรวจเลือด</span>} onClick={() => ctx.push({ n: "lab", id: h.lab!.id })} />
+    : <MiniCard key="appt" n="cal" tone="clinic" title="นัดครั้งต่อไป" line1={`${WD[weekdayOf(h.appt!.date)]} ${thShortDate(h.appt!.date, today)}`} line2={<span className={s.muted}>{h.appt!.time.split("–")[0]} {h.appt!.purpose}</span>} onClick={() => ctx.push({ n: "appts" })} />;
   const blocks: ReactNode[] = [];
   for (let i = 0; i < cards.length; i++) {
     const c = cards[i];
@@ -453,6 +475,11 @@ function HomeScreen({ ctx }: { ctx: Ctx }) {
           <Icon n="chev" color="var(--q)" />
         </button>,
       );
+    } else if (c.id === "lab" || c.id === "appt") {
+      const next = cards[i + 1];
+      const pair = next && (next.id === "lab" || next.id === "appt") && next.id !== c.id;
+      blocks.push(<div key={c.id + "-row"} className={s.stats}>{mini(c.id)}{pair ? mini(next.id as "lab" | "appt") : null}</div>);
+      if (pair) i++;
     } else if (c.id === "bp" || c.id === "sugar") {
       const next = cards[i + 1];
       const pair = next && (next.id === "bp" || next.id === "sugar") && next.id !== c.id;
@@ -494,7 +521,7 @@ function FamChips({ ctx }: { ctx: Ctx }) {
 // ---------------------------------------------------------------------------
 // ปรับแต่งหน้าแรก: เปิดปิด + ลากเรียง
 // ---------------------------------------------------------------------------
-const CARD_INFO = { meds: ["pill", "med", "ยาวันนี้", "ยาแต่ละมื้อและปุ่มกดเมื่อกิน"], bp: ["heart", "bp", "ความดัน", "ค่าล่าสุด"], sugar: ["drop", "sugar", "น้ำตาล", "ค่าล่าสุด"], vaccine: ["syringe", "vac", "วัคซีนเข็มถัดไป", "แสดงเมื่อใกล้ถึงกำหนด"] } as const;
+const CARD_INFO = { meds: ["pill", "med", "ยาวันนี้", "ยาแต่ละมื้อและปุ่มกดเมื่อกิน"], lab: ["flask", "lab", "ผลแล็บ", "ผลล่าสุด ขึ้นป้ายเมื่อมีผลใหม่"], appt: ["cal", "clinic", "นัดครั้งต่อไป", "แสดงเมื่อมีนัด"], bp: ["heart", "bp", "ความดัน", "ค่าล่าสุด"], sugar: ["drop", "sugar", "น้ำตาล", "ค่าล่าสุด"], vaccine: ["syringe", "vac", "วัคซีนเข็มถัดไป", "แสดงเมื่อใกล้ถึงกำหนด"] } as const;
 function HomeEdit({ ctx }: { ctx: Ctx }) {
   const [cards, setCards] = useState(ctx.home.prefs.homeCards);
   const [busy, setBusy] = useState(false);
@@ -743,17 +770,18 @@ function VitalsScreen({ ctx, kind, setKind }: { ctx: Ctx; kind: "bp" | "sugar"; 
 // ประวัติ
 // ---------------------------------------------------------------------------
 const H_TONE: Record<HItem["kind"], [string, Tone]> = { visit: ["steth", "clinic"], lab: ["flask", "lab"], vaccine: ["syringe", "vac"] };
-function ApptBanner({ a, today }: { a: Appt; today: string }) {
+function ApptBanner({ a, today, onClick }: { a: Appt; today: string; onClick: () => void }) {
   return (
-    <div className={s.banner} style={{ margin: "4px 16px 0", padding: "14px 16px" }}>
+    <div className={s.banner} style={{ margin: "4px 16px 0", padding: "14px 16px", cursor: "pointer" }} role="button" tabIndex={0} onClick={onClick} onKeyDown={(e) => { if (e.key === "Enter") onClick(); }}>
       <Tile n="cal" tone="clinic" size={40} icon={22} bg="var(--c)" />
       <span><span style={{ display: "block", fontSize: 15, color: "var(--lk)", fontWeight: 600 }}>นัดครั้งต่อไป</span><b style={{ display: "block", fontWeight: 600 }}>{a.purpose ? `${a.purpose} ` : ""}{WD[weekdayOf(a.date)]} {thShortDate(a.date, today)} {a.time}</b></span>
+      <Icon n="chev" color="var(--lk)" />
     </div>
   );
 }
-function HistoryScreen({ ctx }: { ctx: Ctx }) {
+function HistoryScreen({ ctx, initialKind = "all" }: { ctx: Ctx; initialKind?: "all" | "visit" | "lab" }) {
   const today = ctx.home.today!;
-  const [kind, setKind] = useState<"all" | "visit" | "lab">("all");
+  const [kind, setKind] = useState<"all" | "visit" | "lab">(initialKind);
   const [d, setD, err] = useLoad(() => ctx.api<HistData>("history", { subject: ctx.subject, kind }), [ctx.subject, kind]);
   const [more, setMore] = useState(false);
   const loadMore = async () => {
@@ -771,7 +799,7 @@ function HistoryScreen({ ctx }: { ctx: Ctx }) {
   return (
     <>
       <Top title="ประวัติ" />
-      {d?.appointment ? <ApptBanner a={d.appointment} today={today} /> : null}
+      {d?.appointment ? <ApptBanner a={d.appointment} today={today} onClick={() => ctx.push({ n: "appts" })} /> : null}
       <div className={s.chips}>
         {chips.map(([k, t]) => <button key={k} type="button" className={`${s.fchip} ${kind === k ? s.fchipOn : ""}`} onClick={() => (k === "vaccine" ? ctx.push({ n: "vaccines" }) : setKind(k as "all" | "visit" | "lab"))}>{t}</button>)}
       </div>
@@ -1034,6 +1062,119 @@ function FamilyAdd({ ctx }: { ctx: Ctx }) {
         </div>
       </Card>
       <div className={s.bottom}><div><Btn disabled={busy || !name.trim()} onClick={save}>เพิ่ม</Btn></div></div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// นัดหมาย (ปุ่มเดียวกับในแชท: ยืนยัน / ขอเลื่อน เลือกวัน+ช่วงเวลา / ให้เจ้าหน้าที่โทร)
+// ---------------------------------------------------------------------------
+const WD_LONG = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
+const fullDay = (d: string) => `${WD_LONG[weekdayOf(d)]} ${thShortDate(d, d).trim()} ${Number(d.slice(0, 4)) + 543}`;
+const APPT_STATUS: Record<ApptView["status"], [string, string, string]> = {
+  scheduled: ["รอยืนยัน", "var(--m)", "var(--s)"], confirmed: ["ยืนยันแล้ว", "var(--ok)", "var(--band)"], reschedule_requested: ["ขอเลื่อน", "var(--lk)", "var(--al)"],
+};
+function StatusChip({ st }: { st: ApptView["status"] }) {
+  const [t, col, bg] = APPT_STATUS[st];
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 28, padding: "0 10px", borderRadius: 14, background: bg, color: col, fontSize: 14, fontWeight: 600, whiteSpace: "nowrap" }}><span style={{ width: 7, height: 7, borderRadius: 4, background: col }} />{t}</span>;
+}
+
+function ApptsScreen({ ctx }: { ctx: Ctx }) {
+  const [d, setD, err] = useLoad(() => ctx.api<ApptData>("appts"), []);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [res, setRes] = useState<ApptView | null>(null);
+  const confirm = async (a: ApptView) => {
+    setBusy(a.id);
+    try { setD(await ctx.api<ApptData>("apptConfirm", { id: a.id })); ctx.flash("ยืนยันนัดแล้ว"); } catch (e) { ctx.fail(e); }
+    setBusy(null);
+  };
+  const today = d?.today ?? ctx.home.today!;
+  return (
+    <>
+      <Top title="นัดหมาย" onBack={ctx.back} />
+      {!d ? <Loading err={err} /> : (
+        <>
+          {d.appointments.map((a, i) => (
+            <Card key={a.id} first={i === 0}>
+              <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+                <Tile n="cal" tone="clinic" size={40} icon={22} />
+                <div style={{ flex: 1, minWidth: 0 }}><div className={`${s.sm} ${s.muted}`}>{a.who}</div><div style={{ fontSize: 18, fontWeight: 600 }}>{a.purpose}</div></div>
+                <StatusChip st={a.status} />
+              </div>
+              <div style={{ marginTop: 12, padding: "12px 14px", borderRadius: 12, background: "var(--s)" }}>
+                <div style={{ fontSize: 22, fontWeight: 600, lineHeight: 1.25 }}>{fullDay(a.date)}</div>
+                <div className={`${s.num} ${s.muted}`} style={{ fontSize: 16 }}>{a.time}</div>
+              </div>
+              {a.instructions ? <div className={`${s.sm} ${s.muted}`} style={{ display: "flex", gap: 8, marginTop: 10 }}><Icon n="bell" size={18} color="var(--m)" w={1.8} /><span>{a.instructions}</span></div> : null}
+              {a.status === "scheduled" ? (
+                <div className={s.grid2} style={{ marginTop: 12, gap: 10 }}>
+                  <Btn disabled={busy === a.id} onClick={() => confirm(a)}>ยืนยันนัด</Btn>
+                  <Btn sec onClick={() => setRes(a)}>ขอเลื่อน</Btn>
+                </div>
+              ) : a.status === "confirmed" ? (
+                <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 10 }}><button type="button" className={s.link} onClick={() => setRes(a)}>ขอเลื่อน</button></div>
+              ) : a.request ? (
+                <div className={`${s.sm} ${s.muted}`} style={{ marginTop: 10 }}>ขอเป็น <b style={{ color: "var(--n)", fontWeight: 600 }}>{WD[weekdayOf(a.request.date)]} {thShortDate(a.request.date, today)} {a.request.time}</b> รอคลินิกยืนยัน</div>
+              ) : (
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 10 }}><span className={`${s.sm} ${s.muted}`}>เจ้าหน้าที่จะติดต่อกลับ</span><button type="button" className={s.link} onClick={() => setRes(a)}>เลือกวันใหม่</button></div>
+              )}
+            </Card>
+          ))}
+          {!d.appointments.length ? <div className={s.empty}>ยังไม่มีนัด</div> : null}
+          <Card>
+            <CHead n="plus" tone="clinic" title="ต้องการนัดใหม่" />
+            <div className={`${s.sm} ${s.muted}`} style={{ margin: "6px 0 12px" }}>ทักแชทบอกวันที่สะดวก เจ้าหน้าที่จะลงนัดให้</div>
+            <Btn sec onClick={() => (ctx.liff?.isInClient() ? ctx.liff.closeWindow() : ctx.flash("เปิดแชทของคลินิกใน LINE แล้วพิมพ์วันที่สะดวก"))}>นัดใหม่ ทักแชท</Btn>
+          </Card>
+          <div style={{ height: 12 }} />
+        </>
+      )}
+      {res ? <RescheduleSheet ctx={ctx} appt={res} today={today} onClose={() => setRes(null)} onDone={(nd) => { setD(nd); setRes(null); }} /> : null}
+    </>
+  );
+}
+
+function RescheduleSheet({ ctx, appt, today, onClose, onDone }: { ctx: Ctx; appt: ApptView; today: string; onClose: () => void; onDone: (d: ApptData) => void }) {
+  const [opt, , err] = useLoad(() => ctx.api<ResOptions>("apptOptions", { id: appt.id }), [appt.id]);
+  const [day, setDay] = useState<string | null>(null);
+  const [slot, setSlot] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const daySlots = opt?.days.find((x) => x.date === day)?.slots ?? [];
+  const send = async (call: boolean) => {
+    setBusy(true);
+    try {
+      const nd = await ctx.api<ApptData>("apptReschedule", call ? { id: appt.id, call: true } : { id: appt.id, date: day, slotId: slot });
+      ctx.flash(call ? "ส่งเรื่องแล้ว เจ้าหน้าที่จะโทรหา" : "ส่งคำขอเลื่อนแล้ว รอคลินิกยืนยัน");
+      onDone(nd);
+    } catch (e) { ctx.fail(e); setBusy(false); }
+  };
+  const choice = (on: boolean): React.CSSProperties => ({ minHeight: 56, borderRadius: 12, border: on ? "2px solid var(--lk)" : "1px solid var(--ib)", background: on ? "var(--al)" : "var(--c)", color: "var(--n)", fontSize: 15, fontWeight: on ? 600 : 500, lineHeight: 1.25, cursor: "pointer", fontFamily: "inherit", padding: "4px 2px" });
+  return (
+    <>
+      <div className={s.sheetBg} onClick={onClose} />
+      <div className={s.sheet} role="dialog" aria-label="ขอเลื่อนนัด">
+        <div className={s.grab} />
+        <h2>ขอเลื่อนนัด</h2>
+        <div className={`${s.sm} ${s.muted}`} style={{ marginBottom: 14 }}>{appt.purpose} เดิม {WD[weekdayOf(appt.date)]} {thShortDate(appt.date, today)} {appt.time}</div>
+        {!opt ? <Loading err={err} /> : (
+          <>
+            <span className={s.flabel}>1. เลือกวัน</span>
+            {opt.days.length ? (
+              <div className={s.grid4}>
+                {opt.days.map((x) => <button key={x.date} type="button" aria-pressed={day === x.date} style={choice(day === x.date)} onClick={() => { setDay(x.date); setSlot(x.slots.length === 1 ? x.slots[0].id : null); }}>{WD[weekdayOf(x.date)]}<br />{thShortDate(x.date, today)}</button>)}
+              </div>
+            ) : <div className={`${s.sm} ${s.muted}`}>ช่วงนี้ไม่มีวันว่างให้เลือก</div>}
+            <span className={s.flabel} style={{ marginTop: 16 }}>2. เลือกเวลา</span>
+            {day ? (
+              <div className={s.grid2} style={{ gap: 8 }}>
+                {daySlots.map((x) => <button key={x.id} type="button" aria-pressed={slot === x.id} style={choice(slot === x.id)} onClick={() => setSlot(x.id)}>{x.label}<br /><span className={s.num}>{x.start}–{x.end}</span></button>)}
+              </div>
+            ) : <div className={`${s.sm} ${s.muted}`}>เลือกวันก่อน</div>}
+            <div style={{ marginTop: 16 }}><Btn disabled={busy || !day || !slot} onClick={() => send(false)}>ส่งคำขอเลื่อน</Btn></div>
+          </>
+        )}
+        <div style={{ textAlign: "center", marginTop: 12 }}><button type="button" className={s.link} disabled={busy} onClick={() => send(true)}>ไม่สะดวกวันไหนเลย ให้เจ้าหน้าที่โทร</button></div>
+      </div>
     </>
   );
 }

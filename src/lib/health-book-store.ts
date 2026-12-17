@@ -3,6 +3,7 @@ import { supabaseAdmin } from "./supabase/admin";
 import { hnVariants, normalizeHn } from "./patient-link-store";
 import { bangkokClock, bangkokToday } from "./appointment-rules";
 import { LabError, verifyLineIdToken } from "./lab-results-store";
+import { LiffAppointmentError, liffConfirmAppointment, liffRequestReschedule, liffRescheduleOptions } from "./appointment-store";
 import {
   bpLevel, checkBp, checkSugar, daySlots, isDate, isTime, levelLabel, mealText, mergeThresholds, normalizeDrugName, normalizeHomeCards, parseSubject,
   shortHn, subjectOfHn, subjectOfPerson, sugarLevel, type LogLite, type MedLite, type Thresholds, type VitalLevel,
@@ -59,7 +60,13 @@ const initialOf = (name: string) => {
 
 /** ทุกคนที่บัญชี LINE นี้ดูได้ · คนไข้เอง (HN) ก่อน แล้ว HN ญาติ แล้วคนที่เพิ่มเอง */
 export async function peopleOf(userId: string): Promise<Person[]> {
+  return (await lineAccount(userId)).people;
+}
+
+/** บัญชี LINE นี้: แชท LINE ทั้งหมดของบัญชี + คนที่ดูได้ */
+async function lineAccount(userId: string): Promise<{ convIds: string[]; people: Person[] }> {
   const db = supabaseAdmin();
+  let convIds: string[] = [];
   const [{ data: contacts }, { data: own }] = await Promise.all([
     db.from("contacts").select("id, channel_id").eq("external_id", userId),
     db.from("hb_people").select("id, name, relation, created_at").eq("line_user_id", userId).order("created_at"),
@@ -72,7 +79,7 @@ export async function peopleOf(userId: string): Promise<Person[]> {
     const ids = rows.filter((c) => line.has(c.channel_id)).map((c) => c.id);
     if (ids.length) {
       const { data: convs } = await db.from("conversations").select("id").in("contact_id", ids);
-      const convIds = ((convs ?? []) as { id: string }[]).map((c) => c.id);
+      convIds = ((convs ?? []) as { id: string }[]).map((c) => c.id);
       if (convIds.length) {
         const { data: links } = await db.from("patient_links").select("hn, role, patient_name, linked_at").in("conversation_id", convIds);
         const byHn = new Map<string, { role: string; name: string | null; at: string }>();
@@ -102,7 +109,7 @@ export async function peopleOf(userId: string): Promise<Person[]> {
     const rel = RELATION_TEXT[p.relation] ?? "ครอบครัว";
     people.push({ subject: subjectOfPerson(p.id), name: p.name, sub: `${rel} บันทึกเอง`, hn: null, initial: initialOf(p.name), self: p.relation === "self", relation: p.relation });
   }
-  return people;
+  return { convIds, people };
 }
 
 async function personFor(userId: string, subject: unknown): Promise<Person> {
@@ -187,18 +194,25 @@ function nextDose(list: VaccineView[], today: string) {
 }
 
 export async function homeData(userId: string, subject?: unknown, now = Date.now()) {
-  const [people, prefs, t] = await Promise.all([peopleOf(userId), prefsOf(userId), thresholds()]);
+  const [{ people, convIds }, prefs, t] = await Promise.all([lineAccount(userId), prefsOf(userId), thresholds()]);
   if (!people.length) return { people, prefs, active: null, isNew: true };
   const want = (typeof subject === "string" && people.find((p) => p.subject === subject)) || people.find((p) => p.subject === prefs.activeSubject) || people[0];
   const day = bangkokToday(now), clock = bangkokClock(now);
   const db = supabaseAdmin();
-  const [{ meds, logs }, { data: bp }, { data: sugar }, { data: vax }, { count: everMeds }] = await Promise.all([
+  const [{ meds, logs }, { data: bp }, { data: sugar }, { data: vax }, { count: everMeds }, { data: lab }, appts] = await Promise.all([
     todayMeds(want.subject, day),
     db.from("hb_vitals").select(VITAL_COLS).eq("subject", want.subject).eq("kind", "bp").order("measured_at", { ascending: false }).limit(1),
     db.from("hb_vitals").select(VITAL_COLS).eq("subject", want.subject).eq("kind", "sugar").order("measured_at", { ascending: false }).limit(1),
     db.from("hb_vaccines").select(VAX_COLS).eq("subject", want.subject).order("given_on", { ascending: false }).limit(50),
     db.from("hb_meds").select("id", { count: "exact", head: true }).eq("subject", want.subject),
+    want.hn
+      ? db.from("lab_results").select("id, order_datetime, notified_at, first_viewed_at").eq("patient_id", want.hn).not("notified_at", "is", null).order("order_datetime", { ascending: false }).limit(1)
+      : Promise.resolve({ data: [] }),
+    openAppointments([want], want.self ? convIds : [], now),
   ]);
+  const lastLab = ((lab ?? []) as { id: string; order_datetime: string | null; notified_at: string; first_viewed_at: string | null }[])[0];
+  // นัดของคนที่กำลังดู: HN ตรงกัน หรือนัดที่ยังไม่มี HN ที่ส่งถึงแชทของบัญชีนี้ (เฉพาะตอนดูของตัวเอง)
+  const nextAppt = appts.find((a) => (want.hn ? a.hn === want.hn : true) || (!a.hn && want.self)) ?? null;
   const slots = daySlots(meds, logs, day, clock);
   const vaccines = ((vax ?? []) as Parameters<typeof viewVax>[0][]).map(viewVax);
   return {
@@ -208,6 +222,8 @@ export async function homeData(userId: string, subject?: unknown, now = Date.now
     bp: (bp ?? [])[0] ? viewVital((bp as VitalRow[])[0], t) : null,
     sugar: (sugar ?? [])[0] ? viewVital((sugar as VitalRow[])[0], t) : null,
     vaccine: nextDose(vaccines, day),
+    lab: lastLab ? { id: lastLab.id, date: lastLab.notified_at.slice(0, 10), isNew: !lastLab.first_viewed_at, watch: 0 } : null,
+    appt: nextAppt ? { date: nextAppt.date, time: nextAppt.time, purpose: nextAppt.purpose } : null,
   };
 }
 
@@ -419,11 +435,71 @@ export async function historyData(userId: string, subject: unknown, kind: unknow
 
 async function nextAppointment(hn: string | null, now: number) {
   if (!hn) return null;
-  const { data } = await supabaseAdmin().from("appointments").select("appoint_date, appoint_time, purpose, status")
-    .in("hn", hnVariants(hn)).in("status", ["scheduled", "confirmed", "reschedule_requested"]).gte("appoint_date", bangkokToday(now))
+  const { data } = await supabaseAdmin().from("appointments").select(APPT_COLS)
+    .in("hn", hnVariants(hn)).in("status", OPEN_APPT).gte("appoint_date", bangkokToday(now))
     .order("appoint_date", { ascending: true }).limit(1);
-  const a = ((data ?? []) as { appoint_date: string; appoint_time: string; purpose: string | null }[])[0];
-  return a ? { date: a.appoint_date, time: (a.appoint_time ?? "").slice(0, 5), purpose: a.purpose } : null;
+  const a = ((data ?? []) as ApptRow[])[0];
+  return a ? { date: a.appoint_date, time: apptTime(a), purpose: apptPurpose(a) } : null;
+}
+
+// ---------------------------------------------------------------------------
+// นัดหมาย: นัดที่ยังไม่ถึงของทุกคนในบัญชี (ตาม HN ที่ผูก + นัดที่ส่งถึงแชทของบัญชีนี้)
+// ---------------------------------------------------------------------------
+const OPEN_APPT = ["scheduled", "confirmed", "reschedule_requested"];
+const APPT_COLS = "id, hn, patient_name, appoint_date, time_mode, time_start, time_end, purpose_text, series_label, instructions, status, reschedule_request";
+interface ApptRow { id: string; hn: string | null; patient_name: string; appoint_date: string; time_mode: string; time_start: string; time_end: string | null; purpose_text: string | null; series_label: string | null; instructions: string | null; status: string; reschedule_request: { date: string; time_start: string; time_end: string } | null }
+const hhmm = (t: string | null) => (t ?? "").slice(0, 5);
+const apptTime = (a: Pick<ApptRow, "time_mode" | "time_start" | "time_end">) => (a.time_mode === "slot" && a.time_end ? `${hhmm(a.time_start)}–${hhmm(a.time_end)}` : hhmm(a.time_start));
+const apptPurpose = (a: Pick<ApptRow, "purpose_text" | "series_label">) => a.purpose_text?.trim() || a.series_label?.trim() || "นัดตรวจ";
+export interface ApptView { id: string; who: string; hn: string | null; purpose: string; date: string; time: string; instructions: string | null; status: "scheduled" | "confirmed" | "reschedule_requested"; request: { date: string; time: string } | null }
+
+async function openAppointments(people: Person[], convIds: string[], now: number): Promise<ApptView[]> {
+  const db = supabaseAdmin();
+  const today = bangkokToday(now);
+  const hns = people.flatMap((p) => (p.hn ? hnVariants(p.hn) : []));
+  const [byHn, byConv, { data: rec }] = await Promise.all([
+    hns.length ? db.from("appointments").select(APPT_COLS).in("hn", hns).in("status", OPEN_APPT).gte("appoint_date", today).limit(50) : Promise.resolve({ data: [] }),
+    convIds.length ? db.from("appointments").select(APPT_COLS).in("conversation_id", convIds).in("status", OPEN_APPT).gte("appoint_date", today).limit(50) : Promise.resolve({ data: [] }),
+    convIds.length ? db.from("appointment_recipients").select("appointment_id").in("conversation_id", convIds) : Promise.resolve({ data: [] }),
+  ]);
+  const recIds = ((rec ?? []) as { appointment_id: string }[]).map((r) => r.appointment_id);
+  const { data: byRec } = recIds.length ? await db.from("appointments").select(APPT_COLS).in("id", recIds).in("status", OPEN_APPT).gte("appoint_date", today) : { data: [] };
+  const seen = new Map<string, ApptRow>();
+  for (const a of [...((byHn.data ?? []) as ApptRow[]), ...((byConv.data ?? []) as ApptRow[]), ...((byRec ?? []) as ApptRow[])]) seen.set(a.id, a);
+  return [...seen.values()]
+    .sort((a, b) => a.appoint_date.localeCompare(b.appoint_date) || a.time_start.localeCompare(b.time_start))
+    .map((a) => ({
+      id: a.id, who: a.patient_name, hn: normalizeHn(a.hn), purpose: apptPurpose(a), date: a.appoint_date, time: apptTime(a), instructions: a.instructions?.trim() || null,
+      status: a.status as ApptView["status"],
+      request: a.status === "reschedule_requested" && a.reschedule_request ? { date: a.reschedule_request.date, time: `${hhmm(a.reschedule_request.time_start)}–${hhmm(a.reschedule_request.time_end)}` } : null,
+    }));
+}
+
+export async function appointmentsData(userId: string, now = Date.now()) {
+  const { people, convIds } = await lineAccount(userId);
+  return { today: bangkokToday(now), appointments: await openAppointments(people, convIds, now), multi: people.length > 1 };
+}
+
+function apptError(e: unknown): never {
+  if (e instanceof LiffAppointmentError) throw new HbError(e.message, e.status);
+  throw e;
+}
+export async function confirmAppointment(userId: string, id: unknown, now = Date.now()) {
+  if (!isId(id)) throw new HbError("ไม่พบนัดนี้", 404);
+  const { convIds } = await lineAccount(userId);
+  await liffConfirmAppointment(id, convIds, now).catch(apptError);
+  return appointmentsData(userId, now);
+}
+export async function rescheduleOptions(userId: string, id: unknown, now = Date.now()) {
+  if (!isId(id)) throw new HbError("ไม่พบนัดนี้", 404);
+  const { convIds } = await lineAccount(userId);
+  return liffRescheduleOptions(id, convIds, now).catch(apptError);
+}
+export async function requestReschedule(userId: string, b: Record<string, unknown>, now = Date.now()) {
+  if (!isId(b.id)) throw new HbError("ไม่พบนัดนี้", 404);
+  const { convIds } = await lineAccount(userId);
+  await liffRequestReschedule(b.id, convIds, { date: b.date, slotId: b.slotId, call: b.call }, now).catch(apptError);
+  return appointmentsData(userId, now);
 }
 
 /** รายละเอียดการมาตรวจ 1 ครั้ง · VN ต้องเป็นของ HN นี้ */

@@ -13,7 +13,7 @@ const people = [
   { subject: "hn:000005210", name: "ด.ช.ภูมิ รักดี", sub: "ครอบครัว HN 5210", hn: "000005210", initial: "ภ", self: false, relation: "other" },
   { subject: "p:00000000-0000-0000-0000-000000000001", name: "ด.ญ.ใบเตย รักดี", sub: "ลูก บันทึกเอง", hn: null, initial: "บ", self: false, relation: "child" },
 ];
-let prefs = { activeSubject: people[0].subject, homeCards: [{ id: "meds", on: true }, { id: "bp", on: true }, { id: "sugar", on: true }, { id: "vaccine", on: true }], textSize: "large", theme: "system", reminders: true };
+let prefs = { activeSubject: people[0].subject, homeCards: [{ id: "meds", on: true }, { id: "lab", on: true }, { id: "appt", on: true }, { id: "bp", on: true }, { id: "sugar", on: true }, { id: "vaccine", on: true }], textSize: "large", theme: "system", reminders: true };
 type M = MedLite & { source: "clinic" | "self"; remind: boolean; subject: string };
 const meds: M[] = [
   { id: "m1", subject: people[0].subject, name: "METFORMIN 500 MG", dose: "1 เม็ด", times: ["08:00", "12:00", "18:00"], meal: "after", start_date: add(T, -30), end_date: null, active: true, source: "clinic", remind: true },
@@ -36,6 +36,12 @@ const vax: Vx[] = [
   { id: "v4", subject: people[0].subject, name: "บาดทะยัก-คอตีบ", doseNo: 1, doseTotal: 1, givenOn: "2022-03-10", nextDue: null, place: "โรงพยาบาลใกล้บ้าน", source: "self" },
 ];
 
+type Ap = { id: string; who: string; hn: string | null; purpose: string; date: string; time: string; instructions: string | null; status: "scheduled" | "confirmed" | "reschedule_requested"; request: { date: string; time: string } | null };
+const appts: Ap[] = [
+  { id: "ap1", who: "สมใจ รักดี", hn: "000005077", purpose: "ฟังผลเลือด", date: add(T, 9), time: "09:00–10:00", instructions: "งดอาหารและน้ำหวานหลังเที่ยงคืน ดื่มน้ำเปล่าได้", status: "scheduled", request: null },
+  { id: "ap2", who: "ด.ช.ภูมิ รักดี", hn: "000005210", purpose: "วัคซีนพิษสุนัขบ้า เข็ม 3", date: add(T, 5), time: "13:00–14:00", instructions: null, status: "confirmed", request: null },
+  { id: "ap3", who: "สมใจ รักดี", hn: "000005077", purpose: "ตรวจติดตามเบาหวาน", date: add(T, 30), time: "09:00–10:00", instructions: null, status: "reschedule_requested", request: { date: add(T, 33), time: "13:00–18:00" } },
+].sort((a, b) => a.date.localeCompare(b.date)) as Ap[];
 const view = (v: V) => {
   const level = v.kind === "bp" ? bpLevel(v.sys!, v.dia!, v.source) : sugarLevel(v.glucose!, v.meal);
   return { id: v.id, kind: v.kind, sys: v.sys, dia: v.dia, pulse: v.pulse, glucose: v.glucose, meal: v.meal, at: v.measured_at, source: v.source, level, label: levelLabel(v.kind, level), mine: true };
@@ -65,7 +71,7 @@ export async function demoApi(action: string, b: Record<string, unknown>): Promi
       const sl = slotsOf(active.subject);
       const last = (k: "bp" | "sugar") => { const r = vitals.filter((v) => v.subject === active.subject && v.kind === k).sort((a, c) => c.measured_at.localeCompare(a.measured_at))[0]; return r ? view(r) : null; };
       const vd = vaxData(active.subject);
-      return { people, prefs, active, isNew: false, today: today(), clock: clock(), slots: sl, takenCount: 0, doseCount: 0, hasMeds: medsOf(active.subject).length > 0, bp: last("bp"), sugar: last("sugar"), vaccine: vd.next };
+      return { people, prefs, active, isNew: false, today: today(), clock: clock(), slots: sl, takenCount: 0, doseCount: 0, hasMeds: medsOf(active.subject).length > 0, bp: last("bp"), sugar: last("sugar"), vaccine: vd.next, lab: active.hn ? { id: "lab1", date: add(T, -1), isNew: true, watch: 0 } : null, appt: active.subject === people[0].subject ? { date: add(T, 9), time: "09:00–10:00", purpose: "ฟังผลเลือด" } : null };
     }
     case "prefs": prefs = { ...prefs, ...Object.fromEntries(Object.entries(b).filter(([k]) => ["homeCards", "textSize", "theme", "reminders", "activeSubject"].includes(k))) } as typeof prefs; return prefs;
     case "meds": return medsData(sub);
@@ -97,6 +103,10 @@ export async function demoApi(action: string, b: Record<string, unknown>): Promi
       };
     case "visit": return { vn: b.vn, date: add(T, -2), time: "09:42", doctor: "นพ.วิทยา ใจดี", diagnosis: "คออักเสบ (Acute pharyngitis)", bp: "126/80", drugs: [{ id: "d1", name: "AMOXICILLIN 500 MG", usage: "1 เม็ด วันละ 3 ครั้ง หลังอาหาร" }, { id: "d2", name: "PARACETAMOL 500 MG", usage: "1 เม็ด เวลาปวดหรือมีไข้" }], labs: [{ id: "lab1", date: add(T, -2) }], appointment: { date: add(T, 9), time: "09:00", purpose: "ฟังผลเลือด" } };
     case "lab": return { id: b.id, orderDate: add(T, -2), resultDate: add(T, -1), lab: "Bangkok Medical Lab", values: [{ name: "น้ำตาล (FBS)", value: 118, unit: "mg/dL", ref: "70–100", level: "high" }, { name: "LDL Cholesterol", value: 162, unit: "mg/dL", ref: "น้อยกว่า 130", level: "high" }, { name: "Creatinine", value: 0.9, unit: "mg/dL", ref: "0.6–1.2", level: "ok" }] };
+    case "appts": return { today: today(), multi: true, appointments: appts };
+    case "apptConfirm": { const a = appts.find((x) => x.id === b.id); if (a) a.status = "confirmed"; return { today: today(), multi: true, appointments: appts }; }
+    case "apptOptions": return { appointmentId: b.id, days: [1, 2, 3, 5, 6, 7, 8, 10, 12].map((n) => ({ date: add(T, n), slots: [{ id: "morning", label: "ช่วงเช้า", start: "08:00", end: "12:00" }, { id: "afternoon", label: "ช่วงบ่าย", start: "13:00", end: "18:00" }] })) };
+    case "apptReschedule": { const a = appts.find((x) => x.id === b.id); if (a) { a.status = "reschedule_requested"; a.request = b.call ? null : { date: String(b.date), time: b.slotId === "morning" ? "08:00–12:00" : "13:00–18:00" }; } return { today: today(), multi: true, appointments: appts }; }
     case "addPerson": return { subject: people[2].subject };
     case "start": return { subject: people[0].subject };
   }

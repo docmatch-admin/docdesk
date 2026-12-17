@@ -142,16 +142,22 @@ export function parseSubject(s: unknown): { kind: "hn"; hn: string } | { kind: "
   return p ? { kind: "p", id: p[1].toLowerCase() } : null;
 }
 
-export type HomeCardId = "meds" | "bp" | "sugar" | "vaccine";
-export const HOME_CARDS: HomeCardId[] = ["meds", "bp", "sugar", "vaccine"];
-/** ลำดับ/เปิดปิดการ์ดหน้าแรกที่คนไข้ตั้ง (ค่าแปลก ๆ ตัดทิ้ง การ์ดที่ขาดต่อท้ายแบบเปิด) */
+export type HomeCardId = "meds" | "lab" | "appt" | "bp" | "sugar" | "vaccine";
+export const HOME_CARDS: HomeCardId[] = ["meds", "lab", "appt", "bp", "sugar", "vaccine"];
+/** ลำดับ/เปิดปิดการ์ดหน้าแรกที่คนไข้ตั้ง (ค่าแปลก ๆ ตัดทิ้ง) · การ์ดที่ยังไม่มีในค่าเดิม (เช่นการ์ดใหม่) แทรกตามตำแหน่งมาตรฐานแบบเปิด */
 export function normalizeHomeCards(v: unknown): { id: HomeCardId; on: boolean }[] {
   const out: { id: HomeCardId; on: boolean }[] = [];
   for (const x of Array.isArray(v) ? v : []) {
     const id = (x as { id?: unknown })?.id;
     if (HOME_CARDS.includes(id as HomeCardId) && !out.some((o) => o.id === id)) out.push({ id: id as HomeCardId, on: (x as { on?: unknown }).on !== false });
   }
-  for (const id of HOME_CARDS) if (!out.some((o) => o.id === id)) out.push({ id, on: true });
+  HOME_CARDS.forEach((id, i) => {
+    if (out.some((o) => o.id === id)) return;
+    // แทรกต่อจากการ์ดมาตรฐานตัวก่อนหน้าที่มีอยู่ ไม่มีเลยใส่หน้าสุด
+    const prev = HOME_CARDS.slice(0, i).reverse().find((p) => out.some((o) => o.id === p));
+    const at = prev ? out.findIndex((o) => o.id === prev) + 1 : 0;
+    out.splice(at, 0, { id, on: true });
+  });
   return out;
 }
 

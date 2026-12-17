@@ -81,7 +81,9 @@ test("subject: hn 9 หลัก หรือ p:uuid เท่านั้น", 
 });
 
 test("การ์ดหน้าแรก: ตัดค่าแปลก เติมการ์ดที่ขาด", () => {
-  assert.deepEqual(R.normalizeHomeCards([{ id: "sugar", on: false }, { id: "zzz" }, { id: "sugar" }]).map((c) => `${c.id}:${c.on}`), ["sugar:false", "meds:true", "bp:true", "vaccine:true"]);
+  assert.deepEqual(R.normalizeHomeCards([{ id: "sugar", on: false }, { id: "zzz" }, { id: "sugar" }]).map((c) => `${c.id}:${c.on}`), ["meds:true", "lab:true", "appt:true", "bp:true", "sugar:false", "vaccine:true"]);
+  // ค่าเดิม 4 การ์ด (ก่อนมีผลแล็บ/นัด): การ์ดใหม่แทรกหลังยา
+  assert.deepEqual(R.normalizeHomeCards([{ id: "bp" }, { id: "meds" }, { id: "sugar" }, { id: "vaccine", on: false }]).map((c) => c.id), ["bp", "meds", "lab", "appt", "sugar", "vaccine"]);
 });
 
 test("คนในสมุด: HN ที่ผูกกับแชท LINE ของบัญชีนี้เท่านั้น คนไข้เองก่อนญาติ + คนที่เพิ่มเอง", async () => {
@@ -141,4 +143,24 @@ test("เริ่มใช้ครั้งแรก: บัญชีที่
   assert.match(r.subject, /^p:/);
   const p = await S.peopleOf("U9");
   assert.equal(p[0].sub, "ฉัน บันทึกเอง");
+});
+
+test("นัดหมาย: เห็นนัดของ HN ที่ผูก · ยืนยันได้ · บัญชีอื่นกดไม่ได้ · ขอให้โทรได้", async () => {
+  state.tables.appointments = [
+    { id: "a1", hn: "000005077", patient_name: "สมใจ รักดี", conversation_id: "conv1", appoint_date: "2026-12-26", time_mode: "slot", time_start: "09:00:00", time_end: "10:00:00", purpose_text: "ฟังผลเลือด", series_label: null, instructions: "งดอาหาร", status: "scheduled", reschedule_request: null },
+    { id: "a2", hn: "000009999", patient_name: "คนอื่น", conversation_id: "conv2", appoint_date: "2026-12-26", time_mode: "exact", time_start: "10:00:00", time_end: null, purpose_text: null, series_label: null, instructions: null, status: "scheduled", reschedule_request: null },
+    { id: "a3", hn: "000005077", patient_name: "สมใจ รักดี", conversation_id: "conv1", appoint_date: "2026-12-01", time_mode: "exact", time_start: "10:00:00", time_end: null, purpose_text: null, series_label: null, instructions: null, status: "scheduled", reschedule_request: null },
+  ];
+  state.tables.appointment_recipients = [];
+  state.tables.appointment_events = [];
+  state.tables.chat_tasks = [];
+  state.tables.messages = [];
+  const d = await S.appointmentsData("U1", NOW);
+  assert.deepEqual(d.appointments.map((a) => [a.id, a.time, a.purpose]), [["a1", "09:00–10:00", "ฟังผลเลือด"]]);
+  await assert.rejects(S.confirmAppointment("U1", "a2", NOW), (e) => e.status === 404);
+  const r = await S.confirmAppointment("U1", "a1", NOW);
+  assert.equal(r.appointments[0].status, "confirmed");
+  await S.requestReschedule("U1", { id: "a1", call: true }, NOW);
+  assert.equal(state.tables.appointments[0].status, "reschedule_requested");
+  assert.equal(state.tables.chat_tasks.length, 1);
 });

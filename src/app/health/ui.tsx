@@ -103,7 +103,7 @@ export function Btn({ children, onClick, sec, disabled, type = "button" }: { chi
 }
 
 export type NavTab = "home" | "meds" | "vitals" | "history" | "me";
-export function Nav({ active, go }: { active: NavTab; go: (t: NavTab) => void }) {
+export function Nav({ active, go }: { active: NavTab | null; go: (t: NavTab) => void }) {
   const items: [NavTab, string, string][] = [["home", "home", "วันนี้"], ["meds", "pill", "ยา"], ["vitals", "heart", "ค่าสุขภาพ"], ["history", "clock", "ประวัติ"], ["me", "user", "ฉัน"]];
   return (
     <nav className={s.nav} aria-label="เมนูหลัก">

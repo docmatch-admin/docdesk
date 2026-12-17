@@ -1473,3 +1473,84 @@ export async function attendanceSummary(range: AttendanceRange, now = Date.now()
   const purposeNames = new Map(((purposes ?? []) as { id: string; name: string }[]).map((p) => [p.id, p.name]));
   return summarizeAttendance((data ?? []) as AttendanceRow[], { range, today, target: settings.attendance_target, purposeNames });
 }
+
+// ---------------------------------------------------------------------------
+// สมุดสุขภาพ (LIFF /health): ยืนยัน / ขอเลื่อนนัดจากหน้าเว็บ · กฎเดียวกับปุ่มในแชท (handleAppointmentPostback)
+// ไม่ส่งข้อความตอบในแชท (ไม่กินโควตา) แต่บันทึกในแชทให้เจ้าหน้าที่เห็นว่าคนไข้กดจากสมุดสุขภาพ
+// ---------------------------------------------------------------------------
+export class LiffAppointmentError extends Error {
+  status: number;
+  constructor(message: string, status = 400) { super(message); this.status = status; }
+}
+
+/** นัดนี้บัญชี LINE นี้กดได้ไหม: ต้องเป็นแชทที่รับข้อความของนัด (คนไข้/ญาติ/บัญชีที่สแกนเพิ่ม) · คืนแชทที่ใช้ */
+async function liffTarget(appointmentId: string, conversationIds: string[], now: number) {
+  const appt = await loadAppointment(appointmentId);
+  const allowed = appt ? (await recipientIds(appt)).find((c) => conversationIds.includes(c)) : undefined;
+  if (!appt || !allowed) throw new LiffAppointmentError("ไม่พบนัดนี้ในบัญชี LINE ของคุณ", 404);
+  if (!OPEN_STATUSES.includes(appt.status) || isPast(appt, now)) throw new LiffAppointmentError("นัดนี้ปิดแล้ว ติดต่อคลินิกทางแชทได้เลย", 409);
+  const info = await conversationInfo(allowed);
+  const relation = (await rolesForHn(appt.hn, [allowed])).get(allowed) ?? (appt.conversation_id === allowed ? "patient" : "relative");
+  return { appt, conversationId: allowed, info, who: { conversation_id: allowed, account: info?.displayName ?? null, relation, via: "health_book" } };
+}
+
+const liffNote = async (conversationId: string, body: string) => {
+  await insertSystemMessage(conversationId, { direction: "in", body: `[สมุดสุขภาพ] ${body}`, language: "th" });
+};
+
+export async function liffConfirmAppointment(appointmentId: string, conversationIds: string[], now = Date.now()) {
+  const { appt, conversationId, info, who } = await liffTarget(appointmentId, conversationIds, now);
+  if (appt.status === "confirmed") return { status: "confirmed" };
+  await supabaseAdmin().from("appointments").update({ status: "confirmed", updated_at: nowIso() }).eq("id", appt.id);
+  await logAppointmentEvent(appt.id, "confirmed", "customer", { channel: info?.channelType ?? "line", detail: who });
+  await liffNote(conversationId, `ยืนยันนัด ${thaiShortDate(appt.appoint_date)} ${timeShort(appt)} น.`);
+  return { status: "confirmed" };
+}
+
+/** วันและช่วงเวลาที่เลือกเลื่อนได้ (ชุดเดียวกับปุ่มเลือกวันในแชท: 12 วันเปิดถัดไป ไม่รวมวันนี้และวันนัดเดิม) */
+export async function liffRescheduleOptions(appointmentId: string, conversationIds: string[], now = Date.now()) {
+  const { appt } = await liffTarget(appointmentId, conversationIds, now);
+  const today = bangkokToday(now);
+  const schedule = await loadClinicSchedule(today, addDays(today, 60));
+  const days = rescheduleDays(today, appt.appoint_date, schedule).map((date) => ({
+    date, slots: slotsForDate(date, schedule).map((s) => ({ id: s.slot_id, label: s.label, start: s.start, end: s.end })),
+  })).filter((d) => d.slots.length);
+  return { appointmentId: appt.id, days };
+}
+
+/** ส่งคำขอเลื่อน: เลือกวัน+ช่วงเวลา (รอเจ้าหน้าที่อนุมัติ) หรือให้เจ้าหน้าที่โทร · บันทึกเหมือนกดในแชททุกอย่าง */
+export async function liffRequestReschedule(appointmentId: string, conversationIds: string[], pick: { date?: unknown; slotId?: unknown; call?: unknown }, now = Date.now()) {
+  const { appt, conversationId, info, who } = await liffTarget(appointmentId, conversationIds, now);
+  const db = supabaseAdmin();
+  const was = `${thaiShortDate(appt.appoint_date)} ${timeShort(appt)} น.`;
+  const staffTask = async (text: string, push: string) => {
+    await db.from("chat_tasks").insert({ conversation_id: conversationId, text, done: false });
+    if (info && info.status !== "open") await db.from("conversations").update({ status: "open" }).eq("id", conversationId);
+    await sendPushToStaff(null, { title: "📅 คนไข้ขอเลื่อนนัด", body: push, url: "/appointments" }).catch((e) => console.error("reschedule push failed", e));
+  };
+  if (pick.call === true) {
+    await db.from("appointments").update({ status: "reschedule_requested", called_at: null, called_by: null, updated_at: nowIso() }).eq("id", appt.id);
+    await logAppointmentEvent(appt.id, "reschedule_requested", "customer", { channel: info?.channelType ?? "line", detail: { ...who, call: true } });
+    await liffNote(conversationId, `ขอเลื่อนนัด ${was} ให้เจ้าหน้าที่โทร`);
+    await staffTask(`เลื่อนนัด: คนไข้ขอเลื่อนนัด ${was} — โทรนัดวันใหม่`, "คนไข้ขอให้โทรนัดวันใหม่ 1 รายการ");
+    return { status: "reschedule_requested", request: null };
+  }
+  const date = typeof pick.date === "string" && parseDate(pick.date) ? pick.date : null;
+  const today = bangkokToday(now);
+  if (!date || date <= today || date === appt.appoint_date) throw new LiffAppointmentError("เลือกวันใหม่อีกครั้ง");
+  const schedule = await loadClinicSchedule(date, date);
+  const slot = slotsForDate(date, schedule).find((s) => s.slot_id === pick.slotId);
+  if (!slot) throw new LiffAppointmentError("ช่วงเวลานี้ไม่เปิดแล้ว เลือกใหม่อีกครั้ง", 409);
+  const request: RescheduleRequest = { date, slot_id: slot.slot_id, time_start: slot.start, time_end: slot.end, requested_at: nowIso(), conversation_id: conversationId };
+  const { error } = await db.from("appointments").update({ status: "reschedule_requested", reschedule_request: request, called_at: null, called_by: null, updated_at: nowIso() }).eq("id", appt.id);
+  if (error) {
+    console.error("reschedule_request save failed", error.code);
+    await db.from("appointments").update({ status: "reschedule_requested", called_at: null, called_by: null, updated_at: nowIso() }).eq("id", appt.id);
+  }
+  const timeText = timeRange(slot.start, slot.end);
+  await logAppointmentEvent(appt.id, "reschedule_requested", "customer", { channel: info?.channelType ?? "line", detail: { ...who, requested: { date, slot_id: slot.slot_id, time: `${slot.start}–${slot.end}` } } });
+  const want = `${thaiShortDate(date)} ${timeText} น.`;
+  await liffNote(conversationId, `ขอเลื่อนนัด ${was} เป็น ${want}`);
+  await staffTask(`เลื่อนนัด: คนไข้ขอเลื่อนจาก ${was} เป็น ${want} — กดอนุมัติในรายละเอียดนัด`, `คนไข้ขอเลื่อนนัดเป็น ${want}`);
+  return { status: "reschedule_requested", request };
+}
