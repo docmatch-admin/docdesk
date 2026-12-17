@@ -2270,9 +2270,10 @@ button.lab-card { cursor: pointer; }
 .appt-card-btn { flex: 1; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
 .appt-card-btn.danger { color: var(--danger-ink); }
 @media (max-width: 899px) { .appt-card-btn { height: 44px; border-radius: 10px; font-size: 14px; } .appt-side-title, .appt-side-add.link-btn { font-size: 13px; } }
-.lab-latest { border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: row; align-items: center; gap: 8px; color: var(--ink); }
+.lab-latest { border: 1px solid var(--line); border-radius: 12px; padding: 8px 8px 8px 12px; min-height: 48px; display: flex; flex-direction: row; align-items: center; gap: 8px; color: var(--ink); }
 .lab-latest-label { font-size: 12px; font-weight: 600; color: var(--muted-strong); }
-.lab-latest-date { font-size: 13px; flex: 1; min-width: 0; }
+.lab-latest-date { font-size: 14px; font-weight: 600; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lab-latest-pdf { flex-shrink: 0; min-height: 32px; border-radius: 8px; padding: 0 12px; font-size: 13px; font-weight: 600; }
 .lab-latest-status { font-size: 12px; color: var(--muted-strong); }
 .lab-latest-status.sent { color: var(--success-ink); }
 .lab-latest-status.failed { color: var(--danger-ink); }

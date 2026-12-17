@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Icon } from "../icons";
 import { chatBundle } from "@/lib/chat-bundle";
 import { NOTIFY_LABEL, type LabResult } from "@/lib/lab-results-rules";
 
@@ -32,11 +33,11 @@ export function LabResultsBlock({ conversationId, blurred }: { conversationId: s
   const warn = r.notify_status === "sent" || r.notify_status === "skipped" ? null : NOTIFY_LABEL[r.notify_status];
   return (
     <div className={`lab-latest ${blurred ? "sensitive-blur" : ""}`}>
-      <span className="lab-latest-label">ผลแล็บล่าสุด</span>
-      <span className="lab-latest-date">{day}{r.version_number > 1 ? " · ฉบับแก้ไข" : ""}</span>
+      <span className="lab-latest-label">ผลแล็บ</span>
+      <span className="lab-latest-date">{day}{r.version_number > 1 ? " · แก้ไข" : ""}</span>
       {warn && <span className={`lab-latest-status ${r.notify_status}`} title={r.notify_error ?? undefined}>{warn}</span>}
       {r.pdf_path
-        ? <a className="link-btn" href={`/api/lab-results/${r.id}/pdf`} target="_blank" rel="noopener noreferrer">ดู PDF</a>
+        ? <a className="btn outline small lab-latest-pdf" href={`/api/lab-results/${r.id}/pdf`} target="_blank" rel="noopener noreferrer"><Icon name="file" size={15} />ดู PDF</a>
         : <span className="lab-latest-status">ยังไม่มีไฟล์</span>}
     </div>
   );
