@@ -1,9 +1,9 @@
 import { supabaseAdmin } from "./supabase/admin";
 import { hnVariants, normalizeHn } from "./patient-link-store";
 import { bangkokClock, bangkokToday } from "./appointment-rules";
-import { thresholds } from "./health-book-store";
+import { bodyOf, thresholds } from "./health-book-store";
 import {
-  bpLevel, cleanHisText, isDate, isTime, levelLabel, mergeThresholds, normalizeDrugName, shortHn, subjectOfHn, sugarLevel,
+  bpLevel, cleanHisText, isDate, parseHeight, isTime, levelLabel, mergeThresholds, normalizeDrugName, shortHn, subjectOfHn, sugarLevel,
   type MedLite, type Thresholds, type VitalLevel,
 } from "./health-book-rules";
 import {
@@ -398,6 +398,7 @@ export function clinicVitalsText(v: { bps?: number | null; bpd?: number | null; 
   return parts.length ? parts.join(" · ") : null;
 }
 export interface BookVisit { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; vitals: string | null; lines: VisitDrugLine[]; review: VisitReview; pending: boolean }
+export interface BookBody { heightCm: number | null; estimate: number | null }
 export interface BookLab { id: string; date: string | null; notifiedAt: string | null; viewedAt: string | null; hasPdf: boolean; values: "done" | "review" | "failed" | null }
 
 function hnOrThrow(raw: unknown): string {
@@ -466,6 +467,7 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
     labs: ((labs ?? []) as { id: string; order_datetime: string | null; notified_at: string | null; first_viewed_at: string | null; pdf_path: string | null; values_status: "done" | "review" | "failed" | null }[])
       .map((l) => ({ id: l.id, date: l.order_datetime, notifiedAt: l.notified_at, viewedAt: l.first_viewed_at, hasPdf: !!l.pdf_path, values: l.values_status })),
     thresholds: t,
+    body: await bodyOf(subjectOfHn(hn), hn),
   };
 }
 export type PatientBook = Awaited<ReturnType<typeof patientBook>>;
@@ -688,4 +690,15 @@ export async function panelData(staffId: string, conversationId: string, now = D
     lab: b.labs[0] ? { date: b.labs[0].date, sentAt: b.labs[0].notifiedAt, viewedAt: b.labs[0].viewedAt } : null,
     meds: b.meds.map((m) => ({ name: m.name, usage: m.usage, source: m.source, remind: m.remind, prn: m.prn })),
   };
+}
+
+/** เจ้าหน้าที่แก้ส่วนสูงของคนไข้ (ว่าง = ล้างค่า) */
+export async function saveStaffHeight(staffId: string, rawHn: unknown, b: Record<string, unknown>) {
+  const hn = hnOrThrow(rawHn);
+  const subject = subjectOfHn(hn);
+  if (b.height === "" || b.height === null) { await db().from("hb_body").delete().eq("subject", subject); return; }
+  const h = parseHeight(b.height);
+  if (h == null) throw new HbStaffError("ส่วนสูงต้องอยู่ระหว่าง 50–250 ซม.");
+  const { error } = await db().from("hb_body").upsert({ subject, height_cm: h, updated_by: `staff:${staffId}`, updated_at: new Date().toISOString() }, { onConflict: "subject" });
+  if (error) throw new HbStaffError("บันทึกไม่สำเร็จ", 500);
 }

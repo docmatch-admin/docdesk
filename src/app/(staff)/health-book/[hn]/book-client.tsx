@@ -94,6 +94,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
             <div style={{ flex: 1, minWidth: 0 }}>
               <h1>{book.name} <span className="muted">{subtitle}</span></h1>
               <div className="muted small" style={{ marginTop: 4 }}>{accountsText}</div>
+              <HeightEdit hn={hn} body={book.body} onSaved={(b) => { setBook(b); flash("บันทึกส่วนสูงแล้ว"); }} />
             </div>
             {canChat && chatId && <Link className="btn ghost" href={`/inbox?c=${chatId}`}><Icon name="chat" size={16} />เปิดแชท</Link>}
           </div>
@@ -541,3 +542,28 @@ function Chart({ list, kind, t, from, days, picked, onPick }: { list: BookVital[
   );
 }
 
+
+/** ส่วนสูงของคนไข้: แสดง/แก้ (ว่าง = ล้าง) · ถ้ายังไม่กรอกแสดงค่าประมาณจากน้ำหนักและ BMI ของคลินิก */
+function HeightEdit({ hn, body, onSaved }: { hn: string; body: PatientBook["body"]; onSaved: (b: PatientBook) => void }) {
+  const [v, setV] = useState(body.heightCm != null ? String(body.heightCm) : "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { setV(body.heightCm != null ? String(body.heightCm) : ""); }, [body.heightCm]);
+  const dirty = v.trim() !== (body.heightCm != null ? String(body.heightCm) : "");
+  const save = async () => {
+    setBusy(true); setErr(null);
+    const r = await fetch(`/api/health-book/staff/${encodeURIComponent(hn)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "height", height: v.trim() }) }).catch(() => null);
+    const j = r ? await r.json().catch(() => null) : null;
+    setBusy(false);
+    if (r?.ok && j) onSaved(j); else setErr(j?.error ?? "บันทึกไม่สำเร็จ");
+  };
+  return (
+    <form className="hb-height" onSubmit={(e) => { e.preventDefault(); if (dirty && !busy) save(); }}>
+      <label className="small" htmlFor="hb-height-in">ส่วนสูง</label>
+      <input id="hb-height-in" inputMode="decimal" value={v} placeholder={body.estimate ? `ประมาณ ${body.estimate}` : "ซม."} onChange={(e) => setV(e.target.value)} aria-label="ส่วนสูง (ซม.)" />
+      <span className="muted small">ซม.</span>
+      {dirty && <button type="submit" className="btn small" disabled={busy}>บันทึก</button>}
+      {err && <span className="small" style={{ color: "var(--danger-ink)" }} role="alert">{err}</span>}
+    </form>
+  );
+}

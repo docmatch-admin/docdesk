@@ -15,7 +15,7 @@ interface DoseItem { medId: string; name: string; dose: string | null; taken: bo
 interface Slot { time: string; label: string; meal: "before" | "after" | null; items: DoseItem[]; state: "done" | "now" | "next"; doneAt: string | null }
 interface Vital { id: string; kind: "bp" | "sugar"; sys: number | null; dia: number | null; pulse: number | null; glucose: number | null; meal: "before" | "after" | null; at: string; source: string; level: Level; label: string; mine: boolean }
 interface Home {
-  people: Person[]; prefs: Prefs; active: Person | null; isNew: boolean; today?: string; clock?: string; slots?: Slot[]; takenCount?: number; doseCount?: number;
+  people: Person[]; prefs: Prefs; active: Person | null; body?: { heightCm: number | null; estimate: number | null }; isNew: boolean; today?: string; clock?: string; slots?: Slot[]; takenCount?: number; doseCount?: number;
   hasMeds?: boolean; bp?: Vital | null; sugar?: Vital | null; vaccine?: { name: string; doseNo: number; due: string } | null;
   lab?: { id: string; date: string; isNew: boolean; watch: number } | null; appt?: { date: string; time: string; purpose: string } | null;
 }
@@ -229,6 +229,7 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
             <div className={s.kv}><span>ชื่อ</span><b>{home.active.name}</b></div>
             {home.active.hn ? <div className={s.kv}><span>HN</span><b>{shortHn(home.active.hn)}</b></div> : null}
           </div>
+          <HeightField ctx={ctx} subject={home.active.subject} body={home.body} />
           <p className={`${s.sm} ${s.muted}`} style={{ margin: "12px 0 0" }}>ต้องการแก้ชื่อหรือเบอร์โทร แจ้งเจ้าหน้าที่ทางแชทได้เลย</p>
         </InfoSheet>
       ) : null}
@@ -1223,5 +1224,31 @@ function RescheduleSheet({ ctx, appt, today, onClose, onDone }: { ctx: Ctx; appt
         <div style={{ textAlign: "center", marginTop: 12 }}><button type="button" className={s.link} disabled={busy} onClick={() => send(true)}>ไม่สะดวกวันไหนเลย ให้เจ้าหน้าที่โทร</button></div>
       </div>
     </>
+  );
+}
+
+/** ส่วนสูง: คนไข้กรอกเอง (ว่าง = ล้าง) · ยังไม่กรอก = แสดงค่าประมาณจากน้ำหนัก/BMI ที่คลินิกวัด */
+function HeightField({ ctx, subject, body }: { ctx: Ctx; subject: string; body?: { heightCm: number | null; estimate: number | null } }) {
+  const [saved, setSaved] = useState(body ?? { heightCm: null, estimate: null });
+  const [v, setV] = useState(body?.heightCm != null ? String(body.heightCm) : "");
+  const [busy, setBusy] = useState(false);
+  const dirty = v.trim() !== (saved.heightCm != null ? String(saved.heightCm) : "");
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = ctx.demo ? { heightCm: v.trim() ? Number(v) : null, estimate: null } : await ctx.api<{ heightCm: number | null; estimate: number | null }>("setHeight", { subject, height: v.trim() });
+      setSaved(r); setV(r.heightCm != null ? String(r.heightCm) : ""); ctx.flash("บันทึกส่วนสูงแล้ว");
+    } catch (e) { ctx.fail(e); }
+    setBusy(false);
+  };
+  return (
+    <div style={{ marginTop: 14 }}>
+      <label className={s.flabel} htmlFor="hb-h">ส่วนสูง (ซม.)</label>
+      <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+        <input id="hb-h" className={s.input} inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} placeholder={saved.estimate ? `ประมาณ ${saved.estimate}` : "เช่น 165"} />
+        {dirty ? <button type="button" className={s.pill} disabled={busy} onClick={save}>บันทึก</button> : null}
+      </div>
+      {saved.heightCm == null && saved.estimate ? <div className={`${s.xs} ${s.muted}`} style={{ marginTop: 6 }}>ประมาณจากน้ำหนักและ BMI ที่คลินิกวัดล่าสุด กรอกค่าจริงเพื่อให้ตรงขึ้น</div> : null}
+    </div>
   );
 }

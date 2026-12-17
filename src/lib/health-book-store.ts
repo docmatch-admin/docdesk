@@ -7,8 +7,8 @@ import { usageText } from "./health-book-staff-rules";
 import { patientLabValues, watchCount } from "./lab-values-store";
 import { LiffAppointmentError, liffConfirmAppointment, liffRequestReschedule, liffRescheduleOptions } from "./appointment-store";
 import {
-  bpLevel, checkBp, checkSugar, daySlots, medActiveOn, isDate, isTime, levelLabel, mealText, mergeThresholds, normalizeDrugName, normalizeHomeCards, parseSubject,
-  shortHn, subjectOfHn, subjectOfPerson, sugarLevel, type LogLite, type MedLite, type Thresholds, type VitalLevel,
+  bmiFrom, bpLevel, checkBp, checkSugar, daySlots, medActiveOn, isDate, isTime, levelLabel, mealText, mergeThresholds, normalizeDrugName, normalizeHomeCards, parseSubject,
+  heightFromBmi, parseHeight, shortHn, subjectOfHn, subjectOfPerson, sugarLevel, type LogLite, type MedLite, type Thresholds, type VitalLevel,
 } from "./health-book-rules";
 
 /**
@@ -195,6 +195,33 @@ function nextDose(list: VaccineView[], today: string) {
   return best;
 }
 
+/** ส่วนสูงของสมุดนี้: ค่าที่กรอก (heightCm) หรือประมาณจากน้ำหนัก/BMI ล่าสุดของคลินิก (estimate) */
+export async function bodyOf(subject: string, hn: string | null): Promise<{ heightCm: number | null; estimate: number | null }> {
+  const db = supabaseAdmin();
+  const { data } = await db.from("hb_body").select("height_cm").eq("subject", subject).maybeSingle();
+  const h = (data as { height_cm: number | string } | null)?.height_cm;
+  if (h != null) return { heightCm: Number(h), estimate: null };
+  if (!hn) return { heightCm: null, estimate: null };
+  const { data: v } = await db.from("his_visit_cache").select("bw, bmi").eq("hn", hn).not("bw", "is", null).not("bmi", "is", null).order("visit_date", { ascending: false }).limit(1);
+  const r = ((v ?? []) as { bw: number | string; bmi: number | string }[])[0];
+  return { heightCm: null, estimate: r ? heightFromBmi(Number(r.bw), Number(r.bmi)) : null };
+}
+
+/** คนไข้กรอก/แก้/ล้างส่วนสูงของตัวเองหรือคนในสมุด (ว่าง = ล้าง) */
+export async function setHeight(userId: string, b: Record<string, unknown>) {
+  const p = await personFor(userId, b.subject);
+  const db = supabaseAdmin();
+  if (b.height === "" || b.height === null) {
+    await db.from("hb_body").delete().eq("subject", p.subject);
+  } else {
+    const h = parseHeight(b.height);
+    if (h == null) throw new HbError("ส่วนสูงต้องอยู่ระหว่าง 50–250 ซม.");
+    const { error } = await db.from("hb_body").upsert({ subject: p.subject, height_cm: h, updated_by: "patient", updated_at: new Date().toISOString() }, { onConflict: "subject" });
+    if (error) throw new HbError("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", 500);
+  }
+  return bodyOf(p.subject, p.hn);
+}
+
 export async function homeData(userId: string, subject?: unknown, now = Date.now()) {
   const [{ people, convIds }, prefs, t] = await Promise.all([lineAccount(userId), prefsOf(userId), thresholds()]);
   if (!people.length) return { people, prefs, active: null, isNew: true };
@@ -218,7 +245,7 @@ export async function homeData(userId: string, subject?: unknown, now = Date.now
   const slots = daySlots(meds, logs, day, clock);
   const vaccines = ((vax ?? []) as Parameters<typeof viewVax>[0][]).map(viewVax);
   return {
-    people, prefs, active: want, isNew: false, today: day, clock,
+    people, prefs, active: want, isNew: false, today: day, clock, body: await bodyOf(want.subject, want.hn),
     slots, takenCount: slots.reduce((n, s) => n + s.items.filter((i) => i.taken).length, 0), doseCount: slots.reduce((n, s) => n + s.items.length, 0),
     hasMeds: (everMeds ?? 0) > 0,
     bp: (bp ?? [])[0] ? viewVital((bp as VitalRow[])[0], t) : null,
@@ -547,7 +574,7 @@ export async function visitData(userId: string, subject: unknown, vn: unknown, n
   return {
     vn: v.vn, date: v.visit_date, time: (v.visit_time ?? "").slice(0, 5) || null, doctor: v.doctor_name, diagnosis: v.diagnosis,
     bp: bp ? `${bp.sys}/${bp.dia}` : null,
-    weight: v.bw != null ? Number(v.bw) : null, bmi: v.bmi != null ? Number(v.bmi) : null, temp: v.temp != null ? Number(v.temp) : null,
+    weight: v.bw != null ? Number(v.bw) : null, bmi: v.bmi != null ? Number(v.bmi) : v.bw != null ? bmiFrom(Number(v.bw), (await bodyOf(p.subject, p.hn)).heightCm) : null, temp: v.temp != null ? Number(v.temp) : null,
     drugs: ((drugs ?? []) as { id: string; name: string; dose: string | null; times: string[]; meal: "before" | "after" | null }[]).map((d) => ({ id: d.id, name: d.name, usage: [d.dose, d.times?.length ? `วันละ ${d.times.length} ครั้ง` : null, mealText(d.meal)].filter(Boolean).join(" ") })),
     labs: ((labs ?? []) as { id: string; order_datetime: string }[]).map((l) => ({ id: l.id, date: l.order_datetime.slice(0, 10) })),
     appointment: await nextAppointment(p.hn, now),

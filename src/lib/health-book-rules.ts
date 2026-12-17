@@ -189,3 +189,23 @@ export const thMonthYear = (day: string) => {
   const [y, m] = day.slice(0, 7).split("-").map(Number);
   return `${TH_MONTHS_FULL[m - 1]} ${y + 543}`;
 };
+
+/** ส่วนสูง (ซม.) ที่ตรวจแล้ว: 50–250 · คืน null ถ้าไม่ใช่ตัวเลขในช่วงนี้ (ว่าง = ล้างค่า ไม่ผ่านฟังก์ชันนี้) */
+export function parseHeight(v: unknown): number | null {
+  const n = typeof v === "number" ? v : typeof v === "string" && /^\s*\d{2,3}(\.\d)?\s*$/.test(v) ? Number(v) : NaN;
+  return Number.isFinite(n) && n >= 50 && n <= 250 ? Math.round(n * 10) / 10 : null;
+}
+
+/** ส่วนสูงประมาณ (ซม., ปัดจำนวนเต็ม) จากน้ำหนักและ BMI ที่คลินิกวัด: √(กก. ÷ BMI) × 100 · ค่าผิดปกติ = null */
+export function heightFromBmi(weightKg: number | null | undefined, bmi: number | null | undefined): number | null {
+  if (!weightKg || !bmi || weightKg <= 0 || bmi <= 0) return null;
+  const h = Math.round(Math.sqrt(weightKg / bmi) * 100);
+  return h >= 50 && h <= 250 ? h : null;
+}
+
+/** BMI (ทศนิยม 1 ตำแหน่ง) จากน้ำหนักและส่วนสูงที่กรอก */
+export function bmiFrom(weightKg: number | null | undefined, heightCm: number | null | undefined): number | null {
+  if (!weightKg || !heightCm || weightKg <= 0 || heightCm <= 0) return null;
+  const b = weightKg / (heightCm / 100) ** 2;
+  return b >= 5 && b <= 100 ? Math.round(b * 10) / 10 : null;
+}

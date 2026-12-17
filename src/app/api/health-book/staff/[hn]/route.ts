@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAppointmentStaff } from "@/lib/auth";
-import { addStaffMed, HbStaffError, markNoMeds, patientBook, recordVisitMed, reopenVisit, saveStaffVaccine, updateStaffMed } from "@/lib/health-book-staff";
+import { addStaffMed, HbStaffError, markNoMeds, patientBook, recordVisitMed, reopenVisit, saveStaffHeight, saveStaffVaccine, updateStaffMed } from "@/lib/health-book-staff";
 
 export const runtime = "nodejs";
 
@@ -35,6 +35,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ hn: str
       case "reopen": await reopenVisit(hn, b.vn); break;
       case "addMed": await addStaffMed(user.id, hn, b); break;
       case "updateMed": await updateStaffMed(user.id, hn, b); break;
+      case "height": await saveStaffHeight(user.id, hn, b); break;
       case "vaccine": await saveStaffVaccine(user.id, hn, b); break;
       default: return NextResponse.json({ error: "ไม่รู้จักคำสั่งนี้" }, { status: 400 });
     }
