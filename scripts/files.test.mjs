@@ -59,10 +59,10 @@ test("LINE การ์ดไฟล์: ปุ่มเปิดไฟล์ด�
   assert.deepEqual(button.action, { type: "uri", label: "เปิดไฟล์", uri: "https://app.test/api/media/out/m1/a.pdf?v=file" });
   const texts = card.contents.body.contents.map((c) => c.text);
   assert.ok(texts.includes("ผลแล็บ.pdf"));
-  assert.match(texts.at(-1), /150 KB · เปิดได้ถึง 11 พ\.ย\. 69/);
+  assert.match(texts.at(-1), /150 KB · เปิดได้ถึง 11\/11\/69/);
   const en = lineFileCard({ url: "https://x", name: "a.pdf", expiresAt: new Date("2026-11-11T05:00:00Z"), language: "en" });
   assert.equal(en.contents.footer.contents[0].action.label, "Open file");
-  assert.match(en.contents.body.contents.at(-1).text, /^Available until 11 Nov 2026$/);
+  assert.match(en.contents.body.contents.at(-1).text, /^Available until 11\/11\/2026$/);
 });
 
 // ---- Meta: รับไฟล์ ----

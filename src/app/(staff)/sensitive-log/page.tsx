@@ -1,10 +1,11 @@
+import { dmyTimeAt } from "@/lib/date-format";
 import { redirect } from "next/navigation";
 import { getStaffContext } from "@/lib/auth";
 import { contactName, type ContactNameFields } from "@/lib/patient-name";
 import { supabaseServer } from "@/lib/supabase/server";
 
 const ACTION: Record<string, string> = { open: "เปิดแชท", reveal: "กดแสดงข้อความ", export: "ส่งออก", untag: "เอาออกจากแชทลับ" };
-const timeTh = (iso: string) => new Date(iso).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Bangkok" });
+const timeTh = (iso: string) => dmyTimeAt(iso);
 
 interface Row {
   id: number;

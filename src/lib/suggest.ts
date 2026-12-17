@@ -1,3 +1,4 @@
+import { dmyAt } from "./date-format";
 import { callModel, embed } from "./ai";
 import {
   bookingCalendar, bookingOption, decideBooking, findUnavailableRequest, hasBookingSignal, localToday, maskBookingPii,
@@ -43,7 +44,7 @@ interface ExampleHit { id: string; question: string; answer: string; starred: bo
 interface MsgRow { id: string; direction: "in" | "out"; sender_type: string; body: string; body_th: string | null; created_at: string; media_type?: string | null; file_name?: string | null }
 
 const thDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit", timeZone: "Asia/Bangkok" });
+  dmyAt(iso);
 
 /** ข้อความลูกค้าชุดล่าสุดที่ยังไม่ได้ตอบ (ภาษาไทย) */
 export function pendingCustomerText(msgs: MsgRow[]): { text: string; lastId: string | null } {

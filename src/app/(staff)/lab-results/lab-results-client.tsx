@@ -1,5 +1,6 @@
 "use client";
 
+import { dmyAt, dmyTimeAt } from "@/lib/date-format";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../icons";
@@ -9,20 +10,16 @@ import { LAB_PAGE_SIZE, LAB_TABS, labPageNumbers, lastLabPage, NOTIFY_LABEL, par
 interface SyncInfo { last_ok_at: string | null; last_run_at: string | null; last_error: string | null }
 interface GroupInfo { group_id?: string | null; candidate_id?: string | null; candidate_at?: string | null }
 
-const dateTh = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("th-TH", { dateStyle: "medium", timeZone: "Asia/Bangkok" }) : "–");
+const dateTh = (iso: string | null) => (iso ? dmyAt(iso) : "–");
 export const whenTh = (iso: string | null) => {
   if (!iso) return "–";
   const t = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Bangkok" }).format(new Date(iso));
   return `${dateTh(iso)} ${t}`;
 };
-/** ในตาราง: "17 พ.ย. 14:50" (ปีปัจจุบันไม่แสดงปี) ให้อยู่บรรทัดเดียว */
+/** ในตาราง: "17/11/69 14:50" ให้อยู่บรรทัดเดียว */
 const shortTh = (iso: string | null) => {
   if (!iso) return "–";
-  const d = new Date(iso);
-  const sameYear = d.getFullYear() === new Date().getFullYear();
-  const day = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", ...(sameYear ? {} : { year: "2-digit" }), timeZone: "Asia/Bangkok" }).format(d);
-  const t = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Bangkok" }).format(d);
-  return `${day} ${t}`;
+  return dmyTimeAt(iso);
 };
 /** คำขอนัดฟังผลจากคนไข้ (LIFF) ที่รอเจ้าหน้าที่ลงนัด */
 export interface HearingRequestView { id: string; conversation_id: string; date: string; time: string; when: string }

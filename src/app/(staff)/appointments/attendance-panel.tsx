@@ -1,5 +1,6 @@
 "use client";
 
+import { dmy } from "@/lib/date-format";
 import { useEffect, useState } from "react";
 import type { AttendanceRange, AttendanceSummary } from "@/lib/attendance-rules";
 import { thaiShortDate } from "@/lib/appointment-rules";
@@ -10,9 +11,8 @@ const PREV_LABEL: Record<AttendanceRange, string> = { "7": "7 วันก่อ
 const WEEKDAY = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 const weekday = (d: string) => WEEKDAY[new Date(`${d}T12:00:00Z`).getUTCDay()];
 const BAR_MAX_PX = 64;
-const MONTH = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 /** "15 ธ.ค." (ตามแบบ: ไม่มีวันในสัปดาห์และปี) */
-const dayMonth = (d: string) => `${Number(d.slice(8, 10))} ${MONTH[Number(d.slice(5, 7)) - 1]}`;
+const dayMonth = (d: string) => dmy(d);
 /** ชื่อเหตุผลนัดแบบสั้นให้อยู่บรรทัดเดียว: "โรคเรื้อรัง-รับยาต่อเนื่อง" → "โรคเรื้อรัง" · วัคซีน → "วัคซีน เข็ม 4/5" */
 const shortPurpose = (purpose: string, series: string | null) =>
   /วัคซีน/.test(purpose) ? `วัคซีน${series ? ` ${series}` : ""}` : purpose.split(/\s*-\s*/)[0] + (series ? ` ${series}` : "");

@@ -1,3 +1,4 @@
+import { dmy } from "./date-format";
 import { doseGiven, englishDate, thaiFullDate, thaiMediumDate, thaiClock, type Appointment } from "./appointment-rules";
 
 /**
@@ -83,8 +84,7 @@ const issuedTime = (iso: string, lang: SlipLang) => {
   const date = `${get("year")}-${get("month")}-${get("day")}`;
   const hm = `${get("hour").replace(/^24/, "00")}:${get("minute")}`;
   if (lang === "en") return `${englishShortDate(date)} ${hm}`;
-  const [, , short] = thaiMediumDate(date).split(" ");
-  return `${Number(date.slice(8, 10))} ${short} ${Number(date.slice(0, 4)) + 543} ${hm} น.`;
+  return `${dmy(date)} ${hm} น.`;
 };
 
 /** ข้อความที่แปลได้ของนัดนี้ (ต้นฉบับไทย) ส่งไปแปลเฉพาะชุดนี้ */

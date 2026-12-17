@@ -1,5 +1,6 @@
 "use client";
 
+import { dmy, my } from "@/lib/date-format";
 import { tagLabel } from "@/lib/sensitive-rules";
 import { useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
@@ -13,9 +14,7 @@ const shiftDays = (days: number) => bangkokDay(new Date(Date.now() - days * DAY)
 const defaultRange = (unit: ReportUnit) => ({ from: unit === "day" ? shiftDays(29) : `${shiftDays(335).slice(0, 7)}-01`, to: shiftDays(0) });
 
 const bucketLabel = (bucket: string, unit: ReportUnit) =>
-  new Date(`${bucket}T00:00:00Z`).toLocaleDateString("th-TH", unit === "day"
-    ? { day: "numeric", month: "short", timeZone: "UTC" }
-    : { month: "short", year: "2-digit", timeZone: "UTC" });
+  unit === "day" ? dmy(bucket) : my(bucket);
 
 export function ReportsClient() {
   const sb = useMemo(() => supabaseBrowser(), []);

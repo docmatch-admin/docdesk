@@ -1,3 +1,4 @@
+import { dmy } from "./date-format";
 /**
  * รูปแบบเวลาเดียวทั้งระบบ: "HH:mm" (เลขสองหลัก คั่นด้วย ":") ช่วงเวลา "08:00–12:00" (en dash ไม่มีเว้นวรรค)
  * ห้ามใช้ toLocaleString/Intl ด้วย locale th-TH แสดงเวลา เพราะได้ "08.00"
@@ -19,7 +20,6 @@ export function clock(time: string): string {
 /** "08:00:00", "12:00:00" → "08:00–12:00" */
 export const timeRange = (start: string, end: string) => `${clock(start)}–${clock(end)}`;
 
-const MONTH_TH_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 
 /** ส่วนวันเวลาตามเวลาไทย (ตัวเลขอารบิก) */
 export function bangkokParts(input: string | number | Date) {
@@ -40,6 +40,6 @@ export const bangkokClock = (input: string | number | Date) => {
 /** "9 พ.ย. 14:30" (withYear: "9 พ.ย. 69 14:30") ใช้แทน toLocaleString("th-TH", { hour, minute, ... }) */
 export function thaiDateTime(input: string | number | Date, opts: { withYear?: boolean } = {}): string {
   const p = bangkokParts(input);
-  const year = opts.withYear ? ` ${String(p.year + 543).slice(2)}` : "";
-  return `${p.day} ${MONTH_TH_SHORT[p.month - 1]}${year} ${formatTime(p.hour, p.minute)}`;
+  void opts; // ทุกที่แสดงปีแล้ว (รูปแบบเดียว 17/12/69)
+  return `${dmy(`${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`)} ${formatTime(p.hour, p.minute)}`;
 }

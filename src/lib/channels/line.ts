@@ -1,3 +1,4 @@
+import { dmyAt, dmyCE } from "../date-format";
 import crypto from "node:crypto";
 import { fetchWithRetry, type RetryPolicy } from "./http";
 import { isMonthlyLimit, LinePushSkipped, LineQuotaError, logLineSend, markQuotaExhausted, type LineSendMeta } from "./line-log";
@@ -137,9 +138,7 @@ export interface LineFile { url: string; name: string; sizeText?: string; expire
 /** LINE ไม่มีข้อความประเภทไฟล์ ส่งเป็นการ์ดชื่อไฟล์พร้อมปุ่มเปิด ลิงก์หมดอายุตาม expiresAt */
 export function lineFileCard(f: LineFile): LineMessage {
   const th = !f.language || f.language === "th";
-  const until = f.expiresAt.toLocaleDateString(th ? "th-TH" : "en-GB", {
-    day: "numeric", month: "short", year: th ? "2-digit" : "numeric", timeZone: "Asia/Bangkok",
-  });
+  const until = th ? dmyAt(f.expiresAt) : dmyCE(new Date(f.expiresAt.getTime() + 7 * 3600_000).toISOString());
   const meta = [f.sizeText, th ? `เปิดได้ถึง ${until}` : `Available until ${until}`].filter(Boolean).join(" · ");
   return {
     type: "flex",

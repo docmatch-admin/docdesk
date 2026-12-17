@@ -1,3 +1,4 @@
+import { dmy } from "./date-format";
 /**
  * สมุดสุขภาพ: กฎที่ไม่แตะฐานข้อมูล (เทสต์ใน scripts/health-book.test.mjs)
  * - เกณฑ์ความดัน/น้ำตาล (ค่าเริ่มต้น แก้ได้ในตั้งค่า DocDesk: settings.health_book_thresholds)
@@ -175,13 +176,11 @@ export function normalizeHomeCards(v: unknown): { id: HomeCardId; on: boolean }[
   return out;
 }
 
-/** วันที่ไทยสั้น "17 ธ.ค." / มีปีถ้าไม่ใช่ปีนี้ "15 พ.ค. 69" */
-const TH_MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+/** วันที่ "17/12/69" (รูปแบบเดียวทั้งระบบ) · แบบเต็มยังใช้ชื่อเดือนเต็ม (thLongDate/thMonthYear) */
 const TH_MONTHS_FULL = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 export function thShortDate(day: string, today?: string): string {
-  const [y, m, d] = day.slice(0, 10).split("-").map(Number);
-  const yy = today && today.slice(0, 4) === day.slice(0, 4) ? "" : ` ${String((y + 543) % 100).padStart(2, "0")}`;
-  return `${d} ${TH_MONTHS[m - 1]}${yy}`;
+  void today;
+  return dmy(day);
 }
 export function thLongDate(day: string): string {
   const [y, m, d] = day.slice(0, 10).split("-").map(Number);

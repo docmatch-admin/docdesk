@@ -1,3 +1,4 @@
+import { dmy, dmyCE } from "./date-format";
 import { clock, timeRange } from "./time-format";
 import type { ChannelType } from "./types";
 
@@ -86,11 +87,10 @@ export const STATUS_LABEL: Record<AppointmentStatus, string> = {
   no_show: "ไม่มาตามนัด",
   wrong_date: "มาผิดนัด",
 };
-const SHORT_MONTH = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 /** ป้ายสถานะ: มาผิดนัดบอกวันที่มาจริง "มาผิดนัด 18 ธ.ค." */
 export const statusText = (a: { status: AppointmentStatus; attended_on?: string | null }) =>
   a.status === "wrong_date" && a.attended_on
-    ? `มาผิดนัด ${Number(a.attended_on.slice(8, 10))} ${SHORT_MONTH[Number(a.attended_on.slice(5, 7)) - 1]}`
+    ? `มาผิดนัด ${dmy(a.attended_on)}`
     : STATUS_LABEL[a.status];
 
 // ---------------------------------------------------------------------------
@@ -163,8 +163,8 @@ export const TZ = "Asia/Bangkok";
 const WEEKDAY_TH = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
 const MONTH_TH = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 const MONTH_TH_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
-const WEEKDAY_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTH_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const WEEKDAY_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 const noon = (date: string) => Date.parse(`${date}T12:00:00Z`);
 export const addDays = (date: string, days: number) => new Date(noon(date) + days * 86_400_000).toISOString().slice(0, 10);
@@ -192,7 +192,7 @@ export const thaiFullDate = (date: string) =>
   `วัน${WEEKDAY_TH[weekday(date)]}ที่ ${Number(date.slice(8, 10))} ${MONTH_TH[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(0, 4)) + 543}`;
 /** "จ. 16 พ.ย. 69" สำหรับตารางและปุ่ม */
 export const thaiShortDate = (date: string) =>
-  `${WEEKDAY_TH[weekday(date)]} ${Number(date.slice(8, 10))} ${MONTH_TH_SHORT[Number(date.slice(5, 7)) - 1]} ${String(Number(date.slice(0, 4)) + 543).slice(2)}`;
+  `${WEEKDAY_TH[weekday(date)]} ${dmy(date)}`;
 export const thaiMediumDate = (date: string) =>
   `${WEEKDAY_TH[weekday(date)]} ${Number(date.slice(8, 10))} ${MONTH_TH_SHORT[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(0, 4)) + 543}`;
 export const englishDate = (date: string) =>
@@ -501,10 +501,10 @@ export function rescheduleDays(today: string, currentDate: string, s: ClinicSche
 const DOW_SHORT_TH = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
 /** ชื่อปุ่มวัน (≤ 20 ตัวอักษร): "พ. 19 พ.ย." / ตามภาษาของลูกค้า */
 export function dayButtonLabel(date: string, lang: Lang, pack?: Pick<LanguagePack, "locale"> | null): string {
-  if (lang === "th") return `${DOW_SHORT_TH[weekday(date)]} ${thaiShortDate(date).replace(/ \d{2,4}$/, "")}`.slice(0, 20);
+  if (lang === "th") return `${DOW_SHORT_TH[weekday(date)]} ${dmy(date)}`.slice(0, 20);
   try {
-    return new Intl.DateTimeFormat(pack?.locale ?? "en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })
-      .format(new Date(`${date}T00:00:00Z`)).slice(0, 20);
+    const wd = new Intl.DateTimeFormat(pack?.locale ?? "en-GB", { weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+    return `${wd} ${dmyCE(date)}`.slice(0, 20);
   } catch { return date; }
 }
 export const slotButtonLabel = (slot: ClinicSlot) => range(slot.start, slot.end, true).slice(0, 20);

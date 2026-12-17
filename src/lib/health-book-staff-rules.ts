@@ -1,9 +1,9 @@
 /**
  * สมุดสุขภาพ ฝั่งเจ้าหน้าที่: กติกาที่ใช้ได้ทั้งหน้าเว็บและ server (ไม่มี I/O) · ทดสอบใน scripts/health-book-staff.test.mjs
  */
+import { dmy } from "./date-format";
 import { isTime, medDueOn, SLOT_PRESETS, type MedLite } from "./health-book-rules";
 
-const TH_MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const TH_WEEKDAY = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
 
 export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
@@ -11,15 +11,14 @@ const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
 
 /** "17 ธ.ค. 2569" */
 export function thDateFull(day: string): string {
-  const [y, m, d] = day.slice(0, 10).split("-").map(Number);
-  return `${d} ${TH_MONTHS[m - 1]} ${y + 543}`;
+  return dmy(day);
 }
 /** "พ. 23 ธ.ค. 2569" */
 export const thDateWeekday = (day: string) => `${TH_WEEKDAY[weekday(day)]} ${thDateFull(day)}`;
 /** "17 ธ.ค." (ปีเดียวกับ today) หรือ "17 ธ.ค. 68" */
 export function thDateShort(day: string, today: string): string {
-  const [y, m, d] = day.slice(0, 10).split("-").map(Number);
-  return `${d} ${TH_MONTHS[m - 1]}${day.slice(0, 4) === today.slice(0, 4) ? "" : ` ${String((y + 543) % 100).padStart(2, "0")}`}`;
+  void today;
+  return dmy(day);
 }
 /** "วันนี้ 07:40" · "เมื่อวาน 20:10" · "15 ธ.ค. 08:00" (เวลาไทย) */
 export function whenShort(iso: string, today: string): string {

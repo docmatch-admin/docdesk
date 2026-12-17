@@ -446,8 +446,8 @@ test("งานค้างจากฐานข้อมูล: ยืนยั
   const kinds = (id) => (w[id] ?? []).map((i) => i.kind);
   assert.deepEqual(kinds("c-book"), ["booking"]);
   assert.deepEqual(kinds("c-res"), ["reschedule"]);
-  assert.equal(flow.workLabel(w["c-book"][0]), "ยืนยันนัด 20 พ.ย. 09:00");
-  assert.equal(flow.workLabel(w["c-res"][0]), "ขอเลื่อนนัด → 25 พ.ย.");
+  assert.equal(flow.workLabel(w["c-book"][0]), "ยืนยันนัด 20/11/69 09:00");
+  assert.equal(flow.workLabel(w["c-res"][0]), "ขอเลื่อนนัด → 25/11/69");
   assert.deepEqual(kinds("c-fail"), ["failed"]);
   assert.deepEqual(kinds("c-lab"), ["failed"]);
   assert.deepEqual(w["c-task"], [{ kind: "tasks", since: "2026-11-18T00:30:00Z", count: 2 }]);
@@ -472,8 +472,8 @@ test("AI ตอบเอง → งานค้าง \"AI ตอบแล้ว
 });
 
 test("ป้ายงานค้างมีวันเวลา: ยืนยันนัด <วัน เวลา> · ขอเลื่อนนัด → <วัน>", () => {
-  assert.equal(flow.workLabel({ kind: "booking", since: "x", date: "2026-11-19", time: "10:30" }), "ยืนยันนัด 19 พ.ย. 10:30");
-  assert.equal(flow.workLabel({ kind: "reschedule", since: "x", date: "2026-12-02" }), "ขอเลื่อนนัด → 2 ธ.ค.");
+  assert.equal(flow.workLabel({ kind: "booking", since: "x", date: "2026-11-19", time: "10:30" }), "ยืนยันนัด 19/11/69 10:30");
+  assert.equal(flow.workLabel({ kind: "reschedule", since: "x", date: "2026-12-02" }), "ขอเลื่อนนัด → 02/12/69");
   assert.equal(flow.workLabel({ kind: "booking", since: "x" }), "ยืนยันนัด");
 });
 
@@ -575,7 +575,7 @@ test("/api/inbox/list (มี migration 063): ทีละหน้า ข้า
   queueDb([
     { id: "w1", last_direction: "in", queue: "waiting", sort_key: "2026-11-19T01:00:00Z" },
     { id: "w2", last_direction: "in", queue: "waiting", sort_key: "2026-11-19T02:00:00Z" },
-    { id: "k1", last_direction: "out", queue: "work", work_kind: "booking", work_label: "ยืนยันนัด 20 พ.ย. 09:00", sort_key: "2026-11-18T01:00:00Z", assigned_to: "me" },
+    { id: "k1", last_direction: "out", queue: "work", work_kind: "booking", work_label: "ยืนยันนัด 20/11/69 09:00", sort_key: "2026-11-18T01:00:00Z", assigned_to: "me" },
     { id: "r1", status: "closed", last_direction: "out", queue: "recent", sort_key: "2026-11-19T05:00:00Z" },
     { id: "r2", status: "closed", last_direction: "out", queue: "recent", sort_key: "2026-11-19T04:00:00Z", archived: true },
   ]);
@@ -583,7 +583,7 @@ test("/api/inbox/list (มี migration 063): ทีละหน้า ข้า
   const p1 = await getList("limit=3");
   assert.equal(p1.mode, "queue");
   assert.deepEqual(p1.rows.map((r) => r.id), ["w1", "w2", "k1"]);
-  assert.equal(p1.rows[2].work_label, "ยืนยันนัด 20 พ.ย. 09:00");
+  assert.equal(p1.rows[2].work_label, "ยืนยันนัด 20/11/69 09:00");
   assert.equal(p1.next, "recent:0");
   assert.deepEqual(p1.counts, { waiting: 2, work: 1, mine: 1, unassigned: 2 }, "ของฉัน/ยังไม่มีคนรับ = แชทที่ต้องทำ (รอตอบ+งานค้าง)");
   const un = await getList("filter=unassigned");
@@ -615,7 +615,7 @@ test("/api/inbox/list (ยังไม่ได้รัน 063): คำนว�
   const j = await getList("limit=2");
   assert.equal(j.mode, "compute");
   assert.deepEqual(j.rows.map((r) => [r.id, r.queue]), [["w1", "waiting"], ["k1", "work"]]);
-  assert.equal(j.rows[1].work_label, "ยืนยันนัด 20 พ.ย. 09:00");
+  assert.equal(j.rows[1].work_label, "ยืนยันนัด 20/11/69 09:00");
   assert.equal(j.next, "recent:0");
   assert.deepEqual(j.counts, { waiting: 1, work: 1, mine: 0, unassigned: 2 });
   assert.deepEqual((await getList(`cursor=${j.next}`)).rows.map((r) => r.id), ["r1"]);

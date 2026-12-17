@@ -1,5 +1,6 @@
 "use client";
 
+import { dmyAt } from "@/lib/date-format";
 import { useCallback, useEffect, useState } from "react";
 import {
   ambiguousNames, buildExamplePairs, findMassMessages, groupRooms, parseLineHistory, summarizeImport, type ImportMeta, type ImportRoom, type ImportSummary,
@@ -26,7 +27,7 @@ interface Preview {
 }
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
-const dateTh = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit", timeZone: "Asia/Bangkok" }) : "–");
+const dateTh = (iso: string | null) => (iso ? dmyAt(iso) : "–");
 
 export function ImportsClient({ embedded = false }: { embedded?: boolean } = {}) {
   const [preview, setPreview] = useState<Preview | null>(null);

@@ -1,10 +1,11 @@
 "use client";
 
+import { dmy } from "@/lib/date-format";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { WhatsNewEntry } from "@/lib/whats-new";
 import { Icon } from "./icons";
 
-const thaiDate = (d: string) => new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" }).format(new Date(`${d}T12:00:00+07:00`));
+const thaiDate = (d: string) => dmy(d);
 
 const Ctx = createContext<(() => void) | null>(null);
 

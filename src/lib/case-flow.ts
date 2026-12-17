@@ -1,3 +1,4 @@
+import { dmy } from "./date-format";
 /** แท็กนี้หมดความหมายเมื่อลูกค้าทักกลับมาหลังกดเสร็จแล้ว แท็กอื่นเก็บไว้ */
 export const CLEARED_ON_REOPEN_TAG = "นัดแล้ว";
 
@@ -88,10 +89,9 @@ export const WORK_PRIORITY: WorkKind[] = ["booking", "reschedule", "failed", "ta
 export interface WorkItem { kind: WorkKind; since: string; count?: number; date?: string | null; time?: string | null }
 export type WorkMap = Record<string, WorkItem[]>;
 
-const MONTH_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 /** "2026-11-19" → "19 พ.ย." */
 export const shortThaiDate = (d: string | null | undefined) =>
-  d && /^\d{4}-\d{2}-\d{2}/.test(d) ? `${Number(d.slice(8, 10))} ${MONTH_SHORT[Number(d.slice(5, 7)) - 1]}` : "";
+  d && /^\d{4}-\d{2}-\d{2}/.test(d) ? dmy(d) : "";
 
 export function workLabel(item: WorkItem): string {
   const when = [shortThaiDate(item.date), item.time ? String(item.time).slice(0, 5) : ""].filter(Boolean).join(" ");

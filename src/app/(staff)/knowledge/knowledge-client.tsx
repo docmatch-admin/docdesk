@@ -1,5 +1,6 @@
 "use client";
 
+import { dmyAt } from "@/lib/date-format";
 import { thaiDateTime } from "@/lib/time-format";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
@@ -11,7 +12,7 @@ const GUIDE_CATEGORY = "แนวทางซักอาการ";
 interface SyncStatus { last_success_at: string | null; error: string | null; needs_confirm?: boolean; count?: number; pages?: number; pages_error?: string | null }
 interface Example { id: string; question: string; answer: string; starred: boolean; use_count: number; active: boolean; created_at: string; source?: string; import_batch_id?: string | null }
 
-const dateTh = (iso: string) => new Date(iso).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" });
+const dateTh = (iso: string) => dmyAt(iso);
 const timeTh = (iso: string) => thaiDateTime(iso);
 const EMPTY = { id: "", category: "", title: "", content: "" };
 

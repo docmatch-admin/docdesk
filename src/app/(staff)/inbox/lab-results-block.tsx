@@ -1,5 +1,6 @@
 "use client";
 
+import { dmyAt } from "@/lib/date-format";
 import { useEffect, useState } from "react";
 import { Icon } from "../icons";
 import { chatBundle } from "@/lib/chat-bundle";
@@ -28,7 +29,7 @@ export function LabResultsBlock({ conversationId, blurred }: { conversationId: s
   // บรรทัดเดียว: วันที่ + ปุ่มดู PDF (เปิดแท็บใหม่ ไม่ออกจากแชท) · ผูก LINE แล้วและส่งแล้ว = ไม่ต้องบอกสถานะ · แจ้งเตือนเฉพาะที่ยังไม่ได้ส่ง
   const r = rows[0];
   const day = r.order_datetime
-    ? new Intl.DateTimeFormat("th-TH", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "Asia/Bangkok" }).format(new Date(r.order_datetime))
+    ? dmyAt(r.order_datetime)
     : "–";
   const warn = r.notify_status === "sent" || r.notify_status === "skipped" ? null : NOTIFY_LABEL[r.notify_status];
   return (

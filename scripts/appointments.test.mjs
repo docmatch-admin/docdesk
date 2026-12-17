@@ -1141,7 +1141,7 @@ test("ใบนัดไทย: หัว ชื่อ HN 9 หลัก วั�
   assert.equal(v.qr.sizeMm, 40);
   assert.deepEqual(v.qr.below, ["สแกนแล้วกดส่ง", "เพื่อรับข้อความเตือนนัดทาง LINE"]);
   assert.equal(v.code, "#ABC234");
-  assert.deepEqual(v.footer, ["หากไม่สะดวกมาตามนัด กรุณาแจ้งล่วงหน้า", "ออกโดย พยาบาล · 9 พ.ย. 2569 14:30 น."]);
+  assert.deepEqual(v.footer, ["หากไม่สะดวกมาตามนัด กรุณาแจ้งล่วงหน้า", "ออกโดย พยาบาล · 09/11/69 14:30 น."]);
   assert.doesNotMatch(JSON.stringify(v), /Appointment|Morning|Scan|Doctor|Issued|Tel /, "ใบไทยไม่มีภาษาอังกฤษปน");
   // ใบไทยไม่ใช้คำแปล แม้จะมีอยู่แล้ว
   assert.equal(slipLib.slipView(slipBase(), "th", { purpose: "Blood test" }).rows[1].value, "เจาะเลือด");
@@ -1583,7 +1583,7 @@ test("formatTime ทุกค่า 00:00–23:59 เป็น HH:mm และ c
   assert.equal(timeLib.clock("08:00:00"), "08:00");
   assert.equal(timeLib.clock("08.30"), "08:30");
   assert.equal(timeLib.timeRange("08:00:00", "12:00:00"), "08:00–12:00");
-  assert.equal(timeLib.thaiDateTime("2026-11-09T07:30:00Z"), "9 พ.ย. 14:30");
+  assert.equal(timeLib.thaiDateTime("2026-11-09T07:30:00Z"), "09/11/69 14:30");
   assert.equal(timeLib.bangkokClock("2026-11-09T17:05:00Z"), "00:05");
 });
 

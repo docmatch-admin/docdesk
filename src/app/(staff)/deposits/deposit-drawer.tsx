@@ -1,5 +1,6 @@
 "use client";
 
+import { dmyTimeAt } from "@/lib/date-format";
 import { useEffect, useState } from "react";
 import { thaiFullDate } from "@/lib/appointment-rules";
 import { bahtText, DEPOSIT_STATUS_LABEL, formatBaht, type Deposit, type SlipReading } from "@/lib/deposit-rules";
@@ -14,7 +15,7 @@ const toLocalInput = (iso: string | null) => {
 };
 const fromLocalInput = (v: string) => (v ? new Date(`${v}:00+07:00`).toISOString() : null);
 export const depositDateTime = (iso: string | null) => iso
-  ? new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)) + " น."
+  ? dmyTimeAt(iso) + " น."
   : "–";
 
 export interface DepositDefaults {

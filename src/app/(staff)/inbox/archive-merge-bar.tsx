@@ -1,11 +1,12 @@
 "use client";
 
+import { dmyAt } from "@/lib/date-format";
 import { useEffect, useState } from "react";
 import { chatBundle } from "@/lib/chat-bundle";
 
 interface Candidate { id: string; messages: number; from: string | null; to: string | null; sensitive: boolean }
 
-const dateTh = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit", timeZone: "Asia/Bangkok" }) : "–");
+const dateTh = (iso: string | null) => (iso ? dmyAt(iso) : "–");
 const describe = (c: Candidate) => `${c.messages} ข้อความ · ${dateTh(c.from)} – ${dateTh(c.to)}${c.sensitive ? " · 🔒 ลับ" : ""}`;
 
 /** ถามก่อนรวมเสมอ ระบบไม่รวมเอง เพราะชื่อตรงกันอาจเป็นคนละคน */

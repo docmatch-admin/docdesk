@@ -1,3 +1,4 @@
+import { dmyTimeAt, my } from "@/lib/date-format";
 import { useState } from "react";
 import { bangkokToday, DELIVERY_LABEL, deliveryState, STATUS_LABEL, statusText, thaiShortDate, timeShort, type Appointment, type DeliveryState } from "@/lib/appointment-rules";
 import { fullHn } from "@/lib/appointment-slip";
@@ -71,14 +72,10 @@ function ConfirmDialog({ ask, onClose }: { ask: Ask; onClose: () => void }) {
 }
 
 const DOW = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
-const MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const dayDiff = (date: string) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${bangkokToday()}T00:00:00Z`)) / 86_400_000);
 const inDays = (n: number) => (n === 0 ? "วันนี้" : n === 1 ? "พรุ่งนี้" : n > 1 ? `อีก ${n} วัน` : `${-n} วันที่แล้ว`);
 const sentAt = (iso: string) => {
-  const d = new Date(iso);
-  const day = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", timeZone: "Asia/Bangkok" }).format(d);
-  const t = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Bangkok" }).format(d);
-  return `${day} ${t}`;
+  return dmyTimeAt(iso);
 };
 
 /** การ์ดนัด (ตามแบบ): กล่องวันที่ซ้าย · เหตุผลตัวหนา · เวลา · แพทย์ · อีกกี่วัน · สถานะ · ปุ่มเลื่อน/ยกเลิก กดการ์ด = ดูรายละเอียด (พิมพ์ใบนัดอยู่ในนั้น) */
@@ -103,7 +100,7 @@ function Card({ a, past, props }: { a: Appointment; past?: boolean; props: SideV
       onClick={() => props.onOpen(a.id)} onKeyDown={(e) => { if (e.key === "Enter") props.onOpen(a.id); }}>
       <div className="appt-card-top">
         <div className="appt-date" aria-hidden="true">
-          <span>{DOW[d.getUTCDay()]}</span><b>{Number(a.appoint_date.slice(8, 10))}</b><span>{MON[Number(a.appoint_date.slice(5, 7)) - 1]}</span>
+          <span>{DOW[d.getUTCDay()]}</span><b>{Number(a.appoint_date.slice(8, 10))}</b><span>{my(a.appoint_date)}</span>
         </div>
         <div className="appt-card-main">
           <span className="appt-card-title">{a.purpose_text || "ไม่ระบุเหตุผล"}</span>

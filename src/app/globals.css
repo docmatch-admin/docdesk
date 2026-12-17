@@ -2815,7 +2815,7 @@ button.lab-card { cursor: pointer; }
   .lab-table.hb-fixed td.hb-drugs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
 }
 
-.hb-abn { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.hb-abn { display: flex; flex-wrap: wrap; gap: 4px; }
 
 /* หน้าต่างเล็กจัดการการผูก HN (ปุ่มโซ่) */
 .link-pop { position: fixed; z-index: 60; width: min(360px, calc(100vw - 16px)); max-height: min(70vh, 560px); overflow-y: auto; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 32px rgba(15, 27, 61, .18); padding: 14px; }

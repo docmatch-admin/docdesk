@@ -47,7 +47,7 @@ test("จำนวนวันจากจำนวนที่จ่าย: 21 
   assert.equal(R.endDateOf("2026-12-17", 7), "2026-12-23");
   assert.equal(R.endDateOf("2026-12-17", null), null);
   assert.equal(R.daysNote({ qty: 21, unit: "CAP", dose: "1 เม็ด", times: 3, days: 7, start: "2026-12-17", auto: true }),
-    "21 CAP ÷ วันละ 3 ครั้ง = 7 วัน · ใช้ถึง พ. 23 ธ.ค. 2569 · ยาที่ใช้ต่อเนื่อง ให้เว้นจำนวนวันว่างไว้");
+    "21 CAP ÷ วันละ 3 ครั้ง = 7 วัน · ใช้ถึง พ. 23/12/69 · ยาที่ใช้ต่อเนื่อง ให้เว้นจำนวนวันว่างไว้");
   assert.equal(R.autoDays(14, "TAB", "1 เม็ด", 1, { altDay: true }), 27, "วันเว้นวัน 14 เม็ด = 14 วันที่กิน ช่วง 27 วัน");
   assert.equal(R.autoDays(10, "TAB", "1 เม็ด", 1, { prn: true }), null, "เมื่อมีอาการ ไม่คำนวณวัน");
   assert.match(R.daysNote({ qty: null, unit: null, dose: "1 เม็ด", times: 1, days: null, start: "2026-12-17", auto: false }), /^ใช้ต่อเนื่อง/);
