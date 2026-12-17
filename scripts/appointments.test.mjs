@@ -2062,3 +2062,13 @@ test("template ชุดนัด: items ที่เป็นข้อควา
   const tpl = readFileSync("src/app/(staff)/settings/series-templates.tsx", "utf8");
   assert.match(tpl, /items: templateItems\(r\.items\)/, "หน้าตั้งค่าแปลงก่อนแสดง/แก้");
 });
+
+test("การ์ดใบนัดขึ้นชื่อเป็น คุณ + ชื่อ เท่านั้น ไม่ซ้อนคำนำหน้า (คุณน.ส. / คุณนาง)", () => {
+  const settings = rules.normalizeAppointmentSettings({});
+  for (const [name, want] of [["น.ส. พรชิตา วชิระสัมพันธ์", "คุณพรชิตา วชิระสัมพันธ์"], ["นาง ประสพศรี จงเกษกรณ์", "คุณประสพศรี จงเกษกรณ์"], ["นายสมชาย ใจดี", "คุณสมชาย ใจดี"], ["สมหญิง", "คุณสมหญิง"]]) {
+    const a = { id: "a1", patient_name: name, appoint_date: "2026-12-25", time_mode: "slot", time_start: "13:00:00", time_end: "18:00:00", purpose_text: null, instructions: null };
+    const flex = JSON.stringify(rules.appointmentFlex({ kind: "changed", lang: "th", appointment: a, settings, clinicName: "คลินิก", includePurpose: false, previous: null, series: [] }));
+    assert.ok(flex.includes(`"${want}"`), `${name} → ${want}`);
+    assert.doesNotMatch(flex, /คุณ(น\.ส\.|นาง|นาย)/);
+  }
+});

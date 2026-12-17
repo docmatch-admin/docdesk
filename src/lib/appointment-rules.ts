@@ -904,7 +904,7 @@ export function appointmentFlex(input: MessageInput): Json {
     ...(positionText(input) ? [{ type: "text", text: positionText(input), size: "sm", weight: "bold", color: "#4a63e0" }] : []),
     forPatientText(input)
       ? { type: "text", text: forPatientText(input), size: "sm", weight: "bold", color: "#1f2a44", wrap: true }
-      : { type: "text", text: th ? `คุณ${a.patient_name}` : a.patient_name, size: "sm", color: "#555b66", wrap: true },
+      : { type: "text", text: th ? `คุณ${v.name}` : a.patient_name, size: "sm", color: "#555b66", wrap: true },
     { type: "separator", margin: "md" },
     {
       type: "box", layout: "vertical", margin: "md", spacing: "sm",
