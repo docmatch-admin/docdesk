@@ -3,6 +3,7 @@
 import sharp from "sharp";
 import { openai } from "./ai";
 import { modelFor } from "./ai-models";
+import { adjustForUnsupported, chatParams, parseJsonReply, unsupportedParam } from "./ai-params";
 import { LAB_BUCKET } from "./lab-results-rules";
 import {
   autoApprove, extractJpegs, levelOf, maskRect, normalizeFlag, parseModelRows, parseNumber, sectionsOf, trendable, isStdTest,
@@ -34,17 +35,27 @@ async function defaultDownload(path: string): Promise<Buffer> {
 
 async function defaultVision(jpegBase64: string): Promise<VisionResult> {
   const model = await modelFor("draft");
-  const res = await openai().chat.completions.create({
-    model,
-    temperature: 0,
-    response_format: { type: "json_object" },
-    messages: [
-      { role: "system", content: VISION_SYSTEM },
-      { role: "user", content: [{ type: "text", text: VISION_PROMPT }, { type: "image_url", image_url: { url: `data:image/jpeg;base64,${jpegBase64}`, detail: "high" } }] },
-    ],
-  });
+  // พารามิเตอร์ตามชนิดโมเดล (โมเดล reasoning ไม่รับ temperature) · ถ้า OpenAI ไม่รับตัวใดให้ปรับแล้วลองใหม่ (เหมือนส่วนอื่นของแอป)
+  let params = chatParams({ model, task: "draft", temperature: 0 });
+  const messages = [
+    { role: "system", content: VISION_SYSTEM },
+    { role: "user", content: [{ type: "text", text: VISION_PROMPT }, { type: "image_url", image_url: { url: `data:image/jpeg;base64,${jpegBase64}`, detail: "high" } }] },
+  ];
+  let res;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      res = await openai().chat.completions.create({ ...params, messages, response_format: { type: "json_object" } } as any);
+      break;
+    } catch (e) {
+      const bad = unsupportedParam(e);
+      const next = bad && attempt < 4 ? adjustForUnsupported(params, bad.param, "draft") : null;
+      if (!next) throw e;
+      params = next;
+    }
+  }
   let json: unknown = null;
-  try { json = JSON.parse(res.choices[0]?.message?.content ?? "null"); } catch { /* ไม่ใช่ JSON */ }
+  try { json = parseJsonReply<unknown>(res.choices[0]?.message?.content ?? ""); } catch { /* ไม่ใช่ JSON */ }
   const input = res.usage?.prompt_tokens ?? 0, output = res.usage?.completion_tokens ?? 0;
   await recordLlmUsage(supabaseAdmin(), "chat", model, input, output).catch(() => undefined);
   return { json, model, input, output };
