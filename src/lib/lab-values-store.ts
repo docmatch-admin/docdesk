@@ -63,11 +63,13 @@ async function defaultVision(jpegBase64: string): Promise<VisionResult> {
 
 /** ภาพหน้าที่ปิดกรอบชื่อ/HN แล้ว · สัดส่วนหน้าไม่ตรงแบบฟอร์ม = null (ไม่ส่ง) */
 export async function maskedPage(jpeg: Buffer): Promise<Buffer | null> {
-  const meta = await sharp(jpeg).metadata();
-  const rect = maskRect(meta.width ?? 0, meta.height ?? 0);
+  // หมุนตาม EXIF ก่อน (ภาพสแกนบางใบหมุนด้วย orientation ทำให้ metadata กว้าง/สูงสลับกัน) แล้ววัดขนาดจากภาพที่หมุนแล้ว
+  const { data: upright, info } = await sharp(jpeg).rotate().toBuffer({ resolveWithObject: true });
+  const rect = maskRect(info.width, info.height);
   if (!rect) return null;
-  const black = await sharp({ create: { width: rect.width, height: rect.height, channels: 3, background: "#000000" } }).png().toBuffer();
-  return sharp(jpeg).composite([{ input: black, left: rect.left, top: rect.top }]).resize({ width: 1500, withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
+  const width = Math.max(1, Math.min(rect.width, info.width - rect.left)), height = Math.max(1, Math.min(rect.height, info.height - rect.top));
+  const black = await sharp({ create: { width, height, channels: 3, background: "#000000" } }).png().toBuffer();
+  return sharp(upright).composite([{ input: black, left: rect.left, top: rect.top }]).resize({ width: 1500, withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
 }
 
 interface ResultRow { id: string; patient_id: string | null; location_hn: string | null; hn_extraction_status: string | null; patient_name: string | null; pdf_path: string | null; pdf_version: number | null; version_number: number }

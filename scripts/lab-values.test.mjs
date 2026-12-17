@@ -79,6 +79,16 @@ test("maskedPage: พิกเซลมุมขวาบนเป็นสี�
   assert.equal(await store.maskedPage(await sharp({ create: { width: 800, height: 800, channels: 3, background: "#fff" } }).jpeg().toBuffer()), null);
 });
 
+test("maskedPage: ภาพที่มี EXIF orientation (กว้าง/สูงสลับ) ก็ปิดกรอบได้ ไม่ error", async () => {
+  // เก็บเป็นภาพตะแคง 1082x765 + orientation 6 → หลังหมุนเป็น 765x1082
+  const rotated = await sharp({ create: { width: 1082, height: 765, channels: 3, background: "#ffffff" } }).jpeg().withMetadata({ orientation: 6 }).toBuffer();
+  const m = await store.maskedPage(rotated);
+  assert.ok(m);
+  const { data, info } = await sharp(m).raw().toBuffer({ resolveWithObject: true });
+  assert.ok(info.height > info.width);
+  assert.ok(data[(Math.floor(0.08 * info.height) * info.width + Math.floor(0.7 * info.width)) * info.channels] < 30);
+});
+
 const RID = "11111111-1111-1111-1111-111111111111";
 const base = (extra = {}) => ({ id: RID, patient_id: "000000790", location_hn: "790", hn_extraction_status: "ok", patient_name: "นาย ทดสอบ ระบบ", pdf_path: "1/v1.pdf", pdf_version: 1, version_number: 1, order_datetime: "2026-12-10T09:00:00+07:00", values_status: null, ...extra });
 const model = (calls) => async (b64) => { calls.push(b64); return { json: { results: [{ section: "HEMATOLOGY", name: "WBC", result: "11.2", flag: "H", ref: "4.0 - 10.0", unit: "10^3/uL" }, { section: "IMMUNOLOGY", name: "VDRL", result: "Non Reactive", ref: "Non Reactive" }] }, model: "m", input: 1, output: 1 }; };
