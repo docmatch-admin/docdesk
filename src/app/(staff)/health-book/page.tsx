@@ -7,5 +7,5 @@ export default async function HealthBookPage({ searchParams }: { searchParams: P
   const me = await getStaffContext();
   if (!me) redirect("/login");
   const sp = await searchParams;
-  return <HealthBookListClient initialTab={sp.tab ?? null} />;
+  return <HealthBookListClient initialTab={sp.tab ?? null} canChat={me.role !== "pharmacy"} />;
 }

@@ -1,6 +1,7 @@
 import { lookupHisPatient, type HisLookup } from "./his";
 import { sourceAfterUnlink, type NameSource } from "./patient-name";
 import { supabaseAdmin } from "./supabase/admin";
+import { mergeSelfBookIntoHn } from "./health-book-merge";
 
 /**
  * ผูกแชท (บัญชี LINE/FB) กับคนไข้ (HN) ได้ 2 ทาง: คนไข้ส่งรหัสจากใบนัด (link_code) หรือแอดมินยืนยันการจับคู่ (staff)
@@ -167,7 +168,20 @@ export async function linkConversationToHn(conversationId: string, rawHn: string
   }
   await logLink({ conversation_id: conversationId, contact_id: contact.id, hn, action: "link", via: opts.via, name_source: source, staff_id: opts.staffId });
   await upsertPatient({ hn, full_name: name, phone: opts.phone ?? (his.status === "found" ? his.phone : null) });
+  // สมุดสุขภาพ: บัญชี LINE นี้เคยบันทึกเองก่อนมี HN → ย้ายไปอยู่กับ HN (เฉพาะคนไข้เอง)
+  if (relation === "patient") await mergeSelfBook(conversationId, hn).catch(() => {});
   return { hn, name, nameSource: source, relation };
+}
+
+async function mergeSelfBook(conversationId: string, hn: string) {
+  const db = supabaseAdmin();
+  const { data } = await db.from("conversations").select("channel_id, contacts(external_id)").eq("id", conversationId).maybeSingle();
+  const c = data as { channel_id: string; contacts: { external_id: string } | { external_id: string }[] | null } | null;
+  if (!c) return;
+  const { data: ch } = await db.from("channels").select("type").eq("id", c.channel_id).maybeSingle();
+  if ((ch as { type?: string } | null)?.type !== "line") return;
+  const ext = (Array.isArray(c.contacts) ? c.contacts[0] : c.contacts)?.external_id;
+  if (ext) await mergeSelfBookIntoHn(ext, hn);
 }
 
 /** แอดมินแก้ป้าย คนไข้/ญาติ ของบัญชีต่อ HN นั้น (ไม่ระบุ HN = HN หลักของบัญชี) */

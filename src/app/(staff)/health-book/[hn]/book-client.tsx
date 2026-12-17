@@ -4,10 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "../../icons";
 import { shortHn, type Thresholds } from "@/lib/health-book-rules";
-import { addDays, autoDays, daysNote, defaultDose, endDateOf, guessPlan, MEAL_OPTIONS, reviewClass, reviewLabel, thDateFull, thDateShort, TIME_PRESETS, whenShort } from "@/lib/health-book-staff-rules";
+import {
+  addDays, autoDays, daysNote, decodeUsageCode, endDateOf, guessPlan, joinMethod, MEAL_OPTIONS, METHODS, reviewClass, reviewLabel, splitMethod,
+  thDateFull, thDateShort, TIME_PRESETS, usageText, whenShort, type Plan as RxPlan,
+} from "@/lib/health-book-staff-rules";
 import type { BookMed, BookVaccine, BookVisit, BookVital, PatientBook, VisitDrugLine } from "@/lib/health-book-staff";
 
-type Plan = { dose: string; meal: "before" | "after" | ""; times: string[]; days: string; auto: boolean };
+/** วิธีใช้ในฟอร์ม: + จำนวนวัน (ข้อความ) · auto = จำนวนวันคำนวณเอง · code = รหัสวิธีใช้ที่พิมพ์อยู่ · from = มาจากไหน */
+type Plan = RxPlan & { days: string; auto: boolean; code: string; from: "preset" | "iservice" | null };
 type Modal =
   | { kind: "visit"; visit: BookVisit; queue: VisitDrugLine[]; i: number; plan: Plan }
   | { kind: "med"; med: BookMed | null; name: string; start: string; plan: Plan }
@@ -69,7 +73,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
     const queue = v.lines.filter((l) => picked[v.vn]?.has(l.icode));
     if (!queue.length) return;
     setErr(null);
-    setModal({ kind: "visit", visit: v, queue, i: 0, plan: planFor(queue[0]) });
+    setModal({ kind: "visit", visit: v, queue, i: 0, plan: planFor(queue[0], book.presets[queue[0].icode]) });
   };
   const chatId = book.accounts[0]?.conversationId ?? null;
   const ageText = book.age != null ? `${book.age} ปี` : null;
@@ -107,8 +111,8 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
               ))}
             </section>
             <MedsCard meds={book.meds} today={today}
-              onAdd={() => { setErr(null); setModal({ kind: "med", med: null, name: "", start: today, plan: { dose: "1 เม็ด", meal: "after", times: [], days: "", auto: false } }); }}
-              onEdit={(m) => { setErr(null); setModal({ kind: "med", med: m, name: m.name, start: m.start, plan: { dose: m.dose ?? "", meal: m.meal ?? "", times: m.times, days: m.end ? String(daysBetween(m.start, m.end)) : "", auto: false } }); }} />
+              onAdd={() => { setErr(null); setModal({ kind: "med", med: null, name: "", start: today, plan: { dose: "1 เม็ด", method: "รับประทาน", meal: "after", times: [], prn: false, altDay: false, note: "", days: "", auto: false, code: "", from: null } }); }}
+              onEdit={(m) => { setErr(null); setModal({ kind: "med", med: m, name: m.name, start: m.start, plan: { dose: m.dose ?? "", method: m.method ?? "รับประทาน", meal: m.meal, times: m.times, prn: m.prn, altDay: m.altDay, note: m.note ?? "", days: m.end ? String(daysBetween(m.start, m.end)) : "", auto: false, code: "", from: null } }); }} />
           </div>
           <div className="hb-col">
             <VitalsCard vitals={book.vitals} t={book.thresholds} today={today} adherencePct={book.adherence.pct} missed={book.adherence.missed} />
@@ -131,12 +135,12 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
               )}
             </section>
             <section className="card hb-card">
-              <header><h3>ผลแล็บที่ส่งแล้ว</h3></header>
-              {!book.labs.length ? <div className="muted small hb-empty">ยังไม่มีผลแล็บที่ส่งทาง LINE</div> : (
+              <header><h3>ผลแล็บ</h3><span className="muted small">คนไข้เห็นในสมุดทุกรายการ</span></header>
+              {!book.labs.length ? <div className="muted small hb-empty">ยังไม่มีผลแล็บ</div> : (
                 <div className="hb-rows">
                   {book.labs.map((l) => (
                     <div key={l.id}>
-                      <span className="grow"><b>{l.date ? thDateFull(bkkDay(l.date)) : "–"}</b> <span className="muted small">ส่ง {whenShort(l.notifiedAt, today)}</span></span>
+                      <span className="grow"><b>{l.date ? thDateFull(bkkDay(l.date)) : "–"}</b> <span className="muted small">{l.notifiedAt ? `ส่ง LINE ${whenShort(l.notifiedAt, today)}` : "ไม่ได้ส่ง LINE"}</span></span>
                       <span className={`lab-chip ${l.viewedAt ? "ok" : ""}`}>{l.viewedAt ? "คนไข้เปิดแล้ว" : "ยังไม่เปิด"}</span>
                       {l.hasPdf ? <a className="btn ghost small" href={`/api/lab-results/${l.id}/pdf`} target="_blank" rel="noopener noreferrer">ดู PDF</a> : <button type="button" className="btn ghost small" disabled>ดู PDF</button>}
                     </div>
@@ -161,7 +165,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
                   setModal(null);
                   setPicked((c) => ({ ...c, [modal.visit.vn]: new Set() }));
                   flash(`บันทึกยาแล้ว ${modal.queue.length} รายการ · คนไข้เห็นในสมุดทันที`);
-                } else setModal({ ...modal, i: modal.i + 1, plan: planFor(modal.queue[modal.i + 1]) });
+                } else setModal({ ...modal, i: modal.i + 1, plan: planFor(modal.queue[modal.i + 1], book.presets[modal.queue[modal.i + 1].icode]) });
               }} />
           )}
           {modal.kind === "med" && (
@@ -192,12 +196,13 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
 const bkkDay = (iso: string) => new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(0, 10);
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400_000) + 1;
 const qtyText = (l: VisitDrugLine) => (l.qty != null ? `× ${Number.isInteger(l.qty) ? l.qty : l.qty.toFixed(1)}${l.unit ? ` ${l.unit}` : ""}` : "");
-const planBody = (p: Plan) => ({ dose: p.dose, meal: p.meal || null, times: p.times, days: p.days === "" ? null : Number(p.days) });
+const planBody = (p: Plan) => ({ dose: p.dose, method: p.method, meal: p.meal, times: p.prn ? [] : p.times, prn: p.prn, altDay: p.altDay, note: p.note, days: p.days === "" ? null : Number(p.days) });
 
-function planFor(l: VisitDrugLine): Plan {
-  const g = guessPlan(l.usage, l.unit);
-  const days = autoDays(l.qty, l.unit, g.dose, g.times.length);
-  return { dose: g.dose || defaultDose(l.unit), meal: g.meal ?? "", times: g.times, days: days ? String(days) : "", auto: !!days };
+/** ค่าตั้งต้น: วิธีใช้ที่จำไว้ของยานี้ (บันทึกครั้งก่อน) → วิธีใช้จาก iService (ถ้ามี) → ค่าเริ่มต้น · จำนวนวันคำนวณจากจำนวนที่จ่าย */
+function planFor(l: VisitDrugLine, preset?: RxPlan): Plan {
+  const base = preset ?? guessPlan(l.usage, l.unit);
+  const days = autoDays(l.qty, l.unit, base.dose, base.times.length, base);
+  return { ...base, days: days ? String(days) : "", auto: true, code: "", from: preset ? "preset" : l.usage ? "iservice" : null };
 }
 
 // ---------------------------------------------------------------------------
@@ -256,8 +261,8 @@ function MedsCard({ meds, today, onAdd, onEdit }: { meds: BookMed[]; today: stri
           <tbody>
             {meds.map((m) => (
               <tr key={m.id}>
-                <td><div className="drug">{m.name}</div><div className="muted small">{m.usage}</div></td>
-                <td className="nowrap">{m.end ? thDateShort(m.end, today) : "ใช้ต่อเนื่อง"}</td>
+                <td><div className="drug">{m.name}</div><div className="muted small">{m.usage}{m.note ? ` · ${m.note}` : ""}</div></td>
+                <td className="nowrap">{m.end ? thDateShort(m.end, today) : m.prn ? "เมื่อมีอาการ" : "ใช้ต่อเนื่อง"}</td>
                 <td><span className={`lab-chip ${m.source === "clinic" ? "ok" : ""}`}>{m.source === "clinic" ? "คลินิกสั่ง" : "บันทึกเอง"}</span></td>
                 <td className="muted nowrap hb-m-hide">{m.remind ? "เปิด" : "ปิด"}</td>
                 <td style={{ textAlign: "right" }}>
@@ -279,30 +284,68 @@ function PlanFields({ plan, onPlan, qty, unit, start }: { plan: Plan; onPlan: (p
   // จำนวนวันคำนวณเองจากจำนวนที่จ่าย จนกว่าเจ้าหน้าที่จะพิมพ์เอง
   const recalc = (p: Plan): Plan => {
     if (!p.auto) return p;
-    const d = autoDays(qty, unit, p.dose, p.times.length);
+    const d = autoDays(qty, unit, p.dose, p.times.length, p);
     return { ...p, days: d ? String(d) : "" };
   };
-  const setTime = (t: string) => onPlan(recalc({ ...plan, times: plan.times.includes(t) ? plan.times.filter((x) => x !== t) : [...plan.times, t].sort() }));
+  const set = (patch: Partial<Plan>) => onPlan(recalc({ ...plan, ...patch }));
+  const { method, side } = splitMethod(plan.method);
+  const m = METHODS.find((x) => x.key === method) ?? METHODS[0];
+  const decoded = plan.code.trim() ? decodeUsageCode(plan.code, unit) : null;
+  const typeCode = (code: string) => {
+    const d = decodeUsageCode(code, unit);
+    onPlan(d ? recalc({ ...plan, ...d, dose: d.dose || plan.dose, note: d.note || plan.note, code }) : { ...plan, code });
+  };
+  const setTime = (t: string) => set({ prn: false, times: plan.times.includes(t) ? plan.times.filter((x) => x !== t) : [...plan.times, t].sort() });
   const days = plan.days === "" ? null : Number(plan.days);
+  const end = endDateOf(start, days);
   return (
     <>
+      <label className="hb-field">รหัสวิธีใช้
+        <input className="hb-code" value={plan.code} placeholder="เช่น 13pt · 1/2 1a · edb4 · ap2 · mdi2x2 · 1prn" maxLength={20} autoComplete="off" spellCheck={false}
+          onChange={(e) => typeCode(e.target.value)} />
+        <span className={`hb-code-hint ${plan.code.trim() && !decoded ? "bad" : ""}`}>
+          {!plan.code.trim() ? (plan.from === "preset" ? "เติมจากวิธีใช้ที่บันทึกครั้งก่อนของยานี้ ตรวจแล้วแก้ได้" : plan.from === "iservice" ? "เติมจากวิธีใช้ใน iService ตรวจแล้วแก้ได้" : "พิมพ์รหัสแล้วระบบเติมให้ หรือเลือกเองด้านล่าง")
+            : decoded ? usageText(decoded) : "ไม่รู้จักรหัสนี้"}
+        </span>
+      </label>
       <div className="hb-three">
-        <label className="hb-field">ขนาดยา<input value={plan.dose} placeholder="1 เม็ด" maxLength={40} onChange={(e) => onPlan(recalc({ ...plan, dose: e.target.value }))} /></label>
-        <label className="hb-field">การรับประทาน
-          <select value={plan.meal} onChange={(e) => onPlan({ ...plan, meal: e.target.value as Plan["meal"] })}>
-            {MEAL_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        <label className="hb-field">วิธีใช้
+          <select value={m.key} onChange={(e) => { const k = e.target.value; const nm = METHODS.find((x) => x.key === k)!; set({ method: joinMethod(k, nm.sides?.[0] ?? ""), meal: nm.oral ? plan.meal ?? "after" : null }); }}>
+            {METHODS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
           </select>
         </label>
-        <label className="hb-field">จำนวนวัน<input inputMode="numeric" value={plan.days} placeholder="ใช้ต่อเนื่อง" onChange={(e) => onPlan({ ...plan, days: e.target.value.replace(/\D/g, "").slice(0, 3), auto: false })} /></label>
+        {m.sides ? (
+          <label className="hb-field">ข้าง
+            <select value={side || m.sides[0]} onChange={(e) => set({ method: joinMethod(m.key, e.target.value) })}>
+              {m.sides.map((x) => <option key={x} value={x}>{x}</option>)}
+            </select>
+          </label>
+        ) : (
+          <label className="hb-field">การรับประทาน
+            <select value={m.oral ? plan.meal ?? "" : ""} disabled={!m.oral} onChange={(e) => set({ meal: (e.target.value || null) as RxPlan["meal"] })}>
+              {m.oral ? MEAL_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>) : <option value="">ไม่ต้องระบุ</option>}
+            </select>
+          </label>
+        )}
+        <label className="hb-field">ขนาดยา<input value={plan.dose} placeholder={m.oral ? "1 เม็ด" : "เช่น 1-2 หยด"} maxLength={40} onChange={(e) => set({ dose: e.target.value })} /></label>
       </div>
-      <div className="hb-field">เวลารับประทาน
+      <div className="hb-field">เวลาใช้ยา
         <div className="hb-times">
           {TIME_PRESETS.map((p) => (
-            <button key={p.time} type="button" className={plan.times.includes(p.time) ? "on" : ""} aria-pressed={plan.times.includes(p.time)} onClick={() => setTime(p.time)}>{p.label}<br />{p.time}</button>
+            <button key={p.time} type="button" className={!plan.prn && plan.times.includes(p.time) ? "on" : ""} aria-pressed={!plan.prn && plan.times.includes(p.time)} onClick={() => setTime(p.time)}>{p.label}<br />{p.time}</button>
           ))}
         </div>
+        <div className="hb-flags">
+          <button type="button" className={plan.prn ? "on" : ""} aria-pressed={plan.prn} onClick={() => set({ prn: !plan.prn, altDay: false })}>เมื่อมีอาการ</button>
+          <button type="button" className={plan.altDay ? "on" : ""} aria-pressed={plan.altDay} disabled={plan.prn} onClick={() => set({ altDay: !plan.altDay })}>วันเว้นวัน</button>
+        </div>
       </div>
-      <div className="hb-note">{plan.times.length ? daysNote({ qty, unit, dose: plan.dose, times: plan.times.length, days, start, auto: plan.auto }) : "เลือกเวลารับประทานอย่างน้อย 1 เวลา"}</div>
+      <div className="hb-two">
+        <label className="hb-field">จำนวนวัน<input inputMode="numeric" value={plan.days} placeholder={plan.prn ? "ไม่กำหนด" : "ใช้ต่อเนื่อง"} onChange={(e) => onPlan({ ...plan, days: e.target.value.replace(/\D/g, "").slice(0, 3), auto: false })} /></label>
+        <div className="hb-field">ใช้ถึง<div className="hb-readonly">{end ? thDateFull(end) : plan.prn ? "ไม่กำหนด" : "ใช้ต่อเนื่อง"}</div></div>
+      </div>
+      <label className="hb-field">คำแนะนำเพิ่มเติม<input value={plan.note} placeholder="เช่น รับประทานจนหมด · เขย่าขวดก่อนใช้" maxLength={200} onChange={(e) => onPlan({ ...plan, note: e.target.value })} /></label>
+      <div className="hb-note">{plan.prn || plan.times.length ? daysNote({ qty, unit, dose: plan.dose, times: plan.times.length, days, start, auto: plan.auto, altDay: plan.altDay, prn: plan.prn }) : "เลือกเวลาใช้ยาอย่างน้อย 1 เวลา หรือเลือก เมื่อมีอาการ"}</div>
     </>
   );
 }
@@ -318,7 +361,7 @@ function VisitMedForm({ m, busy, err, onPlan, onClose, onSave }: { m: Extract<Mo
       {err && <p className="error small" style={{ margin: 0 }}>{err}</p>}
       <div className="hb-actions">
         <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>ยกเลิก</button>
-        <button type="submit" className="btn primary" disabled={busy || !m.plan.times.length}>{busy ? "กำลังบันทึก…" : last ? "บันทึก" : "บันทึก แล้วไปยาถัดไป"}</button>
+        <button type="submit" className="btn primary" disabled={busy || (!m.plan.times.length && !m.plan.prn)}>{busy ? "กำลังบันทึก…" : last ? "บันทึก" : "บันทึก แล้วไปยาถัดไป"}</button>
       </div>
     </form>
   );
@@ -326,23 +369,19 @@ function VisitMedForm({ m, busy, err, onPlan, onClose, onSave }: { m: Extract<Mo
 
 function MedForm({ m, busy, err, onChange, onClose, onSave, onStop }: { m: Extract<Modal, { kind: "med" }>; busy: boolean; err: string | null; onChange: (m: Extract<Modal, { kind: "med" }>) => void; onClose: () => void; onSave: () => void; onStop?: () => void }) {
   const [askStop, setAskStop] = useState(false);
-  const end = endDateOf(m.start, m.plan.days === "" ? null : Number(m.plan.days));
   return (
     <form className="hb-modal" role="dialog" aria-modal="true" aria-label={m.med ? `แก้วิธีใช้ยา ${m.med.name}` : "เพิ่มยา"} onSubmit={(e) => { e.preventDefault(); onSave(); }}>
       <h2>{m.med ? `แก้วิธีใช้ยา · ${m.med.name}` : "เพิ่มยาที่คลินิกสั่ง"}</h2>
       {!m.med && <label className="hb-field">ชื่อยา<input value={m.name} placeholder="เช่น METFORMIN 500 MG" maxLength={120} autoFocus onChange={(e) => onChange({ ...m, name: e.target.value.toUpperCase() })} /></label>}
       <PlanFields plan={m.plan} onPlan={(plan) => onChange({ ...m, plan })} qty={null} unit={null} start={m.start} />
-      <div className="hb-two">
-        <label className="hb-field">เริ่มรับประทาน<input type="date" value={m.start} onChange={(e) => e.target.value && onChange({ ...m, start: e.target.value })} /></label>
-        <div className="hb-field">ถึงวันที่<div className="muted" style={{ height: 40, display: "flex", alignItems: "center" }}>{end ? thDateFull(end) : "ใช้ต่อเนื่อง"}</div></div>
-      </div>
+      <label className="hb-field">เริ่มใช้<input type="date" value={m.start} onChange={(e) => e.target.value && onChange({ ...m, start: e.target.value })} /></label>
       {err && <p className="error small" style={{ margin: 0 }}>{err}</p>}
       <div className="hb-actions">
         {onStop && (askStop
           ? <button type="button" className="btn small danger-solid grow" disabled={busy} onClick={onStop}>ยืนยันหยุดยา</button>
           : <button type="button" className="btn ghost grow" disabled={busy} onClick={() => setAskStop(true)}>หยุดยา</button>)}
         <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>ยกเลิก</button>
-        <button type="submit" className="btn primary" disabled={busy || !m.plan.times.length || (!m.med && !m.name.trim())}>{busy ? "กำลังบันทึก…" : "บันทึก"}</button>
+        <button type="submit" className="btn primary" disabled={busy || (!m.plan.times.length && !m.plan.prn) || (!m.med && !m.name.trim())}>{busy ? "กำลังบันทึก…" : "บันทึก"}</button>
       </div>
     </form>
   );

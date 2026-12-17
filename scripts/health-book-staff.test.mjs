@@ -33,7 +33,7 @@ beforeEach(() => {
       { vn: "V3", icode: "VX", drug_name: "RABIES VACCINE", qty: 1, unit: "VIAL", usage_text: null, visit_date: "2026-12-16" },
     ],
     settings: [{ key: "health_book_vaccine_codes", value: [{ icode: "VX", name: "พิษสุนัขบ้า" }] }],
-    hb_people: [], hb_meds: [], hb_med_logs: [], hb_vitals: [], hb_vaccines: [], hb_prefs: [], hb_visit_reviews: [],
+    hb_people: [], hb_meds: [], hb_med_logs: [], hb_vitals: [], hb_vaccines: [], hb_prefs: [], hb_visit_reviews: [], hb_drug_presets: [],
     his_patient_cache: [], patients: [], lab_results: [], appointments: [], user_preferences: [],
   });
 });
@@ -47,16 +47,55 @@ test("จำนวนวันจากจำนวนที่จ่าย: 21 
   assert.equal(R.endDateOf("2026-12-17", 7), "2026-12-23");
   assert.equal(R.endDateOf("2026-12-17", null), null);
   assert.equal(R.daysNote({ qty: 21, unit: "CAP", dose: "1 เม็ด", times: 3, days: 7, start: "2026-12-17", auto: true }),
-    "21 CAP ÷ วันละ 3 ครั้ง = 7 วัน · รับประทานถึง พ. 23 ธ.ค. 2569 · ยาที่ใช้ต่อเนื่อง ให้เว้นจำนวนวันว่างไว้");
+    "21 CAP ÷ วันละ 3 ครั้ง = 7 วัน · ใช้ถึง พ. 23 ธ.ค. 2569 · ยาที่ใช้ต่อเนื่อง ให้เว้นจำนวนวันว่างไว้");
+  assert.equal(R.autoDays(14, "TAB", "1 เม็ด", 1, { altDay: true }), 27, "วันเว้นวัน 14 เม็ด = 14 วันที่กิน ช่วง 27 วัน");
+  assert.equal(R.autoDays(10, "TAB", "1 เม็ด", 1, { prn: true }), null, "เมื่อมีอาการ ไม่คำนวณวัน");
   assert.match(R.daysNote({ qty: null, unit: null, dose: "1 เม็ด", times: 1, days: null, start: "2026-12-17", auto: false }), /^ใช้ต่อเนื่อง/);
 });
 
-test("ค่าตั้งต้นจากวิธีใช้ใน iService (อ่านไม่ออก = เว้นว่าง)", () => {
-  assert.deepEqual(R.guessPlan("รับประทานครั้งละ 1 เม็ด วันละ 3 ครั้ง หลังอาหาร เช้า กลางวัน เย็น", "CAP"), { dose: "1 เม็ด", meal: "after", times: ["08:00", "12:00", "18:00"] });
-  assert.deepEqual(R.guessPlan("ครั้งละ 2 เม็ด วันละ 2 ครั้ง ก่อนอาหาร", "TAB"), { dose: "2 เม็ด", meal: "before", times: ["08:00", "18:00"] });
-  assert.deepEqual(R.guessPlan("รับประทานครั้งละ ครึ่ง เม็ด ก่อนนอน", "TAB"), { dose: "1/2 เม็ด", meal: null, times: ["21:00"] });
-  assert.deepEqual(R.guessPlan(null, "TAB"), { dose: "1 เม็ด", meal: null, times: [] });
-  assert.deepEqual(R.guessPlan(null, "BOT"), { dose: "", meal: null, times: [] });
+test("ค่าตั้งต้นจากวิธีใช้ใน iService (อ่านไม่ออก = ค่าเริ่มต้น)", () => {
+  const pick = (p) => ({ dose: p.dose, meal: p.meal, times: p.times, prn: p.prn });
+  assert.deepEqual(pick(R.guessPlan("รับประทานครั้งละ 1 เม็ด วันละ 3 ครั้ง หลังอาหาร เช้า กลางวัน เย็น", "CAP")), { dose: "1 เม็ด", meal: "after", times: ["08:00", "12:00", "18:00"], prn: false });
+  assert.deepEqual(pick(R.guessPlan("ครั้งละ 2 เม็ด วันละ 2 ครั้ง ก่อนอาหาร", "TAB")), { dose: "2 เม็ด", meal: "before", times: ["08:00", "18:00"], prn: false });
+  assert.deepEqual(pick(R.guessPlan("ครั้งละ 1 เม็ด เวลาปวดหรือมีไข้", "TAB")), { dose: "1 เม็ด", meal: null, times: [], prn: true });
+  assert.deepEqual(pick(R.guessPlan(null, "TAB")), { dose: "1 เม็ด", meal: "after", times: [], prn: false });
+  assert.deepEqual(pick(R.guessPlan(null, "BOT")), { dose: "", meal: "after", times: [], prn: false });
+});
+
+test("รหัสวิธีใช้แบบเทเลเมด", () => {
+  const u = (code, unit) => { const p = R.decodeUsageCode(code, unit); return p && R.usageText(p); };
+  assert.equal(u("13pt"), "1 เม็ด หลังอาหาร เช้า กลางวัน เย็น");
+  assert.equal(u("1/2 1a"), "ครึ่ง เม็ด ก่อนอาหาร เช้า");
+  assert.equal(u("11h"), "1 เม็ด ก่อนนอน");
+  assert.equal(u("11pad"), "1 เม็ด หลังอาหาร เช้า วันเว้นวัน");
+  assert.equal(u("23ps"), "2 ช้อนชา หลังอาหาร เช้า กลางวัน เย็น");
+  assert.equal(u("edb4"), "หยอดตาทั้ง 2 ข้าง 1-2 หยด เช้า กลางวัน เย็น ก่อนนอน");
+  assert.equal(u("edr2hs"), "หยอดตาขวา 1-2 หยด ก่อนนอน");
+  assert.equal(u("eal3"), "หยอดหูซ้าย 1-2 หยด เช้า กลางวัน เย็น");
+  assert.equal(u("ap2"), "ทาบางๆ เฉพาะที่ เช้า เย็น");
+  assert.equal(u("ns22"), "พ่นจมูก 2 ข้าง เช้า เย็น");
+  assert.equal(u("mdi2x2"), "สูดพ่น 2 ที เช้า เย็น");
+  assert.equal(u("1prn", "TAB"), "1 เม็ด เมื่อมีอาการ");
+  assert.equal(u("troche"), "อม 1 เม็ด เมื่อมีอาการ");
+  assert.equal(R.decodeUsageCode("xyz"), null);
+  assert.deepEqual(R.splitMethod("หยอดตาขวา"), { method: "หยอดตา", side: "ขวา" });
+  assert.equal(R.joinMethod("พ่นจมูก", "1 ข้าง"), "พ่นจมูก 1 ข้าง");
+});
+
+test("ข้อความจาก iService: ตัดเครื่องหมายไทยที่ลอย (ฺฺJAR → JAR) ไม่แตะคำไทยปกติ", async () => {
+  const H = await import("../src/lib/health-book-rules.ts");
+  assert.equal(H.cleanHisText("\u0E3A\u0E3AJAR"), "JAR");
+  assert.equal(H.cleanHisText("ขี้ผึ้ง กระปุก"), "ขี้ผึ้ง กระปุก");
+  assert.equal(H.normalizeDrugName("\u0E3Acream  x"), "CREAM X");
+});
+
+test("ยาใช้เมื่อมีอาการไม่มีมื้อ ไม่นับ % · วันเว้นวันขึ้นเฉพาะวันที่ต้องกิน", async () => {
+  const H = await import("../src/lib/health-book-rules.ts");
+  const base = { id: "m", name: "X", dose: "1", times: ["08:00"], meal: "after", start_date: "2026-12-15", end_date: null, active: true };
+  assert.equal(H.medDueOn({ ...base, prn: true }, "2026-12-17"), false);
+  assert.equal(H.medDueOn({ ...base, alt_day: true }, "2026-12-17"), true);
+  assert.equal(H.medDueOn({ ...base, alt_day: true }, "2026-12-16"), false);
+  assert.equal(R.adherence([{ ...base, prn: true }], [], "2026-12-17", "12:00").pct, null);
 });
 
 test("รับประทานยาครบ: นับเฉพาะมื้อที่ถึงเวลาแล้ว · บอกมื้อที่ขาดล่าสุด", () => {
@@ -105,7 +144,7 @@ test("บันทึกยาจาก visit: เริ่มวันที่
 test("บันทึกยา: visit ของคนอื่น / วัคซีน / ไม่เลือกเวลา = ไม่ได้", async () => {
   await assert.rejects(S.recordVisitMed(STAFF, "5077", { vn: "V2", icode: "P1", times: ["08:00"] }), (e) => e.status === 404);
   await assert.rejects(S.recordVisitMed(STAFF, "5077", { vn: "V1", icode: "VX", times: ["08:00"] }), /วัคซีน/);
-  await assert.rejects(S.recordVisitMed(STAFF, "5077", { vn: "V1", icode: "A1", times: [] }), /เวลารับประทาน/);
+  await assert.rejects(S.recordVisitMed(STAFF, "5077", { vn: "V1", icode: "A1", times: [] }), /เวลาใช้ยา/);
   await assert.rejects(S.recordVisitMed(STAFF, "5077", { vn: "V1", icode: "A1", times: ["08:00"], days: 0 }), /จำนวนวัน/);
   assert.equal(state.tables.hb_meds.length, 0);
 });
@@ -164,4 +203,76 @@ test("ตั้งค่า: เกณฑ์ต้องเรียงถูก
   await assert.rejects(S.saveHbSettings({ thresholds: { ...s.thresholds, bpHome: { ...s.thresholds.bpHome, veryHighSys: 120 } } }), /สูงมาก/);
   const out = await S.saveHbSettings({ vaccineCodes: [{ icode: "1001231", name: " พิษสุนัขบ้า  (IM) " }, { icode: "1001231", name: "ซ้ำ" }, { icode: "", name: "ไม่มีรหัส" }] });
   assert.deepEqual(out.vaccineCodes, [{ icode: "1001231", name: "พิษสุนัขบ้า (IM)" }]);
+});
+
+test("วิธีใช้แบบใหม่: บันทึกวิธีใช้ คำแนะนำ เมื่อมีอาการ · จำวิธีใช้ของยาไว้เติมครั้งหน้า", async () => {
+  const m = await S.recordVisitMed(STAFF, "5077", { vn: "V1", icode: "P1", dose: "1 เม็ด", method: "รับประทาน", meal: "after", prn: true, times: ["08:00"], note: "ห่างกัน 4–6 ชั่วโมง", days: 5, last: true });
+  assert.equal(m.prn, true);
+  assert.deepEqual(m.times, [], "เมื่อมีอาการ ไม่มีเวลา");
+  assert.equal(m.usage, "1 เม็ด หลังอาหาร เมื่อมีอาการ");
+  assert.equal(m.note, "ห่างกัน 4–6 ชั่วโมง");
+  assert.equal(state.tables.hb_drug_presets[0].icode, "P1");
+  // visit ใหม่ของยาเดิม: ได้วิธีใช้ที่จำไว้
+  state.tables.his_visit_cache.push({ vn: "V9", hn: "000005077", patient_name: "สมใจ รักดี", visit_date: "2026-12-17", visit_time: "15:00", doctor_name: "นพ.วิทยา" });
+  state.tables.his_visit_drug_cache.push({ vn: "V9", icode: "P1", drug_name: "PARACETAMOL 500 MG", qty: 10, unit: "TAB", usage_text: null, visit_date: "2026-12-17" });
+  const b = await S.patientBook("5077", NOW);
+  assert.equal(b.presets.P1.prn, true);
+  assert.equal(b.presets.P1.note, "ห่างกัน 4–6 ชั่วโมง");
+  const eye = await S.recordVisitMed(STAFF, "5077", { vn: "V1", icode: "C1", dose: "1-2 หยด", method: "หยอดตาขวา", meal: "after", times: ["08:00", "18:00"] }).catch((e) => e);
+  assert.ok(eye instanceof Error, "C1 ไม่อยู่ใน visit นี้");
+});
+
+test("ยาใช้เมื่อมีอาการ (สมุดคนไข้): กดใช้ได้หลายครั้ง · ยกเลิกครั้งล่าสุดได้ · ไม่อยู่ในมื้อยา", async () => {
+  state.tables.hb_meds.push({ id: "prn1", subject: "hn:000005077", name: "PARACETAMOL 500 MG", dose: "1 เม็ด", times: [], meal: null, start_date: "2026-12-16", end_date: null, source: "clinic", remind: false, active: true, prn: true, created_at: "1" });
+  let d = await P.usePrn("U1", { medId: "prn1" }, NOW);
+  d = await P.usePrn("U1", { medId: "prn1" }, NOW + 3 * 3600_000);
+  const m = d.meds.find((x) => x.id === "prn1");
+  assert.deepEqual(m.usedToday, ["12:30", "15:30"]);
+  assert.equal(d.slots.length, 0);
+  d = await P.usePrn("U1", { medId: "prn1", undo: true }, NOW + 3 * 3600_000);
+  assert.deepEqual(d.meds.find((x) => x.id === "prn1").usedToday, ["12:30"]);
+});
+
+test("คนไข้ทั้งหมด: เรียงตามหัวคอลัมน์ · ค่าเริ่มต้นใช้สมุดล่าสุด", async () => {
+  state.tables.patient_links.push({ conversation_id: "conv1", hn: "000001000", role: "relative", patient_name: "นาย กมล ก่อน", linked_at: "2026-10-01T00:00:00Z" });
+  state.tables.hb_vitals.push({ id: "v", subject: "hn:000001000", kind: "bp", sys: 120, dia: 80, measured_at: "2026-12-17T01:00:00Z", created_at: "2026-12-17T01:00:00Z", source: "self" });
+  const names = async (o) => (await S.listBook({ tab: "all", ...o }, NOW)).rows.map((r) => r.name);
+  assert.deepEqual(await names({}), ["นาย กมล ก่อน", "สมใจ รักดี"], "ใช้สมุดล่าสุดก่อน");
+  assert.deepEqual(await names({ sort: "linked" }), ["สมใจ รักดี", "นาย กมล ก่อน"]);
+  assert.deepEqual(await names({ sort: "name" }), ["นาย กมล ก่อน", "สมใจ รักดี"], "ไม่นับคำนำหน้า");
+  assert.deepEqual(await names({ sort: "hn", dir: "desc" }), ["สมใจ รักดี", "นาย กมล ก่อน"]);
+  assert.equal((await S.listBook({ tab: "all", size: 1 }, NOW)).pageSize, 5, "อย่างน้อย 5 แถวต่อหน้า");
+  assert.equal((await S.listBook({ tab: "all", size: 99 }, NOW)).pageSize, 40, "ไม่เกิน 40");
+});
+
+test("บันทึกเอง: ชื่อ LINE จากแชท · แผงข้อมูล · ผูก HN แล้วย้ายข้อมูลไปอยู่กับ HN", async () => {
+  state.tables.contacts.push({ id: "ct9", channel_id: "line", external_id: "U9", display_name: "Yam Jaidee", avatar_url: "https://x/a.jpg" });
+  state.tables.conversations.push({ id: "conv9", contact_id: "ct9", channel_id: "line" });
+  state.tables.hb_people.push({ id: "p9", line_user_id: "U9", name: "yam", relation: "self", created_at: "2026-12-10T00:00:00Z" }, { id: "p10", line_user_id: "U9", name: "ใบเตย", relation: "child", created_at: "2026-12-11T00:00:00Z" });
+  state.tables.hb_meds.push({ id: "sm", subject: "p:p9", name: "VITAMIN C", dose: "1 เม็ด", times: ["08:00"], meal: "after", start_date: "2026-12-10", end_date: null, source: "self", remind: false, active: true, created_at: "1", updated_at: "2026-12-10T00:00:00Z" });
+  state.tables.hb_vitals.push({ id: "sv", subject: "p:p9", kind: "bp", sys: 130, dia: 80, measured_at: "2026-12-16T00:00:00Z", created_at: "2026-12-16T00:00:00Z", source: "self" });
+  state.tables.hb_prefs.push({ line_user_id: "U9", active_subject: "p:p9" });
+  const list = await S.listBook({ tab: "self" }, NOW);
+  const row = list.rows.find((r) => r.id === "p9");
+  assert.equal(row.owner, "Yam Jaidee");
+  assert.equal(row.inChat, true);
+  const d = await S.selfPersonDetail("p9", NOW);
+  assert.equal(d.line.conversationId, "conv9");
+  assert.equal(d.people.length, 2);
+  assert.equal(d.meds[0].name, "VITAMIN C");
+  const M = await import("../src/lib/health-book-merge.ts");
+  assert.equal(await M.mergeSelfBookIntoHn("U9", "7777"), 1);
+  assert.equal(state.tables.hb_meds.find((m) => m.id === "sm").subject, "hn:000007777");
+  assert.equal(state.tables.hb_vitals.find((v) => v.id === "sv").subject, "hn:000007777");
+  assert.equal(state.tables.hb_prefs[0].active_subject, "hn:000007777");
+  assert.deepEqual(state.tables.hb_people.filter((p) => p.line_user_id === "U9").map((p) => p.id), ["p10"], "สมุดของลูกไม่แตะ");
+});
+
+test("สมุดคนไข้ (เจ้าหน้าที่): ผลแล็บทุกรายการที่มีไฟล์ รวมผลที่ไม่ได้ส่ง LINE", async () => {
+  state.tables.lab_results.push(
+    { id: "L1", patient_id: "000005077", order_datetime: "2026-12-16T03:00:00Z", notified_at: null, notify_status: "unreachable", pdf_path: "x.pdf" },
+    { id: "L2", patient_id: "000005077", order_datetime: "2026-12-17T03:00:00Z", notified_at: null, notify_status: "pending", pdf_path: null },
+  );
+  const b = await S.patientBook("5077", NOW);
+  assert.deepEqual(b.labs.map((l) => [l.id, l.notifiedAt]), [["L1", null]]);
 });

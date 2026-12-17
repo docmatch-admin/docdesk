@@ -126,15 +126,17 @@ test("ยาที่คลินิกสั่ง: คนไข้เปิด
   await assert.rejects(S.updateMed("U1", { medId: "22222222-2222-2222-2222-222222222222", fields: { name: "X", times: ["08:00"] } }), (e) => e.status === 403);
 });
 
-test("ประวัติ: ผลแล็บขึ้นเฉพาะที่ส่งทาง LINE แล้ว", async () => {
+test("ประวัติ: ผลแล็บทุกรายการที่มีไฟล์ (รวมผลก่อนผูก LINE ที่ไม่ได้ส่ง) · ยังไม่มีไฟล์ = ไม่ขึ้น", async () => {
   state.tables.lab_results.push(
-    { id: "33333333-3333-3333-3333-333333333333", patient_id: "000005077", order_datetime: "2026-12-15T09:00:00", notified_at: "2026-12-16T10:00:00Z" },
-    { id: "44444444-4444-4444-4444-444444444444", patient_id: "000005077", order_datetime: "2026-12-16T09:00:00", notified_at: null },
+    { id: "33333333-3333-3333-3333-333333333333", patient_id: "000005077", order_datetime: "2026-12-15T09:00:00", notified_at: "2026-12-16T10:00:00Z", pdf_path: "a.pdf", created_at: "2026-12-15T10:00:00Z" },
+    { id: "55555555-5555-5555-5555-555555555555", patient_id: "000005077", order_datetime: "2026-11-02T09:00:00", notified_at: null, notify_status: "unreachable", pdf_path: "b.pdf", created_at: "2026-11-02T10:00:00Z" },
+    { id: "44444444-4444-4444-4444-444444444444", patient_id: "000005077", order_datetime: "2026-12-16T09:00:00", notified_at: null, pdf_path: null, created_at: "2026-12-16T10:00:00Z" },
   );
   state.tables.his_visit_cache.push({ vn: "691215094200", hn: "000005077", visit_date: "2026-12-15", doctor_name: "นพ.วิทยา", diagnosis: null });
   const h = await S.historyData("U1", "hn:000005077", "all", undefined, NOW);
   assert.deepEqual(new Set(h.items.map((i) => i.kind)), new Set(["visit", "lab"]));
-  assert.equal(h.items.filter((i) => i.kind === "lab").length, 1);
+  assert.equal(h.items.filter((i) => i.kind === "lab").length, 2);
+  assert.equal((await S.labData("U1", "hn:000005077", "55555555-5555-5555-5555-555555555555")).resultDate, "2026-11-02");
   await assert.rejects(S.labData("U1", "hn:000005077", "44444444-4444-4444-4444-444444444444"), (e) => e.status === 404);
 });
 

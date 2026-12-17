@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "./supabase/admin";
+import { cleanHisText } from "./health-book-rules";
 import { hnVariants, linksOfConversation, sameHn } from "./patient-link-store";
 
 /** การมาตรวจ 1 ครั้งจาก cache ของ iService (ovst_list) · เจ้าหน้าที่เห็นเท่านั้น ไม่ส่งให้ AI */
@@ -30,7 +31,7 @@ export async function visitHistoryOf(conversationId: string, limit = 20): Promis
     const { data: d } = await db.from("his_visit_drug_cache").select("vn, drug_name, qty, unit, usage_text").in("vn", rows.map((r) => r.vn)).order("drug_name");
     for (const x of (d ?? []) as { vn: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }[]) {
       const list = drugs.get(x.vn) ?? [];
-      list.push({ name: x.drug_name, qty: x.qty == null ? null : Number(x.qty), unit: x.unit, usage: x.usage_text });
+      list.push({ name: cleanHisText(x.drug_name), qty: x.qty == null ? null : Number(x.qty), unit: cleanHisText(x.unit) || null, usage: x.usage_text });
       drugs.set(x.vn, list);
     }
   }

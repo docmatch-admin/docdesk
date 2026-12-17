@@ -31,7 +31,7 @@ export function whenShort(iso: string, today: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// กำหนดวิธีใช้ยา
+// กำหนดวิธีใช้ยา (แบบหน้าสั่งยาของเทเลเมด)
 // ---------------------------------------------------------------------------
 export type Meal = "before" | "after" | null;
 export const MEAL_OPTIONS: { value: "after" | "before" | ""; label: string }[] = [
@@ -39,9 +39,47 @@ export const MEAL_OPTIONS: { value: "after" | "before" | ""; label: string }[] =
 ];
 export const TIME_PRESETS = SLOT_PRESETS.map((p) => ({ time: p.time, label: p.label }));
 
-/** ขนาดยาที่เป็นตัวเลขต้นข้อความ: "1 เม็ด" → 1 · "1/2 เม็ด" → 0.5 · "1.5" → 1.5 · อ่านไม่ได้ = null */
+/** วิธีใช้ · sides = ข้างที่ต้องเลือก · oral = มีก่อน/หลังอาหาร */
+export const METHODS: { key: string; label: string; sides?: string[]; oral?: boolean }[] = [
+  { key: "รับประทาน", label: "รับประทาน", oral: true },
+  { key: "อม", label: "อม" },
+  { key: "จิบ", label: "จิบ" },
+  { key: "หยอดตา", label: "หยอดตา", sides: ["ข้างที่เป็น", "ขวา", "ซ้าย", "ทั้ง 2 ข้าง"] },
+  { key: "ป้ายตา", label: "ป้ายตา", sides: ["ข้างที่เป็น", "ขวา", "ซ้าย", "ทั้ง 2 ข้าง"] },
+  { key: "หยอดหู", label: "หยอดหู", sides: ["ข้างที่เป็น", "ขวา", "ซ้าย", "ทั้ง 2 ข้าง"] },
+  { key: "ทาบางๆ เฉพาะที่", label: "ทา" },
+  { key: "ป้ายแผลในปาก", label: "ป้ายแผลในปาก" },
+  { key: "พ่นจมูก", label: "พ่นจมูก", sides: ["2 ข้าง", "1 ข้าง"] },
+  { key: "สูดพ่น", label: "สูดพ่น" },
+  { key: "เหน็บทวาร", label: "เหน็บทวาร" },
+];
+export const DOSE_UNITS = ["เม็ด", "ช้อนชา", "ช้อนโต๊ะ", "ซีซี", "หยด", "ที", "ซอง"];
+
+/** "หยอดตาขวา" → { method: "หยอดตา", side: "ขวา" } · ไม่รู้จัก = รับประทาน */
+export function splitMethod(text: string | null | undefined): { method: string; side: string } {
+  const t = (text ?? "").trim();
+  if (!t) return { method: "รับประทาน", side: "" };
+  const m = [...METHODS].sort((a, b) => b.key.length - a.key.length).find((x) => t.startsWith(x.key));
+  if (!m) return { method: "รับประทาน", side: "" };
+  return { method: m.key, side: t.slice(m.key.length).trim() };
+}
+export const joinMethod = (method: string, side: string) => {
+  const m = METHODS.find((x) => x.key === method);
+  if (!m?.sides) return method;
+  const s = side || m.sides[0];
+  return m.key === "พ่นจมูก" ? `${m.key} ${s}` : `${m.key}${s}`;
+};
+export const isOral = (method: string | null | undefined) => !method || splitMethod(method).method === "รับประทาน";
+
+/** วิธีใช้ 1 ยา */
+export interface Plan { dose: string; method: string; meal: Meal; times: string[]; prn: boolean; altDay: boolean; note: string }
+export const emptyPlan = (unit?: string | null): Plan => ({ dose: defaultDose(unit), method: "รับประทาน", meal: "after", times: [], prn: false, altDay: false, note: "" });
+
+/** ขนาดยาที่เป็นตัวเลขต้นข้อความ: "1 เม็ด" → 1 · "1/2 เม็ด" "ครึ่ง เม็ด" → 0.5 · "1 ครึ่ง" → 1.5 · อ่านไม่ได้ = null */
 export function doseAmount(dose: string | null | undefined): number | null {
   const t = (dose ?? "").trim();
+  if (/^ครึ่ง/.test(t)) return 0.5;
+  if (/^1\s*ครึ่ง/.test(t)) return 1.5;
   const frac = t.match(/^(\d+)\s*\/\s*(\d+)/);
   if (frac) { const v = Number(frac[1]) / Number(frac[2]); return Number.isFinite(v) && v > 0 ? v : null; }
   const n = t.match(/^\d+(\.\d+)?/);
@@ -55,50 +93,145 @@ export const isCountUnit = (unit: string | null | undefined) => COUNT_UNITS.test
 export const defaultDose = (unit: string | null | undefined) => (isCountUnit(unit) ? "1 เม็ด" : "");
 
 /**
- * จำนวนวันจากจำนวนที่จ่าย: จำนวน ÷ (ขนาดต่อครั้ง × ครั้งต่อวัน) ปัดขึ้น
- * ใช้ได้เฉพาะยาที่นับเป็นเม็ด และขนาดยาอ่านเป็นตัวเลขได้ · ไม่งั้นคืน null (ให้เจ้าหน้าที่กรอกเอง)
+ * จำนวนวันจากจำนวนที่จ่าย: จำนวน ÷ (ขนาดต่อครั้ง × ครั้งต่อวัน) ปัดขึ้น · วันเว้นวัน = ช่วงวันยาวขึ้นเกือบเท่าตัว
+ * ใช้ได้เฉพาะยาเม็ดที่ขนาดยาอ่านเป็นตัวเลขได้และไม่ใช่ยาใช้เมื่อมีอาการ · ไม่งั้นคืน null (ให้เจ้าหน้าที่กรอกเอง)
  */
-export function autoDays(qty: number | null | undefined, unit: string | null | undefined, dose: string | null | undefined, timesPerDay: number): number | null {
+export function autoDays(qty: number | null | undefined, unit: string | null | undefined, dose: string | null | undefined, timesPerDay: number, opts: { prn?: boolean; altDay?: boolean } = {}): number | null {
   const per = doseAmount(dose);
-  if (!qty || qty <= 0 || !per || timesPerDay <= 0 || !isCountUnit(unit)) return null;
-  return Math.max(1, Math.ceil(qty / (per * timesPerDay) - 1e-9));
+  if (opts.prn || !qty || qty <= 0 || !per || timesPerDay <= 0 || !isCountUnit(unit) || !/เม็ด/.test(dose ?? "")) return null;
+  const doseDays = Math.max(1, Math.ceil(qty / (per * timesPerDay) - 1e-9));
+  return opts.altDay ? doseDays * 2 - 1 : doseDays;
 }
 
 /** วันสุดท้าย = วันเริ่ม + จำนวนวัน − 1 · ไม่มีจำนวนวัน = ใช้ต่อเนื่อง (null) */
 export const endDateOf = (start: string, days: number | null | undefined) => (days && days > 0 ? addDays(start, Math.round(days) - 1) : null);
 
 /** ข้อความใต้ฟอร์ม: "21 CAP ÷ วันละ 3 ครั้ง = 7 วัน · รับประทานถึง พ. 23 ธ.ค. 2569" */
-export function daysNote(p: { qty: number | null; unit: string | null; dose: string; times: number; days: number | null; start: string; auto: boolean }): string {
+export function daysNote(p: { qty: number | null; unit: string | null; dose: string; times: number; days: number | null; start: string; auto: boolean; altDay?: boolean; prn?: boolean }): string {
   const tail = "ยาที่ใช้ต่อเนื่อง ให้เว้นจำนวนวันว่างไว้";
-  if (!p.days) return `ใช้ต่อเนื่อง ไม่มีวันสิ้นสุด · ${tail}`;
+  if (!p.days) return p.prn ? "ใช้เมื่อมีอาการ ไม่มีเวลาเตือน · ใส่จำนวนวันถ้าต้องการให้หมดอายุในสมุด" : `ใช้ต่อเนื่อง ไม่มีวันสิ้นสุด · ${tail}`;
   const end = thDateWeekday(endDateOf(p.start, p.days)!);
   if (p.auto && p.qty) {
     const per = doseAmount(p.dose) ?? 1;
-    const perText = per === 1 ? `วันละ ${p.times} ครั้ง` : `ครั้งละ ${per} × วันละ ${p.times} ครั้ง`;
-    return `${fmtQty(p.qty)} ${p.unit ?? ""} ÷ ${perText} = ${p.days} วัน · รับประทานถึง ${end} · ${tail}`.replace(/\s+/g, " ");
+    const perText = `${per === 1 ? "" : `ครั้งละ ${per} × `}วันละ ${p.times} ครั้ง${p.altDay ? " วันเว้นวัน" : ""}`;
+    return `${fmtQty(p.qty)} ${p.unit ?? ""} ÷ ${perText} = ${p.days} วัน · ใช้ถึง ${end} · ${tail}`.replace(/\s+/g, " ");
   }
-  return `รับประทาน ${p.days} วัน ถึง ${end} · ${tail}`;
+  return `ใช้ ${p.days} วัน ถึง ${end} · ${tail}`;
 }
 const fmtQty = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
-/** "1 เม็ด หลังอาหาร เช้า กลางวัน เย็น" */
-export function usageText(m: { dose: string | null; meal: Meal; times: string[] }): string {
+/** "1 เม็ด หลังอาหาร เช้า กลางวัน เย็น" · "หยอดตาขวา 1-2 หยด เช้า เย็น" · "1 เม็ด เมื่อมีอาการ" */
+export function usageText(m: { dose: string | null; meal: Meal; times: string[]; method?: string | null; prn?: boolean | null; alt_day?: boolean | null; altDay?: boolean | null }): string {
   const names = [...m.times].filter(isTime).sort().map((t) => TIME_PRESETS.find((p) => p.time === t)?.label ?? t);
-  return [m.dose?.trim(), m.meal === "before" ? "ก่อนอาหาร" : m.meal === "after" ? "หลังอาหาร" : "", names.join(" ")].filter(Boolean).join(" ");
+  const oral = isOral(m.method);
+  return [
+    oral ? null : m.method?.trim(),
+    m.dose?.trim(),
+    oral ? (m.meal === "before" ? "ก่อนอาหาร" : m.meal === "after" ? "หลังอาหาร" : "") : "",
+    m.prn ? "เมื่อมีอาการ" : names.join(" "),
+    m.alt_day || m.altDay ? "วันเว้นวัน" : "",
+  ].filter(Boolean).join(" ");
 }
 
-export interface MedPlanInput { dose?: unknown; meal?: unknown; times?: unknown; days?: unknown }
+export interface MedPlanInput { dose?: unknown; meal?: unknown; times?: unknown; days?: unknown; prn?: unknown; method?: unknown; note?: unknown; altDay?: unknown }
 /** ตรวจค่าที่เจ้าหน้าที่กรอก คืนข้อความผิดหรือ null */
 export function checkPlan(p: MedPlanInput): string | null {
   const times = Array.isArray(p.times) ? p.times.filter(isTime) : [];
-  if (!times.length) return "เลือกเวลารับประทานอย่างน้อย 1 เวลา";
+  if (!times.length && p.prn !== true) return "เลือกเวลาใช้ยาอย่างน้อย 1 เวลา หรือเลือก เมื่อมีอาการ";
   if (typeof p.dose === "string" && p.dose.length > 40) return "ขนาดยายาวเกินไป";
+  if (typeof p.method === "string" && p.method.length > 40) return "วิธีใช้ยาวเกินไป";
+  if (typeof p.note === "string" && p.note.length > 200) return "คำแนะนำยาวเกินไป (ไม่เกิน 200 ตัวอักษร)";
   if (p.meal !== undefined && p.meal !== null && p.meal !== "" && p.meal !== "before" && p.meal !== "after") return "การรับประทานไม่ถูกต้อง";
   if (p.days !== undefined && p.days !== null && p.days !== "") {
     const d = Number(p.days);
     if (!Number.isInteger(d) || d < 1 || d > 365) return "จำนวนวันต้องเป็น 1–365 หรือเว้นว่าง";
   }
   return null;
+}
+
+/** จำนวนครั้งต่อวัน → เวลา (เหมือนเทเลเมด: 1 เช้า · 2 เช้า-เย็น · 3 เช้า-กลางวัน-เย็น · 4 + ก่อนนอน) */
+const BY_COUNT: Record<number, string[]> = { 1: ["08:00"], 2: ["08:00", "18:00"], 3: ["08:00", "12:00", "18:00"], 4: ["08:00", "12:00", "18:00", "21:00"] };
+const timesOf = (n: number, bedtime = false) => (bedtime ? ["21:00"] : BY_COUNT[n] ?? []);
+
+/**
+ * รหัสวิธีใช้แบบเทเลเมด (Mode 2) → วิธีใช้ · อ่านไม่ออก = null
+ * 13pt = 1 เม็ด วันละ 3 ครั้ง หลังอาหาร · 1/2 1a = ครึ่งเม็ด ก่อนอาหารเช้า · 11h = 1 เม็ด ก่อนนอน · 11pad = วันเว้นวัน · 23ps = 2 ช้อนชา
+ * edb4 / edr2 / edl2hs = หยอดตา · edeq2 = หยอดตาทุก 2 ชม. · ea[rbl]n = หยอดหู · ep[rbl]n = ป้ายตา · apn = ทา · apmn = ป้ายแผลในปาก
+ * ns22 = พ่นจมูก 2 ข้าง วันละ 2 · mdi2x2 = สูดพ่น 2 ที วันละ 2 · troche = อม · drp = จิบ · rect = เหน็บ · 1prn = เมื่อมีอาการ
+ */
+export function decodeUsageCode(raw: string, unit?: string | null): Plan | null {
+  const lc = raw.trim().toLowerCase().replace(/\s+/g, "");
+  if (!lc) return null;
+  const base = (p: Partial<Plan>): Plan => ({ dose: "", method: "รับประทาน", meal: null, times: [], prn: false, altDay: false, note: "", ...p });
+  const SIDE: Record<string, string> = { r: "ขวา", l: "ซ้าย", b: "ทั้ง 2 ข้าง", q: "ข้างที่เป็น", "": "ข้างที่เป็น" };
+  if (lc === "troche") return base({ dose: "1 เม็ด", method: "อม", prn: true, note: "อมเวลามีอาการเจ็บคอ ทุก 6 ชั่วโมง" });
+  if (lc === "drp") return base({ method: "จิบ", prn: true, note: "จิบเวลาไอ" });
+  if (lc.startsWith("rect")) return base({ dose: "1 เม็ด", method: "เหน็บทวาร", prn: true, note: "ตามแพทย์สั่ง" });
+  let m = lc.match(/^edeq(\d+)$/);
+  if (m) return base({ dose: "1-2 หยด", method: "หยอดตาข้างที่เป็น", prn: true, note: `หยอดทุก ${m[1]} ชั่วโมง` });
+  m = lc.match(/^ed([rblq]?)(\d)(hs|h)?$/);
+  if (m) return base({ dose: "1-2 หยด", method: `หยอดตา${SIDE[m[1]]}`, times: timesOf(Number(m[2]), !!m[3]) });
+  m = lc.match(/^ea([rbl]?)(\d)$/);
+  if (m) return base({ dose: "1-2 หยด", method: `หยอดหู${SIDE[m[1]]}`, times: timesOf(Number(m[2])) });
+  m = lc.match(/^ep([rbl]?)(\d)$/);
+  if (m) return base({ method: `ป้ายตา${SIDE[m[1]]}`, times: timesOf(Number(m[2])) });
+  m = lc.match(/^apm(\d)$/);
+  if (m) return base({ method: "ป้ายแผลในปาก", times: timesOf(Number(m[1])) });
+  m = lc.match(/^ap(\d)$/);
+  if (m) return base({ method: "ทาบางๆ เฉพาะที่", times: timesOf(Number(m[1])) });
+  m = lc.match(/^ns([12])(\d)$/);
+  if (m) return base({ method: `พ่นจมูก ${m[1] === "1" ? "1 ข้าง" : "2 ข้าง"}`, times: timesOf(Number(m[2])) });
+  m = lc.match(/^mdi(\d)x(\d)$/);
+  if (m) return base({ dose: `${m[1]} ที`, method: "สูดพ่น", times: timesOf(Number(m[2])) });
+  m = lc.match(/^([\d.]+|\d\/\d)(prn|prs)$/);
+  if (m) {
+    const q = m[1].includes("/") ? 0.5 : Number(m[1]);
+    const u = m[2] === "prs" || !isCountUnit(unit) ? "ช้อนชา" : "เม็ด";
+    return base({ dose: `${q === 0.5 ? "ครึ่ง" : q} ${u}`, prn: true });
+  }
+  m = lc.match(/^([\d.]+|\d\/\d)(\d)(hs|h|a|p)?(ad)?(hs|h|a|p)?(t|s|j|z)?$/);
+  if (m) {
+    const q = m[1].includes("/") ? 0.5 : Number(m[1]);
+    if (!Number.isFinite(q) || q <= 0) return null;
+    const n = Number(m[2]);
+    const timing = m[3] || m[5];
+    const unitText: Record<string, string> = { t: "เม็ด", s: "ช้อนชา", j: "ช้อนโต๊ะ", z: "ซีซี" };
+    const u = unitText[m[6] ?? ""] ?? "เม็ด";
+    const bed = timing === "h" || timing === "hs";
+    const qText = q === 0.5 ? "ครึ่ง" : q === 1.5 ? "1 ครึ่ง" : String(q);
+    return base({ dose: `${qText} ${u}`, meal: timing === "a" ? "before" : timing === "p" ? "after" : null, times: timesOf(n, bed), altDay: !!m[4] });
+  }
+  return null;
+}
+
+/**
+ * ค่าตั้งต้นจากวิธีใช้ใน iService (ข้อความไทย) · ตอนนี้ iService ส่งมาแค่ชื่อ จำนวน หน่วย จึงมักว่าง
+ * "รับประทานครั้งละ 1 เม็ด วันละ 3 ครั้ง หลังอาหาร เช้า กลางวัน เย็น" → 1 เม็ด · หลังอาหาร · 08:00 12:00 18:00
+ */
+export function guessPlan(usage: string | null | undefined, unit: string | null | undefined): Plan {
+  const u = (usage ?? "").replace(/\s+/g, " ");
+  const n = u.match(/ครั้งละ\s*(\d+(?:\.\d+)?|\d+\s*\/\s*\d+|ครึ่ง)\s*(เม็ด|แคปซูล|ซีซี|มล\.?|ช้อนชา|ช้อนโต๊ะ)?/);
+  const amount = n ? (n[1] === "ครึ่ง" ? "1/2" : n[1].replace(/\s+/g, "")) : null;
+  const dose = amount ? `${amount} ${n![2] === "แคปซูล" ? "เม็ด" : n![2] ?? (isCountUnit(unit) ? "เม็ด" : "")}`.trim() : defaultDose(unit);
+  const meal: Meal = /ก่อนอาหาร/.test(u) ? "before" : /หลังอาหาร/.test(u) ? "after" : usage ? null : "after";
+  const prn = /เมื่อมีอาการ|เวลามีอาการ|เวลาปวด|เวลามีไข้|prn/i.test(u);
+  const named = [
+    { re: /เช้า/, t: "08:00" }, { re: /กลางวัน|เที่ยง/, t: "12:00" }, { re: /เย็น/, t: "18:00" }, { re: /ก่อนนอน/, t: "21:00" },
+  ].filter((x) => x.re.test(u)).map((x) => x.t);
+  const per = u.match(/วันละ\s*(\d)\s*ครั้ง/)?.[1] ?? (/วันละครั้ง/.test(u) ? "1" : null);
+  const times = named.length ? named : per ? BY_COUNT[Number(per)] ?? [] : [];
+  return { dose, method: "รับประทาน", meal, times: prn ? [] : times, prn, altDay: /วันเว้นวัน/.test(u), note: "" };
+}
+
+/** วิธีใช้ที่จำไว้ (jsonb) → Plan · ค่าเสียใช้ไม่ได้ = null */
+export function normalizePlan(v: unknown): Plan | null {
+  const o = (v && typeof v === "object" ? v : null) as Record<string, unknown> | null;
+  if (!o) return null;
+  const times = Array.isArray(o.times) ? [...new Set(o.times.filter(isTime))].sort() : [];
+  const prn = o.prn === true;
+  if (!times.length && !prn) return null;
+  const str = (x: unknown, n: number) => (typeof x === "string" ? x.replace(/\s+/g, " ").trim().slice(0, n) : "");
+  return { dose: str(o.dose, 40), method: str(o.method, 40) || "รับประทาน", meal: o.meal === "before" || o.meal === "after" ? o.meal : null, times, prn, altDay: o.altDay === true, note: str(o.note, 200) };
 }
 
 // ---------------------------------------------------------------------------
@@ -134,6 +267,17 @@ export const HB_STAFF_TABS: { key: HbStaffTab; label: string }[] = [
 ];
 export const parseHbTab = (v: unknown): HbStaffTab => (HB_STAFF_TABS.some((t) => t.key === v) ? (v as HbStaffTab) : "wait");
 export const HB_PAGE_SIZE = 12;
+/** เรียงแท็บคนไข้ทั้งหมด: ใช้สมุดล่าสุด (ค่าเริ่มต้น) · ชื่อ · HN · ผูก LINE */
+export type HbSort = "active" | "name" | "hn" | "linked";
+export const HB_SORT_DEFAULT_DIR: Record<HbSort, "asc" | "desc"> = { active: "desc", name: "asc", hn: "asc", linked: "desc" };
+export const parseHbSort = (v: unknown): HbSort => (v === "name" || v === "hn" || v === "linked" ? v : "active");
+/** จำนวนแถวต่อหน้าที่หน้าเว็บขอ (ให้พอดีจอ) · นอกช่วง/ไม่ส่ง = 12 */
+export const clampHbPageSize = (v: unknown) => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) && n > 0 ? Math.min(40, Math.max(5, n)) : HB_PAGE_SIZE;
+};
+/** แถวที่พอดีกล่อง: (ความสูงที่เหลือ − หัวตาราง) ÷ ความสูงแถว */
+export const rowsThatFit = (space: number, headH: number, rowH: number) => clampHbPageSize(rowH > 0 ? Math.floor((space - headH) / rowH) : 0);
 
 /** สถานะของ visit ในสมุด */
 export type VisitReview = { status: "recorded" | "none"; count: number } | null;
@@ -161,21 +305,3 @@ export function normalizeVaccineCodes(v: unknown): VaccineCode[] {
   return out.slice(0, 200);
 }
 
-/**
- * ค่าตั้งต้นจากวิธีใช้ใน iService (เจ้าหน้าที่ต้องตรวจทุกช่องก่อนบันทึก · อ่านไม่ออก = เว้นว่างให้เลือกเอง)
- * "รับประทานครั้งละ 1 เม็ด วันละ 3 ครั้ง หลังอาหาร เช้า กลางวัน เย็น" → 1 เม็ด · หลังอาหาร · 08:00 12:00 18:00
- */
-export function guessPlan(usage: string | null | undefined, unit: string | null | undefined): { dose: string; meal: Meal; times: string[] } {
-  const u = (usage ?? "").replace(/\s+/g, " ");
-  const n = u.match(/ครั้งละ\s*(\d+(?:\.\d+)?|\d+\s*\/\s*\d+|ครึ่ง)\s*(เม็ด|แคปซูล|ซีซี|มล\.?|ช้อนชา|ช้อนโต๊ะ)?/);
-  const amount = n ? (n[1] === "ครึ่ง" ? "1/2" : n[1].replace(/\s+/g, "")) : null;
-  const dose = amount ? `${amount} ${n![2] === "แคปซูล" ? "เม็ด" : n![2] ?? (isCountUnit(unit) ? "เม็ด" : "")}`.trim() : defaultDose(unit);
-  const meal: Meal = /ก่อนอาหาร/.test(u) ? "before" : /หลังอาหาร/.test(u) ? "after" : null;
-  const named = [
-    { re: /เช้า/, t: "08:00" }, { re: /กลางวัน|เที่ยง/, t: "12:00" }, { re: /เย็น/, t: "18:00" }, { re: /ก่อนนอน/, t: "21:00" },
-  ].filter((x) => x.re.test(u)).map((x) => x.t);
-  if (named.length) return { dose, meal, times: named };
-  const per = u.match(/วันละ\s*(\d)\s*ครั้ง/)?.[1] ?? (/วันละครั้ง/.test(u) ? "1" : null);
-  const byCount: Record<string, string[]> = { "1": ["08:00"], "2": ["08:00", "18:00"], "3": ["08:00", "12:00", "18:00"], "4": ["08:00", "12:00", "18:00", "21:00"] };
-  return { dose, meal, times: per ? byCount[per] ?? [] : [] };
-}

@@ -1,4 +1,5 @@
 /** ข้อมูลตัวอย่างของหน้า /health?demo=1 (ใช้ตอนพัฒนาเท่านั้น ไม่มีใน production) */
+import { usageText } from "@/lib/health-book-staff-rules";
 import { bpLevel, daySlots, levelLabel, normalizeDrugName, sugarLevel, type LogLite, type MedLite } from "@/lib/health-book-rules";
 
 const TZ = "Asia/Bangkok";
@@ -14,12 +15,15 @@ const people = [
   { subject: "p:00000000-0000-0000-0000-000000000001", name: "ด.ญ.ใบเตย รักดี", sub: "ลูก บันทึกเอง", hn: null, initial: "บ", self: false, relation: "child" },
 ];
 let prefs = { activeSubject: people[0].subject, homeCards: [{ id: "meds", on: true }, { id: "lab", on: true }, { id: "appt", on: true }, { id: "bp", on: true }, { id: "sugar", on: true }, { id: "vaccine", on: true }], textSize: "large", theme: "system", reminders: true };
-type M = MedLite & { source: "clinic" | "self"; remind: boolean; subject: string };
+type M = MedLite & { source: "clinic" | "self"; remind: boolean; subject: string; method?: string | null; note?: string | null };
 const meds: M[] = [
   { id: "m1", subject: people[0].subject, name: "METFORMIN 500 MG", dose: "1 เม็ด", times: ["08:00", "12:00", "18:00"], meal: "after", start_date: add(T, -30), end_date: null, active: true, source: "clinic", remind: true },
   { id: "m2", subject: people[0].subject, name: "AMLODIPINE 5 MG", dose: "1 เม็ด", times: ["12:00"], meal: "after", start_date: add(T, -30), end_date: null, active: true, source: "clinic", remind: true },
   { id: "m3", subject: people[0].subject, name: "วิตามินดี 1,000 IU", dose: "1 เม็ด", times: ["08:00"], meal: "after", start_date: add(T, -30), end_date: null, active: true, source: "self", remind: false },
+  { id: "m4", subject: people[0].subject, name: "PARACETAMOL 500 MG", dose: "1 เม็ด", times: [], meal: null, start_date: add(T, -1), end_date: add(T, 5), active: true, source: "clinic", remind: false, prn: true, note: "ห่างกันอย่างน้อย 4–6 ชั่วโมง" },
+  { id: "m5", subject: people[0].subject, name: "TOBRADEX EYE DROP", dose: "1-2 หยด", times: ["08:00", "12:00", "18:00", "21:00"], meal: null, start_date: add(T, -1), end_date: add(T, 6), active: true, source: "clinic", remind: true, method: "หยอดตาขวา", note: "เขย่าขวดก่อนใช้" },
 ];
+const prnUses: Record<string, string[]> = { m4: ["07:10"] };
 const logs: LogLite[] = [
   { med_id: "m1", slot: "08:00", taken_at: at(T, "08:06") }, { med_id: "m3", slot: "08:00", taken_at: at(T, "08:06") }, { med_id: "m1", slot: "12:00", taken_at: at(T, "12:04") },
 ];
@@ -49,7 +53,7 @@ const view = (v: V) => {
 const medsOf = (sub: string) => meds.filter((m) => m.subject === sub && m.active);
 const slotsOf = (sub: string) => daySlots(medsOf(sub), logs.filter((l) => medsOf(sub).some((m) => m.id === l.med_id)), today(), clock());
 const thresholds = { bpHome: { highSys: 135, highDia: 85 }, sugar: { low: 70, beforeMax: 130, afterMax: 180 } };
-const medsData = (sub: string) => ({ subject: sub, today: today(), clock: clock(), slots: slotsOf(sub), meds: medsOf(sub).map((m) => ({ id: m.id, name: m.name, dose: m.dose, times: m.times, meal: m.meal, startDate: m.start_date, endDate: m.end_date, source: m.source, remind: m.remind, dueToday: true })) });
+const medsData = (sub: string) => ({ subject: sub, today: today(), clock: clock(), slots: slotsOf(sub), meds: medsOf(sub).map((m) => ({ id: m.id, name: m.name, dose: m.dose, times: m.times, meal: m.meal, startDate: m.start_date, endDate: m.end_date, source: m.source, remind: m.remind, dueToday: !m.prn, method: m.method ?? null, note: m.note ?? null, prn: !!m.prn, altDay: !!m.alt_day, usage: usageText(m), how: usageText({ ...m, times: [] }), usedToday: prnUses[m.id] ?? [] })) });
 const vitalsData = (sub: string, kind: "bp" | "sugar") => {
   const all = vitals.filter((v) => v.subject === sub && v.kind === kind).sort((a, b) => a.measured_at.localeCompare(b.measured_at));
   return { subject: sub, kind, thresholds, week: all.filter((v) => v.measured_at >= at(add(T, -7), "00:00")).map(view), recent: [...all].reverse().slice(0, 20).map(view) };
@@ -80,8 +84,9 @@ export async function demoApi(action: string, b: Record<string, unknown>): Promi
       if (b.taken === false) { if (i >= 0) logs.splice(i, 1); } else if (i < 0) logs.push({ med_id: b.medId as string, slot: b.slot as string, taken_at: new Date().toISOString() });
       return medsData(meds.find((m) => m.id === b.medId)!.subject);
     }
+    case "usePrn": { const k = String(b.medId); const u = (prnUses[k] ??= []); if (b.undo) u.pop(); else u.push(clock()); return medsData(sub); }
     case "updateMed": { const m = meds.find((x) => x.id === b.medId); if (m && typeof b.remind === "boolean") m.remind = b.remind; return { ok: true }; }
-    case "addMed": meds.push({ id: `m${meds.length + 1}`, subject: sub, name: normalizeDrugName(String(b.name)), dose: (b.dose as string) || null, times: b.times as string[], meal: b.meal as "after", start_date: b.startDate as string, end_date: (b.endDate as string) || null, active: true, source: "self", remind: !!b.remind }); return { id: "x" };
+    case "addMed": meds.push({ id: `m${meds.length + 1}`, subject: sub, name: normalizeDrugName(String(b.name)), dose: (b.dose as string) || null, times: b.times as string[], meal: b.meal as "after", start_date: b.startDate as string, end_date: (b.endDate as string) || null, active: true, source: "self", remind: !!b.remind, prn: !!b.prn }); return { id: "x" };
     case "vitals": return vitalsData(sub, b.kind === "sugar" ? "sugar" : "bp");
     case "addVital": {
       const k = b.kind === "sugar" ? "sugar" : "bp";

@@ -69,7 +69,7 @@ export function HealthBookBlock({ conversationId, blurred }: { conversationId: s
             {d.sugar && <><dt>น้ำตาล</dt><dd><b>{d.sugar.value}</b> <span className={`lab-chip ${chipOf(d.sugar.level)}`}>{d.sugar.label}</span> <span className="muted">{d.sugar.meal === "before" ? "ก่อนอาหาร " : d.sugar.meal === "after" ? "หลังอาหาร " : ""}{whenShort(d.sugar.at, today)}</span></dd></>}
             {a.pct != null && <><dt>ใช้ยาครบ</dt><dd><b>{a.pct}%</b> <span className="muted">7 วัน{a.missed ? ` · ขาด ${a.missed} มื้อ` : " · ไม่ขาดมื้อ"}{a.lastMissed ? ` (ล่าสุด ${slotText(a.lastMissed.day, a.lastMissed.slot, today)})` : ""}</span></dd></>}
             {d.vaccine && <><dt>วัคซีน</dt><dd>{d.vaccine.name} เข็ม {d.vaccine.doseNo} <span className="muted">นัด {thDateShort(d.vaccine.due, today)}</span></dd></>}
-            {d.lab && <><dt>ผลแล็บ</dt><dd>{d.lab.date ? thDateShort(bkkDay(d.lab.date), today) : "–"} <span className="muted">ส่งแล้ว · {d.lab.viewedAt ? `คนไข้เปิดดู ${whenShort(d.lab.viewedAt, today)}` : "คนไข้ยังไม่เปิด"}</span></dd></>}
+            {d.lab && <><dt>ผลแล็บ</dt><dd>{d.lab.date ? thDateShort(bkkDay(d.lab.date), today) : "–"} <span className="muted">{d.lab.sentAt ? "ส่งแล้ว" : "อยู่ในสมุด"} · {d.lab.viewedAt ? `คนไข้เปิดดู ${whenShort(d.lab.viewedAt, today)}` : "คนไข้ยังไม่เปิด"}</span></dd></>}
           </dl>
         )}
         {d.meds.length > 0 && (

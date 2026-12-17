@@ -52,8 +52,14 @@ export function sugarLevel(glucose: number, meal: "before" | "after" | null, t: 
 export const levelLabel = (kind: "bp" | "sugar", l: VitalLevel) =>
   l === "ok" ? (kind === "bp" ? "ปกติ" : "ในเกณฑ์") : l === "high" ? "สูง" : l === "low" ? "ต่ำ" : "สูงมาก ควรพบแพทย์";
 
+/**
+ * ข้อความจาก iService: ตัดเครื่องหมายไทยที่ลอยอยู่ไม่มีตัวอักษรนำ (เช่น พินทุ "ฺ" ที่พิมพ์ติดมาใน "ฺฺJAR")
+ * เครื่องหมายบน/ล่าง/วรรณยุกต์ต้องตามหลังพยัญชนะไทยเท่านั้น
+ */
+export const cleanHisText = (s: string | null | undefined) =>
+  (s ?? "").replace(/(^|[^\u0E01-\u0E2E\u0E31-\u0E3A\u0E47-\u0E4E])[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]+/g, "$1").replace(/\s+/g, " ").trim();
 /** ชื่อยาเก็บ/แสดงเป็นตัวพิมพ์ใหญ่เสมอ · ช่องว่างซ้อนเหลือช่องเดียว */
-export const normalizeDrugName = (s: string) => s.replace(/\s+/g, " ").trim().toUpperCase().slice(0, 120);
+export const normalizeDrugName = (s: string) => cleanHisText(s).toUpperCase().slice(0, 120);
 
 export const SLOT_PRESETS = [
   { time: "08:00", label: "เช้า" },
@@ -71,14 +77,20 @@ export function slotLabel(time: string): string {
 export const isTime = (s: unknown): s is string => typeof s === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 export const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 
-export interface MedLite { id: string; name: string; dose: string | null; times: string[]; meal: "before" | "after" | null; start_date: string; end_date: string | null; active: boolean }
+export interface MedLite { id: string; name: string; dose: string | null; times: string[]; meal: "before" | "after" | null; start_date: string; end_date: string | null; active: boolean; prn?: boolean | null; alt_day?: boolean | null }
 export interface LogLite { med_id: string; slot: string; taken_at: string }
 export interface DoseItem { medId: string; name: string; dose: string | null; taken: boolean; takenAt: string | null }
 export type SlotState = "done" | "now" | "next";
 export interface Slot { time: string; label: string; meal: "before" | "after" | null; items: DoseItem[]; state: SlotState; doneAt: string | null }
 
-/** ยาที่ต้องกินในวันนี้ (active และอยู่ในช่วงวันเริ่ม-วันสุดท้าย) */
-export const medDueOn = (m: MedLite, day: string) => m.active && m.start_date <= day && (!m.end_date || m.end_date >= day);
+const dayDiff = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400_000);
+/** ใช้ได้ในวันนี้ (active และอยู่ในช่วงวันเริ่ม-วันสุดท้าย) */
+export const medActiveOn = (m: MedLite, day: string) => m.active && m.start_date <= day && (!m.end_date || m.end_date >= day);
+/**
+ * ยาที่ต้องกินตามเวลาในวันนี้: ยาใช้เมื่อมีอาการไม่มีมื้อ (ไม่เตือน ไม่นับ % ใช้ยาครบ)
+ * วันเว้นวัน = วันเริ่ม วันที่ 3 วันที่ 5 …
+ */
+export const medDueOn = (m: MedLite, day: string) => medActiveOn(m, day) && !m.prn && (!m.alt_day || dayDiff(m.start_date, day) % 2 === 0);
 
 /**
  * มื้อยาของวัน เรียงตามเวลา

@@ -22,7 +22,7 @@ interface Home {
 interface ApptView { id: string; who: string; hn: string | null; purpose: string; date: string; time: string; instructions: string | null; status: "scheduled" | "confirmed" | "reschedule_requested"; request: { date: string; time: string } | null }
 interface ApptData { today: string; appointments: ApptView[]; multi: boolean }
 interface ResOptions { appointmentId: string; days: { date: string; slots: { id: string; label: string; start: string; end: string }[] }[] }
-interface Med { id: string; name: string; dose: string | null; times: string[]; meal: "before" | "after" | null; startDate: string; endDate: string | null; source: "clinic" | "self"; remind: boolean; dueToday: boolean }
+interface Med { id: string; name: string; dose: string | null; times: string[]; meal: "before" | "after" | null; startDate: string; endDate: string | null; source: "clinic" | "self"; remind: boolean; dueToday: boolean; method: string | null; note: string | null; prn: boolean; altDay: boolean; usage: string; how: string; usedToday: string[] }
 interface MedsData { subject: string; today: string; clock: string; slots: Slot[]; meds: Med[] }
 interface VitalsData { subject: string; kind: "bp" | "sugar"; thresholds: { bpHome: { highSys: number; highDia: number }; sugar: { beforeMax: number; afterMax: number; low: number } }; week: Vital[]; recent: Vital[] }
 interface Vax { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic" | "self" }
@@ -571,6 +571,15 @@ function MedsScreen({ ctx }: { ctx: Ctx }) {
     setD({ ...d!, meds: d!.meds.map((x) => (x.id === m.id ? { ...x, remind: v } : x)) });
     try { await ctx.api("updateMed", { medId: m.id, remind: v }); } catch (e) { ctx.fail(e); }
   };
+  // ยาใช้เมื่อมีอาการ: กด "ใช้แล้ว" ได้หลายครั้ง · กดผิดยกเลิกครั้งล่าสุดได้
+  const [busyPrn, setBusyPrn] = useState<string | null>(null);
+  const usePrn = async (m: Med, undo = false) => {
+    setBusyPrn(m.id);
+    try { setD(await ctx.api<MedsData>("usePrn", { medId: m.id, undo })); if (!undo) ctx.flash(`บันทึกแล้ว ใช้ ${m.name}`); } catch (e) { ctx.fail(e); }
+    setBusyPrn(null);
+  };
+  const scheduled = d ? d.meds.filter((m) => !m.prn) : [];
+  const prn = d ? d.meds.filter((m) => m.prn) : [];
   const taken = d ? d.slots.reduce((n, x) => n + x.items.filter((i) => i.taken).length, 0) : 0;
   const total = d ? d.slots.reduce((n, x) => n + x.items.length, 0) : 0;
   const nowT = d?.slots.find((x) => x.state === "now");
@@ -588,13 +597,18 @@ function MedsScreen({ ctx }: { ctx: Ctx }) {
               </div>
             </Card>
           ) : null}
-          {d.meds.length ? (
+          {scheduled.length ? (
             <Card flat>
               <div className={s.rows}>
-                {d.meds.map((m) => (
+                {scheduled.map((m) => (
                   <div key={m.id} className={s.medrow}>
                     <div className={s.mh}>
-                      <div><div className={s.mn}>{m.name}</div><div className={`${s.sm} ${s.muted}`}>{[m.dose, mealText(m.meal)].filter(Boolean).join(" ")}</div><div className={`${s.sm} ${s.num}`} style={{ marginTop: 4, wordSpacing: 6 }}>{m.times.join(" ")}</div></div>
+                      <div>
+                        <div className={s.mn}>{m.name}</div>
+                        <div className={`${s.sm} ${s.muted}`}>{m.how}</div>
+                        <div className={`${s.sm} ${s.num}`} style={{ marginTop: 4, wordSpacing: 6 }}>{m.times.join(" ")}</div>
+                        {m.note ? <div className={`${s.sm} ${s.muted}`} style={{ marginTop: 4 }}>{m.note}</div> : null}
+                      </div>
                       <span className={s.tag}>{m.source === "clinic" ? "คลินิกสั่ง" : "บันทึกเอง"}</span>
                     </div>
                     <div className={s.remind}><span><Icon n="bell" size={18} color="var(--m)" w={1.8} />เตือนทาง LINE</span><Switch on={m.remind} label={`เตือนทาง LINE ${m.name}`} onChange={(v) => remind(m, v)} /></div>
@@ -602,7 +616,32 @@ function MedsScreen({ ctx }: { ctx: Ctx }) {
                 ))}
               </div>
             </Card>
-          ) : <div className={s.empty}>ยังไม่มียาในสมุด<br />ยาจากคลินิกจะขึ้นเองหลังรับยา</div>}
+          ) : null}
+          {prn.length ? (
+            <Card>
+              <CHead n="pill" tone="med" title="ยาใช้เมื่อมีอาการ" />
+              <div className={s.rows}>
+                {prn.map((m) => (
+                  <div key={m.id} className={s.medrow}>
+                    <div className={s.mh}>
+                      <div>
+                        <div className={s.mn}>{m.name}</div>
+                        <div className={`${s.sm} ${s.muted}`}>{m.usage}</div>
+                        {m.note ? <div className={`${s.sm} ${s.muted}`} style={{ marginTop: 4 }}>{m.note}</div> : null}
+                        <div className={s.sm} style={{ marginTop: 6 }}>{m.usedToday.length ? `วันนี้ใช้ ${m.usedToday.length} ครั้ง · ล่าสุด ${m.usedToday.at(-1)}` : "วันนี้ยังไม่ได้ใช้"}</div>
+                      </div>
+                      <span className={s.tag}>{m.source === "clinic" ? "คลินิกสั่ง" : "บันทึกเอง"}</span>
+                    </div>
+                    <div className={s.grid2} style={{ marginTop: 10 }}>
+                      <Btn sec disabled={busyPrn === m.id || !m.usedToday.length} onClick={() => usePrn(m, true)}>ยกเลิกครั้งล่าสุด</Btn>
+                      <Btn disabled={busyPrn === m.id} onClick={() => usePrn(m)}>ใช้แล้วตอนนี้</Btn>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          ) : null}
+          {!d.meds.length ? <div className={s.empty}>ยังไม่มียาในสมุด<br />ยาจากคลินิกจะขึ้นเองหลังรับยา</div> : null}
         </>
       )}
     </>
@@ -618,12 +657,13 @@ function MedAdd({ ctx }: { ctx: Ctx }) {
   const [start, setStart] = useState(today);
   const [end, setEnd] = useState("");
   const [remind, setRemind] = useState(true);
+  const [prn, setPrn] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setErr(null); setBusy(true);
     try {
-      await ctx.api("addMed", { subject: ctx.subject, name: normalizeDrugName(name), dose, times, meal, startDate: start, endDate: end || null, remind });
+      await ctx.api("addMed", { subject: ctx.subject, name: normalizeDrugName(name), dose, times: prn ? [] : times, meal, startDate: start, endDate: end || null, remind: !prn && remind, prn });
       ctx.flash("บันทึกยาแล้ว"); await ctx.loadHome(ctx.subject); ctx.back();
     } catch (e) { setErr(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ"); setBusy(false); }
   };
@@ -634,7 +674,8 @@ function MedAdd({ ctx }: { ctx: Ctx }) {
         <div className={s.form}>
           <div className={s.field}><label htmlFor="mname">ชื่อยา</label><input id="mname" className={`${s.input} ${s.upper}`} placeholder="เช่น METFORMIN 500 MG" value={name} onChange={(e) => setName(e.target.value)} autoCapitalize="characters" /></div>
           <div className={s.field}><label htmlFor="mdose">ขนาดที่กิน</label><input id="mdose" className={s.input} placeholder="เช่น 1 เม็ด" value={dose} onChange={(e) => setDose(e.target.value)} /></div>
-          <div>
+          <div className={s.setrow} style={{ minHeight: 44 }}><span style={{ fontWeight: 600 }}>ใช้เมื่อมีอาการ</span><Switch on={prn} label="ใช้เมื่อมีอาการ ไม่มีเวลากินประจำ" onChange={setPrn} /></div>
+          {!prn && <div>
             <span className={s.flabel}>เวลากิน</span>
             <div className={s.grid4}>
               {SLOT_PRESETS.map((p) => {
@@ -642,13 +683,13 @@ function MedAdd({ ctx }: { ctx: Ctx }) {
                 return <button key={p.time} type="button" aria-pressed={on} className={`${s.tbtn} ${on ? s.tbtnOn : ""}`} onClick={() => setTimes(on ? times.filter((t) => t !== p.time) : [...times, p.time])}><b>{p.label}</b><span>{p.time}</span></button>;
               })}
             </div>
-          </div>
+          </div>}
           <div><span className={s.flabel}>กินตอนไหน</span><Seg items={[{ v: "before", t: "ก่อนอาหาร" }, { v: "after", t: "หลังอาหาร" }]} value={meal} onChange={setMeal} /></div>
           <div className={s.grid2}>
             <DateField id="ms" label="วันเริ่ม" value={start} onChange={(v) => setStart(v || today)} />
             <DateField id="me" label="วันสุดท้าย" value={end} min={start} onChange={setEnd} />
           </div>
-          <div className={s.setrow} style={{ borderTop: "1px solid var(--l)", paddingTop: 10, minHeight: 44 }}><span style={{ fontWeight: 600 }}>เตือนทาง LINE</span><Switch on={remind} label="เตือนทาง LINE" onChange={setRemind} /></div>
+          {!prn && <div className={s.setrow} style={{ borderTop: "1px solid var(--l)", paddingTop: 10, minHeight: 44 }}><span style={{ fontWeight: 600 }}>เตือนทาง LINE</span><Switch on={remind} label="เตือนทาง LINE" onChange={setRemind} /></div>}
           {err ? <div className={s.err}>{err}</div> : null}
         </div>
       </Card>

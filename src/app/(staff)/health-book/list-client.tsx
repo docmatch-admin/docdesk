@@ -2,24 +2,27 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../icons";
+import { AvatarImg } from "../avatar-img";
+import { RELATION_OF, SelfDrawer } from "./self-drawer";
 import { LabPager } from "../lab-results/lab-results-client";
 import { bangkokToday } from "@/lib/appointment-rules";
-import { HB_PAGE_SIZE, HB_STAFF_TABS, parseHbTab, reviewClass, reviewLabel, thDateShort, whenShort, type HbStaffTab, type VisitReview } from "@/lib/health-book-staff-rules";
+import { HB_PAGE_SIZE, HB_SORT_DEFAULT_DIR, HB_STAFF_TABS, rowsThatFit, type HbSort, parseHbTab, reviewClass, reviewLabel, thDateShort, whenShort, type HbStaffTab, type VisitReview } from "@/lib/health-book-staff-rules";
 import { shortHn } from "@/lib/health-book-rules";
 
 interface Summary { waitToday: number; vaccines7: number; users: number }
 interface WaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; drugs: string[]; review: VisitReview }
 interface VaxRow { id: string; hn: string; name: string; vaccine: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null }
-interface SelfRow { id: string; name: string; relation: string; owner: string | null; createdAt: string; meds: number; lastVital: string | null }
-interface AllRow { hn: string; name: string; accounts: number; linkedAt: string; meds: number }
+interface SelfRow { id: string; name: string; relation: string; owner: string | null; avatar: string | null; inChat: boolean; createdAt: string; meds: number; lastUsed: string | null }
+interface AllRow { hn: string; name: string; accounts: number; linkedAt: string; usedAt: string | null; meds: number }
 type Row = WaitRow | VaxRow | SelfRow | AllRow;
 
-const RELATION: Record<string, string> = { self: "ตัวเอง", child: "ลูก", parent: "พ่อแม่", spouse: "คู่สมรส", other: "ครอบครัว" };
+/** ความสูงหัวตาราง / แถวปกติ (ปุ่มเล็ก 32px + ขอบ) ใช้คำนวณจำนวนแถวที่ใส่ได้ */
+const HEAD_H = 31, ROW_H = 37;
 const hhmm = (t: string | null) => (t ?? "").slice(0, 5);
 
-export function HealthBookListClient({ initialTab }: { initialTab: string | null }) {
+export function HealthBookListClient({ initialTab, canChat = true }: { initialTab: string | null; canChat?: boolean }) {
   const router = useRouter();
   const today = bangkokToday();
   const [tab, setTab] = useState<HbStaffTab>(parseHbTab(initialTab));
@@ -28,6 +31,10 @@ export function HealthBookListClient({ initialTab }: { initialTab: string | null
   const [date, setDate] = useState(today);
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<Row[]>([]);
+  const [selfOpen, setSelfOpen] = useState<string | null>(null);
+  // แท็บคนไข้ทั้งหมด: กดหัวคอลัมน์เรียง · กดซ้ำกลับทิศ
+  const [sort, setSort] = useState<{ by: HbSort; dir: "asc" | "desc" }>({ by: "active", dir: "desc" });
+  const pickSort = (by: HbSort) => setSort((cur) => (cur.by === by ? { by, dir: cur.dir === "asc" ? "desc" : "asc" } : { by, dir: HB_SORT_DEFAULT_DIR[by] }));
   // แถวที่แสดงอยู่มาจากแท็บไหน (ระหว่างโหลดแท็บใหม่ แถวเดิมยังวาดด้วยรูปแบบของแท็บเดิม)
   const [rowsTab, setRowsTab] = useState<HbStaffTab>(tab);
   const [total, setTotal] = useState(0);
@@ -35,17 +42,39 @@ export function HealthBookListClient({ initialTab }: { initialTab: string | null
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const abort = useRef<AbortController | null>(null);
+  // คอม: กล่องตารางสูงเต็มที่ว่าง (CSS ของหน้าผลแล็บ) → ขอแถวเท่าที่ใส่ได้ที่ความสูงแถวปกติ แล้วยืดแถวให้เต็มพอดี
+  // มือถือ: 12 แถว · null = ยังไม่ได้วัด (ยังไม่โหลด)
+  const listRef = useRef<HTMLElement | null>(null);
+  const [size, setSize] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    const desktop = window.matchMedia("(min-width: 900px)");
+    const measure = () => {
+      if (!el || !desktop.matches || !el.clientHeight) { el?.style.removeProperty("--lab-row-h"); setSize((cur) => cur ?? HB_PAGE_SIZE); return; }
+      const avail = el.clientHeight - HEAD_H;
+      const n = rowsThatFit(el.clientHeight, HEAD_H, ROW_H);
+      el.style.setProperty("--lab-row-h", `${Math.max(ROW_H, avail / n).toFixed(2)}px`);
+      setSize((cur) => (cur === n ? cur : n));
+    };
+    measure();
+    const ro = new ResizeObserver(() => measure());
+    if (el) ro.observe(el);
+    desktop.addEventListener("change", measure);
+    return () => { ro.disconnect(); desktop.removeEventListener("change", measure); };
+  }, []);
 
   useEffect(() => { const t = setTimeout(() => setQd(q), 300); return () => clearTimeout(t); }, [q]);
-  useEffect(() => { setPage(1); }, [tab, qd, date]);
+  useEffect(() => { setPage(1); }, [tab, qd, date, size, sort]);
 
   const load = useCallback(async () => {
+    if (size === null) return;
     abort.current?.abort();
     const ctrl = new AbortController();
     abort.current = ctrl;
     setLoading(true);
-    const p = new URLSearchParams({ tab, q: qd, page: String(page) });
+    const p = new URLSearchParams({ tab, q: qd, page: String(page), size: String(size) });
     if (tab === "wait") p.set("date", date);
+    if (tab === "all") { p.set("sort", sort.by); p.set("dir", sort.dir); }
     const res = await fetch(`/api/health-book/staff?${p}`, { signal: ctrl.signal }).catch(() => null);
     if (ctrl.signal.aborted) return;
     const j = res?.ok ? await res.json().catch(() => null) : null;
@@ -59,7 +88,7 @@ export function HealthBookListClient({ initialTab }: { initialTab: string | null
       if (typeof j.page === "number" && j.page !== page) setPage(j.page);
     }
     setLoading(false);
-  }, [tab, qd, page, date]);
+  }, [tab, qd, page, date, size, sort]);
   useEffect(() => { load(); }, [load]);
 
   const pick = (t: HbStaffTab) => {
@@ -69,7 +98,8 @@ export function HealthBookListClient({ initialTab }: { initialTab: string | null
     window.history.replaceState(null, "", url);
   };
   const open = (hn: string, vn?: string) => router.push(`/health-book/${shortHn(hn)}${vn ? `?vn=${encodeURIComponent(vn)}` : ""}`);
-  const startNo = (page - 1) * HB_PAGE_SIZE;
+  const pageSize = size ?? HB_PAGE_SIZE;
+  const startNo = (page - 1) * pageSize;
   const empty = !loading && !rows.length;
   const emptyText = failed ? "โหลดไม่สำเร็จ ลองใหม่อีกครั้ง" : rowsTab === "wait" ? (date === today ? "วันนี้ไม่มียาที่รอบันทึก" : "ไม่มี visit ที่มียาในวันนี้") : "ไม่มีรายการ";
 
@@ -92,9 +122,9 @@ export function HealthBookListClient({ initialTab }: { initialTab: string | null
           <section className="m-card lab-m-list">
             {loading && !rows.length && <div className="muted small">กำลังโหลด…</div>}
             {empty && <div className="muted small">{emptyText}</div>}
-            {rows.map((r, i) => <MobileItem key={"vn" in r ? r.vn : "id" in r ? r.id : r.hn} r={r} tab={rowsTab} no={startNo + i + 1} today={today} onOpen={open} />)}
+            {rows.map((r, i) => <MobileItem key={"vn" in r ? r.vn : "id" in r ? r.id : r.hn} r={r} tab={rowsTab} no={startNo + i + 1} today={today} onOpen={open} onSelf={setSelfOpen} />)}
           </section>
-          <LabPager page={page} total={total} size={HB_PAGE_SIZE} loading={loading} onPage={setPage} label="แบ่งหน้าสมุดสุขภาพ" />
+          <LabPager page={page} total={total} size={pageSize} loading={loading} onPage={setPage} label="แบ่งหน้าสมุดสุขภาพ" />
         </div>
       </div>
 
@@ -125,42 +155,54 @@ export function HealthBookListClient({ initialTab }: { initialTab: string | null
           {tab === "wait" && <label className="lab-date">วันที่<input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value || today)} /></label>}
         </div>
       </div>
-      <section className={`card lab-results-list ${loading && rows.length ? "lab-loading" : ""}`} aria-busy={loading}>
+      <section ref={listRef} className={`card lab-results-list ${loading && rows.length ? "lab-loading" : ""}`} aria-busy={loading}>
         {loading && !rows.length && <div className="muted small">กำลังโหลด…</div>}
         {empty && <div className="muted small">{emptyText}</div>}
         {rows.length > 0 && (
           <div className="report-table-wrap">
             <table className="report-table lab-table">
-              <thead><Head tab={rowsTab} /></thead>
-              <tbody>{rows.map((r, i) => <DeskRow key={"vn" in r ? r.vn : "id" in r ? r.id : r.hn} r={r} tab={rowsTab} no={startNo + i + 1} today={today} onOpen={open} />)}</tbody>
+              <thead><Head tab={rowsTab} sort={sort} onSort={pickSort} /></thead>
+              <tbody>{rows.map((r, i) => <DeskRow key={"vn" in r ? r.vn : "id" in r ? r.id : r.hn} r={r} tab={rowsTab} no={startNo + i + 1} today={today} onOpen={open} onSelf={setSelfOpen} />)}</tbody>
             </table>
           </div>
         )}
       </section>
-      <LabPager page={page} total={total} size={HB_PAGE_SIZE} loading={loading} onPage={setPage} label="แบ่งหน้าสมุดสุขภาพ" />
+      <LabPager page={page} total={total} size={pageSize} loading={loading} onPage={setPage} label="แบ่งหน้าสมุดสุขภาพ" />
+      {selfOpen && <SelfDrawer id={selfOpen} canChat={canChat} onClose={() => setSelfOpen(null)} />}
     </div>
   );
 }
 
-function Head({ tab }: { tab: HbStaffTab }) {
-  const cols: Record<HbStaffTab, string[]> = {
+function Head({ tab, sort, onSort }: { tab: HbStaffTab; sort: { by: HbSort; dir: "asc" | "desc" }; onSort: (by: HbSort) => void }) {
+  const cols: Record<HbStaffTab, (string | [string, HbSort])[]> = {
     wait: ["คนไข้", "มาตรวจ", "แพทย์", "ยาใน iService", "สมุด"],
     vaccine: ["คนไข้", "วัคซีน", "วันที่ฉีด", "เข็มถัดไป"],
-    self: ["ชื่อ", "ผู้บันทึก (LINE)", "ยาในสมุด", "บันทึกค่าล่าสุด"],
-    all: ["คนไข้", "บัญชี LINE", "ยาในสมุด", "ผูก LINE ล่าสุด"],
+    self: ["บัญชี LINE", "สมุดของ", "ยาในสมุด", "ใช้สมุดล่าสุด", "เริ่มใช้"],
+    all: [["คนไข้", "name"], ["HN", "hn"], "บัญชี LINE", "ยาในสมุด", ["ใช้สมุดล่าสุด", "active"], ["ผูก LINE", "linked"]],
   };
   return (
     <tr>
       <th scope="col" className="lab-no-col">#</th>
-      {cols[tab].map((c) => <th key={c} scope="col">{c}</th>)}
-      {tab !== "self" && <th scope="col" className="lab-pdf-col"><span className="sr-only">ทำรายการ</span></th>}
+      {cols[tab].map((c) => {
+        if (typeof c === "string") return <th key={c} scope="col">{c}</th>;
+        const [label, by] = c;
+        const on = sort.by === by;
+        return (
+          <th key={label} scope="col" aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+            <button type="button" className={`hb-sort ${on ? "on" : ""}`} onClick={() => onSort(by)} title={`เรียงตาม${label}`}>
+              {label}<span aria-hidden="true">{on ? (sort.dir === "asc" ? " ↑" : " ↓") : ""}</span>
+            </button>
+          </th>
+        );
+      })}
+      <th scope="col" className="lab-pdf-col"><span className="sr-only">ทำรายการ</span></th>
     </tr>
   );
 }
 
 const doseText = (r: VaxRow) => `เข็ม ${r.doseNo}${r.doseTotal ? ` จาก ${r.doseTotal}` : ""}`;
 
-function DeskRow({ r, tab, no, today, onOpen }: { r: Row; tab: HbStaffTab; no: number; today: string; onOpen: (hn: string, vn?: string) => void }) {
+function DeskRow({ r, tab, no, today, onOpen, onSelf }: { r: Row; tab: HbStaffTab; no: number; today: string; onOpen: (hn: string, vn?: string) => void; onSelf: (id: string) => void }) {
   const who = (name: string, hn?: string) => (
     <td className="lab-who">
       {hn ? <button type="button" className="lab-open" onClick={(e) => { e.stopPropagation(); onOpen(hn); }}>{name}</button> : <b>{name}</b>}
@@ -199,12 +241,18 @@ function DeskRow({ r, tab, no, today, onOpen }: { r: Row; tab: HbStaffTab; no: n
   if (tab === "self") {
     const s = r as SelfRow;
     return (
-      <tr>
+      <tr className="lab-click" onClick={() => onSelf(s.id)}>
         <td className="lab-no-col lab-no">{no}</td>
-        <td className="lab-who"><b>{s.name}</b><span className="muted small"> · {RELATION[s.relation] ?? "ครอบครัว"}</span></td>
-        <td data-label="ผู้บันทึก (LINE)">{s.owner ?? <span className="muted">–</span>}</td>
+        <td className="lab-who">
+          <span className="hb-who"><AvatarImg url={s.avatar} name={s.owner ?? s.name} className="hb-line-av" size={28} span />
+            <button type="button" className="lab-open" onClick={(e) => { e.stopPropagation(); onSelf(s.id); }}>{s.owner ?? "ไม่ทราบชื่อ LINE"}</button>
+            {!s.inChat && <span className="lab-chip">ยังไม่ทักแชท</span>}</span>
+        </td>
+        <td data-label="สมุดของ">{RELATION_OF[s.relation] ?? "ครอบครัว"}: {s.name}</td>
         <td data-label="ยาในสมุด">{s.meds ? `${s.meds} รายการ` : <span className="muted">–</span>}</td>
-        <td data-label="บันทึกค่าล่าสุด">{s.lastVital ? whenShort(s.lastVital, today) : <span className="muted">–</span>}</td>
+        <td data-label="ใช้สมุดล่าสุด" className="nowrap">{s.lastUsed ? whenShort(s.lastUsed, today) : <span className="muted">–</span>}</td>
+        <td data-label="เริ่มใช้" className="nowrap">{thDateShort(s.createdAt.slice(0, 10), today)}</td>
+        <td className="lab-pdf-col" onClick={(e) => e.stopPropagation()}><button type="button" className="btn ghost small" onClick={() => onSelf(s.id)}>ดูข้อมูล</button></td>
       </tr>
     );
   }
@@ -212,22 +260,24 @@ function DeskRow({ r, tab, no, today, onOpen }: { r: Row; tab: HbStaffTab; no: n
   return (
     <tr className="lab-click" onClick={() => onOpen(a.hn)}>
       <td className="lab-no-col lab-no">{no}</td>
-      {who(a.name, a.hn)}
+      <td className="lab-who"><button type="button" className="lab-open" onClick={(e) => { e.stopPropagation(); onOpen(a.hn); }}>{a.name}</button></td>
+      <td data-label="HN" className="nowrap">{shortHn(a.hn)}</td>
       <td data-label="บัญชี LINE">{a.accounts} บัญชี</td>
       <td data-label="ยาในสมุด">{a.meds ? `${a.meds} รายการ` : <span className="muted">–</span>}</td>
-      <td data-label="ผูก LINE ล่าสุด">{whenShort(a.linkedAt, today)}</td>
+      <td data-label="ใช้สมุดล่าสุด" className="nowrap">{a.usedAt ? whenShort(a.usedAt, today) : <span className="muted">ยังไม่เคยใช้</span>}</td>
+      <td data-label="ผูก LINE" className="nowrap">{whenShort(a.linkedAt, today)}</td>
       <td className="lab-pdf-col" onClick={(e) => e.stopPropagation()}><button type="button" className="btn ghost small" onClick={() => onOpen(a.hn)}>เปิดสมุด</button></td>
     </tr>
   );
 }
 
-function MobileItem({ r, tab, no, today, onOpen }: { r: Row; tab: HbStaffTab; no: number; today: string; onOpen: (hn: string, vn?: string) => void }) {
+function MobileItem({ r, tab, no, today, onOpen, onSelf }: { r: Row; tab: HbStaffTab; no: number; today: string; onOpen: (hn: string, vn?: string) => void; onSelf: (id: string) => void }) {
   if (tab === "self") {
     const s = r as SelfRow;
     return (
-      <div className="lab-m-item">
-        <div className="lab-m-top"><span className="lab-m-name"><span className="lab-no">{no}.</span> {s.name}<span className="muted"> · {RELATION[s.relation] ?? "ครอบครัว"}</span></span></div>
-        <div className="lab-m-meta"><span className="muted">{s.owner ? `LINE ${s.owner}` : "บันทึกเอง"}{s.meds ? ` · ยา ${s.meds} รายการ` : ""}</span></div>
+      <div className="lab-m-item" onClick={() => onSelf(s.id)}>
+        <div className="lab-m-top"><span className="lab-m-name"><span className="lab-no">{no}.</span> {s.owner ?? "ไม่ทราบชื่อ LINE"}</span><span className="lab-m-date">{s.lastUsed ? whenShort(s.lastUsed, today) : ""}</span></div>
+        <div className="lab-m-meta"><span className="muted">{RELATION_OF[s.relation] ?? "ครอบครัว"}: {s.name}{s.meds ? ` · ยา ${s.meds} รายการ` : ""}</span></div>
       </div>
     );
   }
