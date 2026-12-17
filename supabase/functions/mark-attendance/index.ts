@@ -21,6 +21,30 @@ const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T12:00:
 
 type Due = { id: string; hn: string | null; status: string; patient_name: string; phone: string | null; created_at: string; appoint_date: string };
 type ByHn = Map<string, Set<string>>;
+type Used = Map<string, Map<string, string>>; // HN → วันที่ visit → id นัดที่ใช้ visit นั้นแล้ว
+
+/** visit ที่นัดอื่นใช้ไปแล้ว: มาตามนัดวันนั้น หรือมาผิดนัดวันนั้น */
+async function usedVisits(db: SupabaseClient, from: string, to: string): Promise<Used> {
+  const { data } = await db.from("appointments").select("id, hn, status, appoint_date, attended_on")
+    .not("hn", "is", null).in("status", ["attended", "wrong_date"])
+    .or(`and(status.eq.attended,appoint_date.gte.${from},appoint_date.lte.${to}),and(status.eq.wrong_date,attended_on.gte.${from},attended_on.lte.${to})`);
+  const m: Used = new Map();
+  for (const a of (data ?? []) as { id: string; hn: string; status: string; appoint_date: string; attended_on: string | null }[]) {
+    const d = a.status === "attended" ? a.appoint_date : a.attended_on;
+    if (!d) continue;
+    const k = normHn(a.hn);
+    if (!m.has(k)) m.set(k, new Map());
+    m.get(k)!.set(d, a.id);
+  }
+  return m;
+}
+const usedFor = (used: Used, hn: string, selfId: string) =>
+  [...(used.get(normHn(hn)) ?? new Map<string, string>()).entries()].filter(([, id]) => id !== selfId).map(([d]) => d);
+const markUsed = (used: Used, hn: string, date: string, id: string) => {
+  const k = normHn(hn);
+  if (!used.has(k)) used.set(k, new Map());
+  used.get(k)!.set(date, id);
+};
 const bangkokDate = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
 
 /** visit ช่วงวันที่ → HN → วันที่มา (ดึงไม่ได้ = null ใช้ visit ของวันนัดอย่างเดียว) */
@@ -36,21 +60,21 @@ async function setWrongDate(db: SupabaseClient, a: { id: string; status: string 
 }
 
 /** ตรวจซ้ำ: ไม่มาตามนัด (ย้อน days วัน) ที่มาทีหลัง และนัดที่ยังไม่ถึง (7 วันข้างหน้า) ที่มาก่อนแล้ว → มาผิดนัด */
-async function recheck(db: SupabaseClient, today: string, days: number, byHn: ByHn) {
+async function recheck(db: SupabaseClient, today: string, days: number, byHn: ByHn, used: Used) {
   const now = new Date().toISOString();
   const { data } = await db.from("appointments").select("id, hn, status, appoint_date, created_at")
     .not("hn", "is", null).neq("series_done", true)
     .or(`and(status.eq.no_show,appoint_date.gte.${addDays(today, -days)}),and(status.in.(scheduled,confirmed),appoint_date.gt.${today},appoint_date.lte.${addDays(today, WRONG_DATE_WINDOW_DAYS)})`);
   let late = 0, early = 0;
   for (const a of (data ?? []) as Due[]) {
-    const d = decideAttendance(a.appoint_date, byHn.get(normHn(a.hn!)) ?? [], bangkokDate(a.created_at));
+    const d = decideAttendance(a.appoint_date, byHn.get(normHn(a.hn!)) ?? [], bangkokDate(a.created_at), usedFor(used, a.hn!, a.id));
     if (d.status !== "wrong_date") continue;
-    if (await setWrongDate(db, a, d.on, now)) { if (a.status === "no_show") late++; else early++; }
+    if (await setWrongDate(db, a, d.on, now)) { markUsed(used, a.hn!, d.on, a.id); if (a.status === "no_show") late++; else early++; }
   }
   return { late, early };
 }
 
-async function decideDate(db: SupabaseClient, date: string, due: Due[], visits: Visit[], byHn: ByHn | null) {
+async function decideDate(db: SupabaseClient, date: string, due: Due[], visits: Visit[], byHn: ByHn | null, used: Used) {
   const came = new Set(visits.map((v) => normHn(v.hn)));
   const result = { date, attended: 0, no_show: 0, wrong_date: 0, suggested: 0 };
   const now = new Date().toISOString();
@@ -84,15 +108,16 @@ async function decideDate(db: SupabaseClient, date: string, due: Due[], visits: 
       continue;
     }
     // มีข้อมูลช่วงวัน: มาวันนัด / มาผิดนัด / ไม่มา · ไม่มี (ดึงช่วงไม่ได้): ดูแค่วันนัด แล้วให้รอบตรวจซ้ำแก้ทีหลัง
-    const decision = byHn ? decideAttendance(date, byHn.get(normHn(a.hn)) ?? [], bangkokDate(a.created_at))
+    const decision = byHn ? decideAttendance(date, byHn.get(normHn(a.hn)) ?? [], bangkokDate(a.created_at), usedFor(used, a.hn, a.id))
       : came.has(normHn(a.hn)) ? { status: "attended" as const } : { status: "no_show" as const };
     if (decision.status === "wrong_date") {
-      if (await setWrongDate(db, a, decision.on, now)) result.wrong_date++;
+      if (await setWrongDate(db, a, decision.on, now)) { markUsed(used, a.hn, decision.on, a.id); result.wrong_date++; }
       continue;
     }
     const status = decision.status;
     const { data: updated } = await db.from("appointments").update({ status, updated_at: now }).eq("id", a.id).eq("status", a.status).select("id");
     if (!updated?.length) continue;
+    if (status === "attended") markUsed(used, a.hn, date, a.id);
     await db.from("appointment_events").insert({ appointment_id: a.id, kind: status, actor: "system", detail: { source: "ovst_list" } });
     result[status as "attended" | "no_show"]++;
   }
@@ -123,6 +148,7 @@ Deno.serve(async (req) => {
   const lookback = Math.max(LOOKBACK_DAYS, backfill);
   const earliest = [dates[0] ?? today, doRecheck ? addDays(today, -lookback) : today].sort()[0];
   const byHn = dates.length || doRecheck ? await windowVisits(addDays(earliest, -WRONG_DATE_WINDOW_DAYS), today) : null;
+  const used = byHn ? await usedVisits(db, addDays(earliest, -2 * WRONG_DATE_WINDOW_DAYS), addDays(today, WRONG_DATE_WINDOW_DAYS)) : new Map();
   for (const date of dates) {
     const { data: rows } = await db.from("appointments").select("id, hn, status, patient_name, phone, created_at, appoint_date").eq("appoint_date", date).in("status", OPEN);
     const due = (rows ?? []) as Due[];
@@ -141,9 +167,9 @@ Deno.serve(async (req) => {
       continue;
     }
     await saveVisits(db, visits);
-    results.push(await decideDate(db, date, due, visits, byHn));
+    results.push(await decideDate(db, date, due, visits, byHn, used));
     await db.from("attendance_runs").upsert({ visit_date: date, attempts, done_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() }, { onConflict: "visit_date" });
   }
-  const rechecked = doRecheck && byHn ? await recheck(db, today, lookback, byHn) : null;
+  const rechecked = doRecheck && byHn ? await recheck(db, today, lookback, byHn, used) : null;
   return json({ today, processed: results, rechecked });
 });

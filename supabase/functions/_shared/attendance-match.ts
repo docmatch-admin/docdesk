@@ -11,13 +11,16 @@ export type AttendanceDecision = { status: "attended" } | { status: "wrong_date"
 /**
  * visitDates: วันที่ HN นี้มาตรวจ (YYYY-MM-DD)
  * createdDate: วันที่ลงนัด — visit วันนั้นหรือก่อนนั้นคือครั้งที่ทำนัด ไม่นับเป็นการมาตามนัดนี้
+ * usedDates: วันที่ visit ถูกนับให้นัดอื่นของคนเดียวกันแล้ว (มาตามนัดวันนั้น / มาผิดนัดวันนั้น) ห้ามนับซ้ำ
+ *   เช่น วัคซีนเข็ม 3 มาวันที่ 10 → ไม่ใช่ "เข็ม 4 มาผิดนัดวันที่ 10"
  */
-export function decideAttendance(appointDate: string, visitDates: Iterable<string>, createdDate: string): AttendanceDecision {
+export function decideAttendance(appointDate: string, visitDates: Iterable<string>, createdDate: string, usedDates: Iterable<string> = []): AttendanceDecision {
+  const used = new Set(usedDates);
   const dates = [...new Set(visitDates)];
   if (dates.includes(appointDate)) return { status: "attended" };
   const target = dayNum(appointDate);
   const near = dates
-    .filter((d) => d > createdDate && Math.abs(dayNum(d) - target) <= WRONG_DATE_WINDOW_DAYS)
+    .filter((d) => d > createdDate && !used.has(d) && Math.abs(dayNum(d) - target) <= WRONG_DATE_WINDOW_DAYS)
     // ใกล้วันนัดที่สุด เท่ากันเลือกวันหลัง (มาช้า) ก่อน
     .sort((a, b) => Math.abs(dayNum(a) - target) - Math.abs(dayNum(b) - target) || b.localeCompare(a));
   return near.length ? { status: "wrong_date", on: near[0] } : { status: "no_show" };
