@@ -31,7 +31,15 @@ const COL_WIDTHS: Record<HbStaffTab, number[]> = {
 };
 export interface ListInitial { page?: string; q?: string; sort?: string; dir?: string; date?: string }
 
-export function HealthBookListClient({ initialTab, initial = {}, canChat = true }: { initialTab: string | null; initial?: ListInitial; canChat?: boolean }) {
+/** สถานะรายการตอนเปิด: ใช้ URL จริงในเบราว์เซอร์ก่อน (กดกลับแล้ว Next ส่ง props เก่าจาก cache มา ซึ่งไม่มี page/ค้นหาที่เพิ่ง replaceState) ไม่มี window = ใช้ props จากเซิร์ฟเวอร์ */
+function listStateFromUrl(tab: string | null, initial: ListInitial): { tab: string | null; initial: ListInitial } {
+  if (typeof window === "undefined") return { tab, initial };
+  const u = new URLSearchParams(window.location.search);
+  return { tab: u.get("tab") ?? tab, initial: { page: u.get("page") ?? undefined, q: u.get("q") ?? undefined, sort: u.get("sort") ?? undefined, dir: u.get("dir") ?? undefined, date: u.get("date") ?? undefined } };
+}
+
+export function HealthBookListClient({ initialTab: tabProp, initial: initialProp = {}, canChat = true }: { initialTab: string | null; initial?: ListInitial; canChat?: boolean }) {
+  const { tab: initialTab, initial } = useState(() => listStateFromUrl(tabProp, initialProp))[0];
   const router = useRouter();
   const today = bangkokToday();
   const [tab, setTab] = useState<HbStaffTab>(parseHbTab(initialTab));
