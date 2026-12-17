@@ -253,7 +253,7 @@ function InfoSheet({ title, children, onClose }: { title: string; children: Reac
 
 function PersonRow({ p, current, onClick }: { p: Person; current: boolean; onClick: () => void }) {
   return (
-    <button type="button" className={s.rowlink} onClick={onClick} style={{ minHeight: 60 }}>
+    <button type="button" className={s.rowlink} onClick={onClick} style={{ minHeight: 56 }}>
       <span className={`${s.avatar} ${current ? s.avatarOn : ""}`}>{p.initial}</span>
       <span className={s.grow}><b>{p.name}</b><small>{p.sub}</small></span>
       {current ? <span style={{ fontSize: 15, fontWeight: 600, color: "var(--lk)" }}>กำลังดู</span> : <Icon n="chev" color="var(--q)" />}
@@ -425,6 +425,9 @@ function MiniCard({ n, tone, title, line1, line2, onClick }: { n: string; tone: 
     </button>
   );
 }
+/** ชื่อเรียก: ตัดคำนำหน้า เอาชื่อแรก ("นาย กันต์พงษ์ สรรพวัตภาคิน" → "กันต์พงษ์") */
+const firstName = (name: string) =>
+  name.replace(/^\s*(นางสาว|นาง|นาย|น\.ส\.|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง|mrs\.?|mr\.?|ms\.?|miss)\s*/i, "").trim().split(/\s+/)[0] || name;
 const NewPill = ({ t }: { t: string }) => <span style={{ display: "inline-flex", alignItems: "center", height: 24, padding: "0 10px", borderRadius: 12, background: "var(--al)", color: "var(--lk)", fontSize: 14, fontWeight: 600 }}>{t}</span>;
 
 function HomeScreen({ ctx }: { ctx: Ctx }) {
@@ -443,7 +446,7 @@ function HomeScreen({ ctx }: { ctx: Ctx }) {
       <>
         <HomeHead ctx={ctx} />
         {multi ? <FamChips ctx={ctx} /> : null}
-        <div style={{ padding: "4px 20px 0" }}><div className={s.greet}>สวัสดี</div><h1 style={{ margin: 0, fontSize: 28, fontWeight: 600, lineHeight: 1.25 }}>{p.name}</h1></div>
+        <div className={s.date}><div><div className={s.greet}>สวัสดี</div><h1>คุณ{firstName(p.name)}</h1></div></div>
         {!p.hn ? (
           <button type="button" className={s.banner} onClick={() => ctx.setSheet("link")} style={{ border: 0, width: "calc(100% - 32px)", textAlign: "left", cursor: "pointer", fontFamily: "inherit", fontSize: 17 }}>
             <Tile n="steth" tone="clinic" size={40} icon={22} bg="var(--c)" />
@@ -497,8 +500,7 @@ function HomeScreen({ ctx }: { ctx: Ctx }) {
       <HomeHead ctx={ctx} />
       {multi ? <FamChips ctx={ctx} /> : null}
       <div className={s.date}>
-        <div><div className={s.greet}>{multi ? WD_FULL[weekdayOf(today)] : `สวัสดี คุณ${p.name.split(" ")[0]} ${WD_FULL[weekdayOf(today)]}`}</div><h1>{thLongDate(today)}</h1></div>
-        <button type="button" aria-label="ปรับแต่งหน้าแรก" className={`${s.iconBtn} ${s.edge}`} onClick={() => ctx.push({ n: "homeEdit" })}><Icon n="sliders" size={22} color="var(--m)" w={1.8} /></button>
+        <div><div className={s.greet}>{multi ? WD_FULL[weekdayOf(today)] : `สวัสดี คุณ${firstName(p.name)} ${WD_FULL[weekdayOf(today)]}`}</div><h1>{thLongDate(today)}</h1></div>
       </div>
       {blocks}
       <div style={{ height: 12 }} />
@@ -511,7 +513,7 @@ function FamChips({ ctx }: { ctx: Ctx }) {
     <div className={s.fam}>
       {ctx.home.people.map((p) => (
         <button key={p.subject} type="button" className={`${s.chip} ${p.subject === ctx.subject ? s.chipOn : ""}`} onClick={() => ctx.setSheet("switch")}>
-          <span>{p.initial}</span>{p.name.replace(/^(นาย|นางสาว|นาง|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง)\s*/, "").split(" ")[0]}
+          <span>{p.initial}</span>{firstName(p.name)}
         </button>
       ))}
     </div>
@@ -1024,13 +1026,14 @@ function MeScreen({ ctx }: { ctx: Ctx }) {
         <div className={s.rows}>
           <div className={s.setrow}><span><b>เตือนกินยาทาง LINE</b><span className={`${s.sm} ${s.muted}`}>ตามเวลาของยาแต่ละตัว</span></span><Switch on={h.prefs.reminders} label="เตือนกินยาทาง LINE" onChange={(v) => ctx.savePrefs({ reminders: v })} /></div>
           <div className={s.setrow}><span><b>ขนาดตัวอักษร</b></span><div style={{ width: 170 }}><Seg items={[{ v: "normal", t: "ปกติ" }, { v: "large", t: "ใหญ่" }]} value={h.prefs.textSize} onChange={(v) => ctx.savePrefs({ textSize: v })} /></div></div>
+          <button type="button" className={s.rowlink} style={{ minHeight: 56 }} onClick={() => ctx.push({ n: "homeEdit" })}><span className={s.grow}><b>ปรับแต่งหน้าแรก</b><small>เลือกและเรียงการ์ดในหน้าวันนี้</small></span><Icon n="chev" color="var(--q)" /></button>
           <div style={{ padding: "10px 0 12px" }}><b style={{ display: "block", fontWeight: 600, marginBottom: 8 }}>โหมดหน้าจอ</b><Seg items={[{ v: "system", t: "ตามเครื่อง" }, { v: "light", t: "สว่าง" }, { v: "dark", t: "มืด" }]} value={h.prefs.theme} onChange={(v) => ctx.savePrefs({ theme: v })} /></div>
         </div>
       </Card>
       <Card flat>
         <div className={s.rows}>
-          <button type="button" className={s.rowlink} style={{ minHeight: 58 }} onClick={() => ctx.setSheet("profile")}><span className={s.grow}><b>ข้อมูลส่วนตัว</b><small>ชื่อ HN</small></span><Icon n="chev" color="var(--q)" /></button>
-          <a className={s.rowlink} style={{ minHeight: 58 }} href="/legal/privacy.html" target="_blank" rel="noreferrer"><span className={s.grow}><b>การยินยอมข้อมูล</b><small>นโยบายความเป็นส่วนตัว</small></span><Icon n="chev" color="var(--q)" /></a>
+          <button type="button" className={s.rowlink} style={{ minHeight: 54 }} onClick={() => ctx.setSheet("profile")}><span className={s.grow}><b>ข้อมูลส่วนตัว</b><small>ชื่อ HN</small></span><Icon n="chev" color="var(--q)" /></button>
+          <a className={s.rowlink} style={{ minHeight: 54 }} href="/legal/privacy.html" target="_blank" rel="noreferrer"><span className={s.grow}><b>การยินยอมข้อมูล</b><small>นโยบายความเป็นส่วนตัว</small></span><Icon n="chev" color="var(--q)" /></a>
         </div>
       </Card>
     </>
