@@ -59,7 +59,8 @@ export function levelOf(v: Pick<LabValueRow, "value_text" | "value_num" | "flag"
   if (v.flag === "H" || v.flag === "HH") return "high";
   if (v.flag === "L" || v.flag === "LL") return "low";
   if (v.flag === "A" || v.flag === "R") return "abn";
-  if (v.value_num == null && v.ref_text && squash(v.value_text) !== squash(v.ref_text) && !/\d/.test(v.ref_text)) return "abn";
+  // ค่าอ้างอิงที่เป็นแค่ขีด "-" = ไม่มีเกณฑ์ ไม่ใช่เกณฑ์ที่ต้องตรง
+  if (v.value_num == null && v.ref_text && !/^[\s\-–—]+$/.test(v.ref_text) && squash(v.value_text) !== squash(v.ref_text) && !/\d/.test(v.ref_text)) return "abn";
   return "ok";
 }
 

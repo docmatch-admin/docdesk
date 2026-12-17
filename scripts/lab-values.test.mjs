@@ -89,6 +89,29 @@ test("maskedPage: ภาพที่มี EXIF orientation (กว้าง/ส
   assert.ok(data[(Math.floor(0.08 * info.height) * info.width + Math.floor(0.7 * info.width)) * info.channels] < 30);
 });
 
+test("maskedPage: สแกนความละเอียดสูง (กว้าง 3309) ไม่ error และแถบดำยังอยู่ตำแหน่งเดิม", async () => {
+  const big = await sharp({ create: { width: 3309, height: 4676, channels: 3, background: "#ffffff" } }).jpeg().toBuffer();
+  const m = await store.maskedPage(big);
+  const { data, info } = await sharp(m).raw().toBuffer({ resolveWithObject: true });
+  assert.equal(info.width, 1500);
+  const px = (x, y) => data[(Math.floor(y * info.height) * info.width + Math.floor(x * info.width)) * info.channels];
+  assert.ok(px(0.7, 0.08) < 30);
+  assert.ok(px(0.2, 0.5) > 225);
+});
+
+test("levelOf: ค่าอ้างอิง '-' ไม่นับเป็นเกณฑ์ · Turbid/3+ ที่ต่างจากเกณฑ์ = ผิดปกติ", () => {
+  assert.equal(rules.levelOf({ value_text: "1+", value_num: null, flag: null, ref_text: "-" }), "ok");
+  assert.equal(rules.levelOf({ value_text: "Turbid", value_num: null, flag: null, ref_text: "Clear" }), "abn");
+  assert.equal(rules.levelOf({ value_text: "3+", value_num: null, flag: null, ref_text: "Negative" }), "abn");
+});
+
+test("cron: อ่านค่าอัตโนมัติปิดเป็นค่าเริ่มต้น เปิดเมื่อ settings lab_values_auto = true", async () => {
+  resetDb({ settings: [] });
+  assert.equal(await store.labValuesAutoOn(), false);
+  state.tables.settings.push({ key: "lab_values_auto", value: true });
+  assert.equal(await store.labValuesAutoOn(), true);
+});
+
 const RID = "11111111-1111-1111-1111-111111111111";
 const base = (extra = {}) => ({ id: RID, patient_id: "000000790", location_hn: "790", hn_extraction_status: "ok", patient_name: "นาย ทดสอบ ระบบ", pdf_path: "1/v1.pdf", pdf_version: 1, version_number: 1, order_datetime: "2026-12-10T09:00:00+07:00", values_status: null, ...extra });
 const model = (calls) => async (b64) => { calls.push(b64); return { json: { results: [{ section: "HEMATOLOGY", name: "WBC", result: "11.2", flag: "H", ref: "4.0 - 10.0", unit: "10^3/uL" }, { section: "IMMUNOLOGY", name: "VDRL", result: "Non Reactive", ref: "Non Reactive" }] }, model: "m", input: 1, output: 1 }; };

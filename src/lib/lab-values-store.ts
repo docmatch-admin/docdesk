@@ -63,13 +63,14 @@ async function defaultVision(jpegBase64: string): Promise<VisionResult> {
 
 /** ภาพหน้าที่ปิดกรอบชื่อ/HN แล้ว · สัดส่วนหน้าไม่ตรงแบบฟอร์ม = null (ไม่ส่ง) */
 export async function maskedPage(jpeg: Buffer): Promise<Buffer | null> {
-  // หมุนตาม EXIF ก่อน (ภาพสแกนบางใบหมุนด้วย orientation ทำให้ metadata กว้าง/สูงสลับกัน) แล้ววัดขนาดจากภาพที่หมุนแล้ว
-  const { data: upright, info } = await sharp(jpeg).rotate().toBuffer({ resolveWithObject: true });
+  // 1) หมุนตาม EXIF + ย่อให้กว้างไม่เกิน 1500 ก่อน (สแกนความละเอียดสูงกว้าง 3309) 2) วัดขนาดจากภาพที่ย่อแล้ว แล้วค่อยวางแถบดำ
+  // (ห้ามวางแถบดำและย่อใน sharp call เดียว: sharp ย่อภาพก่อนวาง แถบที่คำนวณจากขนาดเดิมจึงใหญ่เกินภาพ)
+  const { data: base, info } = await sharp(jpeg).rotate().resize({ width: 1500, withoutEnlargement: true }).toBuffer({ resolveWithObject: true });
   const rect = maskRect(info.width, info.height);
   if (!rect) return null;
   const width = Math.max(1, Math.min(rect.width, info.width - rect.left)), height = Math.max(1, Math.min(rect.height, info.height - rect.top));
   const black = await sharp({ create: { width, height, channels: 3, background: "#000000" } }).png().toBuffer();
-  return sharp(upright).composite([{ input: black, left: rect.left, top: rect.top }]).resize({ width: 1500, withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
+  return sharp(base).composite([{ input: black, left: rect.left, top: rect.top }]).jpeg({ quality: 88 }).toBuffer();
 }
 
 interface ResultRow { id: string; patient_id: string | null; location_hn: string | null; hn_extraction_status: string | null; patient_name: string | null; pdf_path: string | null; pdf_version: number | null; version_number: number }
@@ -113,6 +114,13 @@ export async function extractLabValues(resultId: string, deps: ExtractDeps = {})
   } catch (e) {
     return await fail(errText(e));
   }
+}
+
+/** เปิดอ่านค่าอัตโนมัติใน cron หรือยัง: settings key lab_values_auto = true · ปิดไว้เป็นค่าเริ่มต้นจนกว่าเจ้าของระบบยืนยันความแม่นยำ (อ่านเองรายผลจากหน้าเจ้าหน้าที่ได้เสมอ) */
+export async function labValuesAutoOn(): Promise<boolean> {
+  const { data } = await supabaseAdmin().from("settings").select("value").eq("key", "lab_values_auto").maybeSingle();
+  const v = (data as { value?: unknown } | null)?.value;
+  return v === true || v === "true";
 }
 
 /** ผลที่ยังไม่เคยอ่านค่า (หรือแล็บออกฉบับแก้) · ครั้งละไม่กี่ฉบับ ให้อยู่ในเวลาของ cron */
