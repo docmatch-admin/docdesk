@@ -2781,3 +2781,25 @@ button.lab-card { cursor: pointer; }
 .hb-hint { margin-top: 8px; }
 .hb-visit-head { flex-wrap: wrap; }
 .hb-visit-head .hb-visit-vitals { flex-basis: 100%; white-space: normal; overflow: visible; text-overflow: clip; }
+
+/* ค่าผลแล็บ (เจ้าหน้าที่แก้ไขได้) · ไม่มี scrollbar แนวนอน: แถวจัด grid แล้วขึ้นบรรทัดใหม่บนจอแคบ */
+.hb-modal.lab-vals { width: 720px; }
+.lab-vals-list { display: flex; flex-direction: column; gap: 4px; }
+.lab-vals-sec { font-weight: 600; font-size: 13px; color: var(--muted-strong); padding: 10px 0 4px; border-bottom: 1px solid var(--line); }
+.lab-vals-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, .8fr) minmax(0, 1.4fr) auto; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.lab-vals-row .n, .lab-vals-row .u { overflow-wrap: anywhere; }
+.lab-vals-row .r.lv-high { color: var(--danger-ink); }
+.lab-vals-row .r.lv-low { color: var(--warning-ink); }
+.lab-vals-row .a { display: flex; gap: 4px; }
+.lab-vals-edit { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.lab-vals-edit .wide { grid-column: span 2; }
+.lab-vals-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
+.lab-vals-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lab-note { padding: 8px 12px; border-radius: 8px; font-size: 13px; }
+.lab-note.wait { background: var(--warning-soft); color: var(--warning-ink); }
+.lab-note.bad { background: var(--danger-soft); color: var(--danger-ink); }
+@media (max-width: 640px) {
+  .lab-vals-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .lab-vals-row .u { grid-column: 1 / -1; }
+  .lab-vals-edit { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

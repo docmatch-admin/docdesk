@@ -1,0 +1,244 @@
+// อ่านค่าผลแล็บจากภาพ PDF → lab_result_values · ขึ้นสมุดสุขภาพทันทีเมื่อ HN/ชื่อตรง · เจ้าหน้าที่แก้ไขได้
+// ส่งให้ AI เฉพาะภาพตารางค่า (ปิดกรอบชื่อ/HN ด้วย sharp ก่อน) · ค่าใช้จ่ายบันทึกใน llm usage
+import sharp from "sharp";
+import { openai } from "./ai";
+import { modelFor } from "./ai-models";
+import { LAB_BUCKET } from "./lab-results-rules";
+import {
+  autoApprove, extractJpegs, levelOf, maskRect, normalizeFlag, parseModelRows, parseNumber, sectionsOf, trendable, isStdTest,
+  VISION_PROMPT, VISION_SYSTEM, type LabFlag, type LabLevel, type LabValueRow,
+} from "./lab-values-rules";
+import { recordLlmUsage } from "./llm-usage";
+import { supabaseAdmin } from "./supabase/admin";
+
+export class LabValuesError extends Error {
+  readonly status: number;
+  constructor(message: string, status = 400) { super(message); this.name = "LabValuesError"; this.status = status; }
+}
+
+export interface VisionResult { json: unknown; model: string; input: number; output: number }
+export interface ExtractDeps {
+  download?: (path: string) => Promise<Buffer>;
+  /** รับภาพ JPEG ที่ปิดชื่อแล้ว (base64) คืนค่าที่อ่านได้ */
+  vision?: (jpegBase64: string) => Promise<VisionResult>;
+}
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
+const MAX_PAGES = 6;
+
+async function defaultDownload(path: string): Promise<Buffer> {
+  const { data, error } = await supabaseAdmin().storage.from(LAB_BUCKET).download(path);
+  if (error || !data) throw new Error(`โหลดไฟล์ไม่สำเร็จ: ${error?.message ?? "ไม่พบไฟล์"}`);
+  return Buffer.from(await data.arrayBuffer());
+}
+
+async function defaultVision(jpegBase64: string): Promise<VisionResult> {
+  const model = await modelFor("draft");
+  const res = await openai().chat.completions.create({
+    model,
+    temperature: 0,
+    response_format: { type: "json_object" },
+    messages: [
+      { role: "system", content: VISION_SYSTEM },
+      { role: "user", content: [{ type: "text", text: VISION_PROMPT }, { type: "image_url", image_url: { url: `data:image/jpeg;base64,${jpegBase64}`, detail: "high" } }] },
+    ],
+  });
+  let json: unknown = null;
+  try { json = JSON.parse(res.choices[0]?.message?.content ?? "null"); } catch { /* ไม่ใช่ JSON */ }
+  const input = res.usage?.prompt_tokens ?? 0, output = res.usage?.completion_tokens ?? 0;
+  await recordLlmUsage(supabaseAdmin(), "chat", model, input, output).catch(() => undefined);
+  return { json, model, input, output };
+}
+
+/** ภาพหน้าที่ปิดกรอบชื่อ/HN แล้ว · สัดส่วนหน้าไม่ตรงแบบฟอร์ม = null (ไม่ส่ง) */
+export async function maskedPage(jpeg: Buffer): Promise<Buffer | null> {
+  const meta = await sharp(jpeg).metadata();
+  const rect = maskRect(meta.width ?? 0, meta.height ?? 0);
+  if (!rect) return null;
+  const black = await sharp({ create: { width: rect.width, height: rect.height, channels: 3, background: "#000000" } }).png().toBuffer();
+  return sharp(jpeg).composite([{ input: black, left: rect.left, top: rect.top }]).resize({ width: 1500, withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
+}
+
+interface ResultRow { id: string; patient_id: string | null; location_hn: string | null; hn_extraction_status: string | null; patient_name: string | null; pdf_path: string | null; pdf_version: number | null; version_number: number }
+
+async function ourName(hn: string): Promise<string | null> {
+  const { data } = await supabaseAdmin().from("patients").select("full_name").eq("hn", hn).maybeSingle();
+  return (data as { full_name: string | null } | null)?.full_name ?? null;
+}
+
+/** อ่านค่าจาก PDF ของผลนี้ใหม่ทั้งฉบับ (แทนค่าเดิม รวมที่เจ้าหน้าที่เคยแก้) · ล้มเหลว = values_status failed */
+export async function extractLabValues(resultId: string, deps: ExtractDeps = {}): Promise<{ status: "done" | "review" | "failed"; count: number; reason: string | null }> {
+  const db = supabaseAdmin();
+  const { data } = await db.from("lab_results").select("id, patient_id, location_hn, hn_extraction_status, patient_name, pdf_path, pdf_version, version_number").eq("id", resultId).maybeSingle();
+  const r = data as ResultRow | null;
+  if (!r) throw new LabValuesError("ไม่พบผลนี้", 404);
+  if (!r.pdf_path) throw new LabValuesError("ยังไม่มีไฟล์ผลนี้", 404);
+  const fail = async (message: string) => {
+    await db.from("lab_results").update({ values_status: "failed", values_error: message.slice(0, 300), values_at: new Date().toISOString() }).eq("id", r.id);
+    return { status: "failed" as const, count: 0, reason: message };
+  };
+  try {
+    const pdf = await (deps.download ?? defaultDownload)(r.pdf_path);
+    const jpegs = extractJpegs(pdf).slice(0, MAX_PAGES);
+    if (!jpegs.length) return await fail("ไฟล์ไม่ใช่ภาพสแกนที่อ่านได้");
+    const rows: LabValueRow[] = [];
+    for (let i = 0; i < jpegs.length; i++) {
+      const masked = await maskedPage(jpegs[i]);
+      if (!masked) return await fail("รูปแบบหน้าไม่ตรงแบบฟอร์มที่รู้จัก (ไม่ส่งให้ AI)");
+      const v = await (deps.vision ?? defaultVision)(masked.toString("base64"));
+      if (!v.json) return await fail("โมเดลตอบไม่เป็น JSON");
+      rows.push(...parseModelRows(v.json, i + 1).map((x) => ({ ...x, sort: rows.length + x.sort })));
+    }
+    if (!rows.length) return await fail("ไม่พบรายการผลในไฟล์");
+    const verdict = autoApprove({ patientId: r.patient_id, locationHn: r.location_hn, hnStatus: r.hn_extraction_status, labName: r.patient_name, ourName: r.patient_id ? await ourName(r.patient_id) : null });
+    await db.from("lab_result_values").delete().eq("result_id", r.id);
+    const ins = await db.from("lab_result_values").insert(rows.map((x) => ({ ...x, result_id: r.id })));
+    if (ins.error) return await fail(`บันทึกค่าไม่สำเร็จ: ${ins.error.message}`);
+    const status = verdict.ok ? "done" : "review";
+    await db.from("lab_results").update({ values_status: status, values_version: r.pdf_version ?? r.version_number, values_error: verdict.reason, values_at: new Date().toISOString() }).eq("id", r.id);
+    return { status, count: rows.length, reason: verdict.reason };
+  } catch (e) {
+    return await fail(errText(e));
+  }
+}
+
+/** ผลที่ยังไม่เคยอ่านค่า (หรือแล็บออกฉบับแก้) · ครั้งละไม่กี่ฉบับ ให้อยู่ในเวลาของ cron */
+export async function processPendingLabValues(limit = 4, deps: ExtractDeps = {}): Promise<{ tried: number; done: number; review: number; failed: number }> {
+  const out = { tried: 0, done: 0, review: 0, failed: 0 };
+  const { data } = await supabaseAdmin().from("lab_results").select("id, values_status, values_version, pdf_version, version_number")
+    .not("pdf_path", "is", null).not("patient_id", "is", null).order("created_at", { ascending: false }).limit(200);
+  const todo = ((data ?? []) as { id: string; values_status: string | null; values_version: number | null; pdf_version: number | null; version_number: number }[])
+    .filter((x) => x.values_status == null || (x.values_status !== "failed" && (x.values_version ?? 0) < (x.pdf_version ?? x.version_number)))
+    .slice(0, limit);
+  for (const t of todo) {
+    out.tried++;
+    const r = await extractLabValues(t.id, deps);
+    out[r.status]++;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// เจ้าหน้าที่: ดู/แก้ไข
+// ---------------------------------------------------------------------------
+export interface StaffLabValue {
+  id: string; page: number; sort: number; section: string | null; name: string; specimen: string | null; method: string | null;
+  value: string; flag: LabFlag | null; ref: string | null; unit: string | null; level: LabLevel; edited: boolean;
+}
+const VALUE_COLS = "id, page, sort, section, name, specimen, method, value_text, value_num, flag, ref_text, unit, edited_at";
+type ValueDb = { id: string; page: number; sort: number; section: string | null; name: string; specimen: string | null; method: string | null; value_text: string; value_num: number | null; flag: LabFlag | null; ref_text: string | null; unit: string | null; edited_at: string | null };
+const staffView = (v: ValueDb): StaffLabValue => ({ id: v.id, page: v.page, sort: v.sort, section: v.section, name: v.name, specimen: v.specimen, method: v.method, value: v.value_text, flag: v.flag, ref: v.ref_text, unit: v.unit, level: levelOf(v), edited: !!v.edited_at });
+
+export async function staffLabValues(resultId: string) {
+  if (!/^[\w-]{1,64}$/.test(resultId)) throw new LabValuesError("ไม่พบผลนี้", 404);
+  const db = supabaseAdmin();
+  const [{ data: r }, { data: vals }] = await Promise.all([
+    db.from("lab_results").select("id, values_status, values_error, values_at").eq("id", resultId).maybeSingle(),
+    db.from("lab_result_values").select(VALUE_COLS).eq("result_id", resultId).order("page").order("sort"),
+  ]);
+  const head = r as { id: string; values_status: "done" | "review" | "failed" | null; values_error: string | null; values_at: string | null } | null;
+  if (!head) throw new LabValuesError("ไม่พบผลนี้", 404);
+  return { id: head.id, status: head.values_status, error: head.values_error, at: head.values_at, values: ((vals ?? []) as ValueDb[]).map(staffView) };
+}
+
+async function touch(resultId: string) {
+  await supabaseAdmin().from("lab_results").update({ values_at: new Date().toISOString() }).eq("id", resultId);
+}
+
+export interface ValueInput { name?: unknown; value?: unknown; flag?: unknown; ref?: unknown; unit?: unknown; section?: unknown }
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+
+function patchOf(b: ValueInput, requireAll: boolean) {
+  const p: Record<string, unknown> = {};
+  if (b.name !== undefined || requireAll) { const n = text(b.name, 80); if (!n) throw new LabValuesError("ต้องมีชื่อรายการ"); p.name = n; }
+  if (b.value !== undefined || requireAll) { const v = text(b.value, 60); if (!v) throw new LabValuesError("ต้องมีค่าผล"); p.value_text = v; p.value_num = parseNumber(v); }
+  if (b.flag !== undefined) { const f = text(b.flag, 4).toUpperCase(); if (f && !normalizeFlag(f)) throw new LabValuesError("เครื่องหมายต้องเป็น H L HH LL R A หรือว่าง"); p.flag = f || null; }
+  if (b.ref !== undefined) p.ref_text = text(b.ref, 40) || null;
+  if (b.unit !== undefined) p.unit = text(b.unit, 24) || null;
+  if (b.section !== undefined) p.section = text(b.section, 60) || null;
+  return p;
+}
+
+export async function editLabValue(staffId: string, resultId: string, valueId: string, b: ValueInput) {
+  if (!/^[\w-]{1,64}$/.test(valueId)) throw new LabValuesError("ไม่พบรายการ", 404);
+  const p = patchOf(b, false);
+  if (!Object.keys(p).length) throw new LabValuesError("ไม่มีอะไรให้แก้");
+  const { data } = await supabaseAdmin().from("lab_result_values").update({ ...p, edited_by: staffId, edited_at: new Date().toISOString() }).eq("id", valueId).eq("result_id", resultId).select("id");
+  if (!(data ?? []).length) throw new LabValuesError("ไม่พบรายการ", 404);
+  await touch(resultId);
+  return staffLabValues(resultId);
+}
+
+export async function addLabValue(staffId: string, resultId: string, b: ValueInput) {
+  const db = supabaseAdmin();
+  const { data: last } = await db.from("lab_result_values").select("page, sort").eq("result_id", resultId).order("sort", { ascending: false }).limit(1);
+  const l = ((last ?? []) as { page: number; sort: number }[])[0];
+  const { error } = await db.from("lab_result_values").insert({ ...patchOf(b, true), result_id: resultId, page: l?.page ?? 1, sort: (l?.sort ?? -1) + 1, edited_by: staffId, edited_at: new Date().toISOString() });
+  if (error) throw new LabValuesError("เพิ่มรายการไม่สำเร็จ", 500);
+  await touch(resultId);
+  return staffLabValues(resultId);
+}
+
+export async function deleteLabValue(resultId: string, valueId: string) {
+  if (!/^[\w-]{1,64}$/.test(valueId)) throw new LabValuesError("ไม่พบรายการ", 404);
+  await supabaseAdmin().from("lab_result_values").delete().eq("id", valueId).eq("result_id", resultId);
+  await touch(resultId);
+  return staffLabValues(resultId);
+}
+
+/** เจ้าหน้าที่ตรวจแล้ว ให้ขึ้นสมุดคนไข้ (ผลที่ HN/ชื่อไม่ตรง หรืออ่านไม่ได้แล้วกรอกเอง) */
+export async function approveLabValues(resultId: string) {
+  const db = supabaseAdmin();
+  const { count } = await db.from("lab_result_values").select("id", { count: "exact", head: true }).eq("result_id", resultId);
+  if (!count) throw new LabValuesError("ยังไม่มีค่าให้ขึ้นสมุด");
+  await db.from("lab_results").update({ values_status: "done", values_error: null, values_at: new Date().toISOString() }).eq("id", resultId);
+  return staffLabValues(resultId);
+}
+
+/** ซ่อนค่าจากสมุดคนไข้ (ไม่ลบค่า) */
+export async function hideLabValues(resultId: string) {
+  await supabaseAdmin().from("lab_results").update({ values_status: "review", values_error: "เจ้าหน้าที่ซ่อนจากสมุดคนไข้", values_at: new Date().toISOString() }).eq("id", resultId);
+  return staffLabValues(resultId);
+}
+
+// ---------------------------------------------------------------------------
+// คนไข้ (LIFF)
+// ---------------------------------------------------------------------------
+export interface PatientLabValue { name: string; text: string; unit: string; ref: string; level: LabLevel; section: string; std: boolean; prev: { date: string; text: string }[] }
+
+/** ค่าของผลนี้ (เฉพาะที่ขึ้นสมุดแล้ว) + ค่าครั้งก่อนของตัวเลขที่ดูแนวโน้มได้ (ไม่รวมโรคติดเชื้อ) */
+export async function patientLabValues(resultId: string, hn: string, orderDate: string | null) {
+  const db = supabaseAdmin();
+  const { data: head } = await db.from("lab_results").select("values_status").eq("id", resultId).maybeSingle();
+  if ((head as { values_status: string | null } | null)?.values_status !== "done") return [] as PatientLabValue[];
+  const { data } = await db.from("lab_result_values").select(VALUE_COLS).eq("result_id", resultId).order("page").order("sort");
+  const rows = (data ?? []) as ValueDb[];
+  const names = [...new Set(rows.filter((v) => trendable(v)).map((v) => v.name))];
+  const prev = new Map<string, { date: string; text: string }[]>();
+  if (names.length) {
+    const { data: older } = await db.from("lab_results").select("id, order_datetime").eq("patient_id", hn).eq("values_status", "done").neq("id", resultId).order("order_datetime", { ascending: false }).limit(8);
+    const olds = ((older ?? []) as { id: string; order_datetime: string | null }[]).filter((o) => o.order_datetime && (!orderDate || o.order_datetime.slice(0, 10) < orderDate));
+    if (olds.length) {
+      const { data: ov } = await db.from("lab_result_values").select("result_id, name, value_text, value_num").in("result_id", olds.map((o) => o.id)).in("name", names);
+      const dateOf = new Map(olds.map((o) => [o.id, o.order_datetime!.slice(0, 10)]));
+      for (const x of (ov ?? []) as { result_id: string; name: string; value_text: string; value_num: number | null }[]) {
+        if (x.value_num == null) continue;
+        const list = prev.get(x.name) ?? [];
+        list.push({ date: dateOf.get(x.result_id)!, text: x.value_text });
+        prev.set(x.name, list);
+      }
+      for (const list of prev.values()) list.sort((a, z) => z.date.localeCompare(a.date));
+    }
+  }
+  return rows.map((v): PatientLabValue => ({ name: v.name, text: v.value_text, unit: v.unit ?? "", ref: v.ref_text ?? "", level: levelOf(v), section: v.section ?? "", std: isStdTest(v.name), prev: (prev.get(v.name) ?? []).slice(0, 4) }));
+}
+
+/** จำนวนค่าที่ต้องดูในผลล่าสุด (ใช้เป็นตัวเลขในการ์ดหน้าแรก) · ไม่นับกลุ่มโรคติดเชื้อ */
+export async function watchCount(resultId: string): Promise<number> {
+  const { data: head } = await supabaseAdmin().from("lab_results").select("values_status").eq("id", resultId).maybeSingle();
+  if ((head as { values_status: string | null } | null)?.values_status !== "done") return 0;
+  const { data } = await supabaseAdmin().from("lab_result_values").select(VALUE_COLS).eq("result_id", resultId);
+  return ((data ?? []) as ValueDb[]).filter((v) => !isStdTest(v.name) && levelOf(v) !== "ok").length;
+}
+
+export { sectionsOf };

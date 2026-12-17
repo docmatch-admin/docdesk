@@ -8,6 +8,7 @@ import {
   addDays, autoDays, daysNote, decodeUsageCode, endDateOf, guessPlan, joinMethod, MEAL_OPTIONS, METHODS, reviewClass, reviewLabel, splitMethod,
   thDateFull, thDateShort, TIME_PRESETS, usageText, whenShort, type Plan as RxPlan,
 } from "@/lib/health-book-staff-rules";
+import { LabValuesModal } from "./lab-values-modal";
 import type { BookMed, BookVaccine, BookVisit, BookVital, PatientBook, VisitDrugLine } from "@/lib/health-book-staff";
 
 /** วิธีใช้ในฟอร์ม: + จำนวนวัน (ข้อความ) · auto = จำนวนวันคำนวณเอง · code = รหัสวิธีใช้ที่พิมพ์อยู่ · from = มาจากไหน */
@@ -26,6 +27,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
   const [modal, setModal] = useState<Modal | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [labId, setLabId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const flash = (t: string) => { setToast(t); setTimeout(() => setToast(null), 3000); };
@@ -142,6 +144,8 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
                     <div key={l.id}>
                       <span className="grow"><b>{l.date ? thDateFull(bkkDay(l.date)) : "–"}</b> <span className="muted small">{l.notifiedAt ? `ส่ง LINE ${whenShort(l.notifiedAt, today)}` : "ไม่ได้ส่ง LINE"}</span></span>
                       <span className={`lab-chip ${l.viewedAt ? "ok" : ""}`}>{l.viewedAt ? "คนไข้เปิดแล้ว" : "ยังไม่เปิด"}</span>
+                      <span className={`lab-chip ${l.values === "done" ? "ok" : l.values === "review" ? "wait" : l.values === "failed" ? "bad" : ""}`}>{l.values === "done" ? "ค่าขึ้นสมุดแล้ว" : l.values === "review" ? "รอตรวจค่า" : l.values === "failed" ? "อ่านค่าไม่ได้" : "รออ่านค่า"}</span>
+                      <button type="button" className="btn ghost small" onClick={() => setLabId(l.id)}>ค่าผล</button>
                       {l.hasPdf ? <a className="btn ghost small" href={`/api/lab-results/${l.id}/pdf`} target="_blank" rel="noopener noreferrer">ดู PDF</a> : <button type="button" className="btn ghost small" disabled>ดู PDF</button>}
                     </div>
                   ))}
@@ -152,6 +156,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
         </div>
       </div>
 
+      {labId && <LabValuesModal id={labId} onClose={() => { setLabId(null); load(); }} />}
       {modal && (
         <div className="hb-modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setModal(null); }}>
           {modal.kind === "visit" && (

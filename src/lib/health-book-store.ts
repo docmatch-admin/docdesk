@@ -4,6 +4,7 @@ import { hnVariants, normalizeHn } from "./patient-link-store";
 import { bangkokClock, bangkokToday } from "./appointment-rules";
 import { LabError, verifyLineIdToken } from "./lab-results-store";
 import { usageText } from "./health-book-staff-rules";
+import { patientLabValues, watchCount } from "./lab-values-store";
 import { LiffAppointmentError, liffConfirmAppointment, liffRequestReschedule, liffRescheduleOptions } from "./appointment-store";
 import {
   bpLevel, checkBp, checkSugar, daySlots, medActiveOn, isDate, isTime, levelLabel, mealText, mergeThresholds, normalizeDrugName, normalizeHomeCards, parseSubject,
@@ -223,7 +224,7 @@ export async function homeData(userId: string, subject?: unknown, now = Date.now
     bp: (bp ?? [])[0] ? viewVital((bp as VitalRow[])[0], t) : null,
     sugar: (sugar ?? [])[0] ? viewVital((sugar as VitalRow[])[0], t) : null,
     vaccine: nextDose(vaccines, day),
-    lab: lastLab ? { id: lastLab.id, date: (lastLab.notified_at ?? lastLab.order_datetime ?? "").slice(0, 10), isNew: !lastLab.first_viewed_at, watch: 0 } : null,
+    lab: lastLab ? { id: lastLab.id, date: (lastLab.notified_at ?? lastLab.order_datetime ?? "").slice(0, 10), isNew: !lastLab.first_viewed_at, watch: await watchCount(lastLab.id) } : null,
     appt: nextAppt ? { date: nextAppt.date, time: nextAppt.time, purpose: nextAppt.purpose } : null,
   };
 }
@@ -554,12 +555,12 @@ export async function visitData(userId: string, subject: unknown, vn: unknown, n
 }
 const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86400_000).toISOString().slice(0, 10);
 
-/** หัวข้อผลแล็บ 1 รายการ (ค่าในผลจะมาเมื่ออ่านจาก PDF ได้ในขั้นถัดไป) · ผลที่มีไฟล์ของ HN นี้ */
+/** ผลแล็บ 1 รายการ + ค่าที่อ่านจาก PDF (เฉพาะที่ขึ้นสมุดแล้ว) · ผลที่มีไฟล์ของ HN นี้ */
 export async function labData(userId: string, subject: unknown, id: unknown) {
   const p = await personFor(userId, subject);
   if (!p.hn || !isId(id)) throw new HbError("ไม่พบผลนี้", 404);
   const { data } = await supabaseAdmin().from("lab_results").select("id, patient_id, order_datetime, notified_at, pdf_path, created_at").eq("id", id).maybeSingle();
   const r = data as { id: string; patient_id: string | null; order_datetime: string | null; notified_at: string | null; pdf_path: string | null; created_at: string } | null;
   if (!r || r.patient_id !== p.hn || !r.pdf_path) throw new HbError("ไม่พบผลนี้", 404);
-  return { id: r.id, orderDate: r.order_datetime?.slice(0, 10) ?? null, resultDate: (r.notified_at ?? r.created_at).slice(0, 10), lab: "Bangkok Medical Lab", values: [] as { name: string; value: number; unit: string; ref: string; level: "ok" | "high" | "low" }[] };
+  return { id: r.id, orderDate: r.order_datetime?.slice(0, 10) ?? null, resultDate: (r.notified_at ?? r.created_at).slice(0, 10), lab: "Bangkok Medical Lab", values: await patientLabValues(r.id, p.hn, r.order_datetime?.slice(0, 10) ?? null) };
 }

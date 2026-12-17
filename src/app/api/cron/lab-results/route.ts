@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { logSystemError, touchHeartbeat } from "@/lib/health";
 import { runLabSync } from "@/lib/lab-results-store";
+import { processPendingLabValues } from "@/lib/lab-values-store";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -25,7 +26,9 @@ async function handle(req: Request) {
   try {
     const result = await runLabSync();
     if (result.skipped === "not_configured") return NextResponse.json({ ...result, error: "ยังไม่ได้ตั้ง BML_USERNAME / BML_PASSWORD" }, { status: 503 });
-    return NextResponse.json(result);
+    // อ่านค่าจาก PDF ของผลที่เพิ่งเข้า (ครั้งละไม่กี่ฉบับ) · พังก็ไม่กระทบการดึงผล
+    const values = await processPendingLabValues(3).catch((e) => { console.error("lab values failed", e instanceof Error ? e.message : e); return null; });
+    return NextResponse.json({ ...result, values });
   } catch (e) {
     console.error("lab sync failed", e instanceof Error ? e.message : e);
     await logSystemError("cron:lab-results", e);

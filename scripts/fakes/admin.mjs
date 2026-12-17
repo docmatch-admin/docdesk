@@ -161,6 +161,9 @@ function query(name) {
       }
       return added;
     }
+    if (op === "insert" && Array.isArray(payload)) {
+      return payload.map((item) => { const row = { id: `${name}-${++seq}`, created_at: nextTime(), ...item }; table.push(row); return row; });
+    }
     if (op === "insert" || op === "upsert") {
       const keys = conflict?.split(",");
       const found = keys && table.find((r) => keys.every((k) => r[k] === payload[k]));

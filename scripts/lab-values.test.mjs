@@ -1,0 +1,162 @@
+// ขั้นที่ 5: อ่านค่าผลแล็บจากภาพ PDF → สมุดสุขภาพ (เจ้าหน้าที่แก้ไขได้)
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import sharp from "sharp";
+import { fake } from "./fakes/hooks.mjs";
+
+const { resetDb, state } = await import(fake("admin"));
+const rules = await import("../src/lib/lab-values-rules.ts");
+const store = await import("../src/lib/lab-values-store.ts");
+
+test("parseNumber / flag / level", () => {
+  assert.equal(rules.parseNumber("6.7"), 6.7);
+  assert.equal(rules.parseNumber("1,200"), 1200);
+  assert.equal(rules.parseNumber("5-10"), null);
+  assert.equal(rules.parseNumber("< 0.5"), null);
+  assert.equal(rules.normalizeFlag("h"), "H");
+  assert.equal(rules.normalizeFlag("x"), null);
+  assert.equal(rules.levelOf({ value_text: "11", value_num: 11, flag: "H", ref_text: "4-10" }), "high");
+  assert.equal(rules.levelOf({ value_text: "3", value_num: 3, flag: "L", ref_text: "4-10" }), "low");
+  assert.equal(rules.levelOf({ value_text: "6", value_num: 6, flag: null, ref_text: "4-10" }), "ok");
+  assert.equal(rules.levelOf({ value_text: "3+", value_num: null, flag: null, ref_text: "Negative" }), "abn");
+  assert.equal(rules.levelOf({ value_text: "Negative", value_num: null, flag: null, ref_text: "negative" }), "ok");
+  assert.equal(rules.levelOf({ value_text: "Yellow", value_num: null, flag: null, ref_text: null }), "ok");
+});
+
+test("parseModelRows: ตัดแถวไม่มีชื่อ/ผล · ไม่รับชื่อคนไข้ · จำกัดจำนวน", () => {
+  const rows = rules.parseModelRows({ results: [{ name: " WBC ", result: "6.7", flag: "", ref: "4.0 - 10.0", unit: "10^3/uL", section: "HEMATOLOGY" }, { name: "", result: "1" }, { name: "x", result: "" }, null] }, 2);
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].name, rows[0].value_num, rows[0].page, rows[0].flag], ["WBC", 6.7, 2, null]);
+  assert.deepEqual(rules.parseModelRows("bad", 1), []);
+  assert.equal(rules.parseModelRows({ results: Array.from({ length: 400 }, (_, i) => ({ name: `t${i}`, result: "1" })) }, 1).length, 150);
+});
+
+test("โรคติดเชื้อ: ขึ้นสมุดได้แต่ไม่ดูแนวโน้ม", () => {
+  for (const n of ["VDRL", "Anti-HIV", "HBs Ag", "Anti HBs", "HCV Ab", "Chlamydia"]) assert.ok(rules.isStdTest(n), n);
+  for (const n of ["Glucose", "WBC", "Creatinine"]) assert.ok(!rules.isStdTest(n), n);
+  assert.ok(rules.trendable({ name: "WBC", value_num: 6 }));
+  assert.ok(!rules.trendable({ name: "Anti-HIV", value_num: 0.2 }));
+  assert.ok(!rules.trendable({ name: "WBC", value_num: null }));
+});
+
+test("HN/ชื่อ: ตัดศูนย์นำหน้า · ชื่อต่างต้องรอตรวจ", () => {
+  assert.ok(rules.hnSame("790", "000000790"));
+  assert.ok(!rules.hnSame("791", "000000790"));
+  assert.ok(!rules.hnSame("", ""));
+  assert.equal(rules.nameCheck("น.ส. สมหญิง ใจดี", "สมหญิง ใจดี"), "same");
+  assert.equal(rules.nameCheck("สมชาย ใจดี", "สมหญิง รักดี"), "diff");
+  assert.equal(rules.nameCheck(null, "สมหญิง"), "unknown");
+  assert.ok(rules.autoApprove({ patientId: "000000790", locationHn: "790", hnStatus: "ok", labName: null, ourName: "x" }).ok);
+  assert.ok(!rules.autoApprove({ patientId: null, locationHn: null, hnStatus: null, labName: null, ourName: null }).ok);
+  assert.ok(!rules.autoApprove({ patientId: "000000790", locationHn: "791", hnStatus: "ok", labName: null, ourName: null }).ok);
+  assert.ok(!rules.autoApprove({ patientId: "000000790", locationHn: null, hnStatus: "failed", labName: null, ourName: null }).ok);
+});
+
+test("maskRect: เฉพาะสัดส่วนหน้าของแบบฟอร์ม · ปิดมุมขวาบน", () => {
+  const r = rules.maskRect(765, 1082);
+  assert.ok(r && r.left < 765 * 0.5 && r.top < 30 && r.left + r.width >= 765 * 0.97 && r.top + r.height > 1082 * 0.16);
+  assert.equal(rules.maskRect(1000, 1000), null);
+  assert.equal(rules.maskRect(300, 420), null);
+});
+
+const jpeg = async () => sharp({ create: { width: 765, height: 1082, channels: 3, background: "#ffffff" } }).jpeg().toBuffer();
+const fakePdf = (jpgs) => Buffer.concat([Buffer.from("%PDF-1.4\n"), ...jpgs.flatMap((j, i) => [Buffer.from(`${i + 1} 0 obj\n<</Filter/DCTDecode>>\nstream\r\n`), j, Buffer.from("\r\nendstream\nendobj\n")])]);
+
+test("extractJpegs: ดึงภาพทุกหน้าตามลำดับ", async () => {
+  const a = await jpeg(), b = await sharp({ create: { width: 765, height: 1082, channels: 3, background: "#eeeeee" } }).jpeg().toBuffer();
+  const out = rules.extractJpegs(fakePdf([a, b]));
+  assert.equal(out.length, 2);
+  assert.ok(out[0].equals(a) && out[1].equals(b));
+  assert.equal(rules.extractJpegs(Buffer.from("%PDF-1.4 no images")).length, 0);
+});
+
+test("maskedPage: พิกเซลมุมขวาบนเป็นสีดำ ส่วนอื่นยังขาว", async () => {
+  const m = await store.maskedPage(await jpeg());
+  const { data, info } = await sharp(m).raw().toBuffer({ resolveWithObject: true });
+  const px = (x, y) => data[(Math.floor(y * info.height) * info.width + Math.floor(x * info.width)) * info.channels];
+  assert.ok(px(0.7, 0.08) < 30, "กรอบชื่อ/HN ถูกปิด");
+  assert.ok(px(0.2, 0.5) > 225, "ตารางผลไม่ถูกปิด");
+  assert.equal(await store.maskedPage(await sharp({ create: { width: 800, height: 800, channels: 3, background: "#fff" } }).jpeg().toBuffer()), null);
+});
+
+const RID = "11111111-1111-1111-1111-111111111111";
+const base = (extra = {}) => ({ id: RID, patient_id: "000000790", location_hn: "790", hn_extraction_status: "ok", patient_name: "นาย ทดสอบ ระบบ", pdf_path: "1/v1.pdf", pdf_version: 1, version_number: 1, order_datetime: "2026-12-10T09:00:00+07:00", values_status: null, ...extra });
+const model = (calls) => async (b64) => { calls.push(b64); return { json: { results: [{ section: "HEMATOLOGY", name: "WBC", result: "11.2", flag: "H", ref: "4.0 - 10.0", unit: "10^3/uL" }, { section: "IMMUNOLOGY", name: "VDRL", result: "Non Reactive", ref: "Non Reactive" }] }, model: "m", input: 1, output: 1 }; };
+let pdf;
+beforeEach(async () => { pdf = fakePdf([await jpeg()]); });
+
+test("อ่านค่า: HN/ชื่อตรง → done และบันทึกค่า · ภาพที่ส่งไม่ใช่ภาพต้นฉบับ", async () => {
+  resetDb({ lab_results: [base()], lab_result_values: [], patients: [{ hn: "000000790", full_name: "ทดสอบ ระบบ" }] });
+  const calls = [];
+  const r = await store.extractLabValues(RID, { download: async () => pdf, vision: model(calls) });
+  assert.deepEqual([r.status, r.count], ["done", 2]);
+  assert.equal(calls.length, 1);
+  assert.notEqual(calls[0], (await jpeg()).toString("base64"), "ส่งภาพที่ปิดกรอบชื่อแล้ว");
+  assert.equal(state.tables.lab_results[0].values_status, "done");
+  assert.equal(state.tables.lab_result_values.length, 2);
+  assert.equal(state.tables.lab_result_values[0].value_num, 11.2);
+});
+
+test("อ่านค่า: HN จากแล็บไม่ตรง → review (ไม่ขึ้นสมุด)", async () => {
+  resetDb({ lab_results: [base({ location_hn: "999" })], lab_result_values: [], patients: [{ hn: "000000790", full_name: "ทดสอบ ระบบ" }] });
+  const r = await store.extractLabValues(RID, { download: async () => pdf, vision: model([]) });
+  assert.equal(r.status, "review");
+  assert.equal(state.tables.lab_results[0].values_status, "review");
+});
+
+test("อ่านค่า: ไฟล์ไม่ใช่ภาพ/โมเดลพัง → failed พร้อมเหตุผล ไม่ throw", async () => {
+  resetDb({ lab_results: [base()], lab_result_values: [], patients: [] });
+  let r = await store.extractLabValues(RID, { download: async () => Buffer.from("%PDF text only"), vision: model([]) });
+  assert.equal(r.status, "failed");
+  r = await store.extractLabValues(RID, { download: async () => pdf, vision: async () => { throw new Error("boom"); } });
+  assert.equal(r.status, "failed");
+  assert.match(state.tables.lab_results[0].values_error, /boom/);
+});
+
+test("อ่านใหม่แทนค่าเดิม · processPending อ่านเฉพาะที่ยังไม่เคยอ่าน", async () => {
+  resetDb({ lab_results: [base(), base({ id: "22222222-2222-2222-2222-222222222222", values_status: "done", values_version: 1 })], lab_result_values: [], patients: [{ hn: "000000790", full_name: "ทดสอบ ระบบ" }] });
+  const calls = [];
+  const out = await store.processPendingLabValues(5, { download: async () => pdf, vision: model(calls) });
+  assert.equal(out.tried, 1);
+  await store.extractLabValues(RID, { download: async () => pdf, vision: model(calls) });
+  assert.equal(state.tables.lab_result_values.filter((v) => v.result_id === RID).length, 2, "ไม่ซ้ำ");
+});
+
+test("เจ้าหน้าที่แก้/เพิ่ม/ลบ/ยืนยัน", async () => {
+  resetDb({ lab_results: [base({ values_status: "review" })], lab_result_values: [], patients: [{ hn: "000000790", full_name: "ทดสอบ ระบบ" }] });
+  await store.extractLabValues(RID, { download: async () => pdf, vision: model([]) });
+  await store.approveLabValues(RID);
+  assert.equal(state.tables.lab_results[0].values_status, "done");
+  const wbc = state.tables.lab_result_values.find((v) => v.name === "WBC");
+  let d = await store.editLabValue("staff-1", RID, wbc.id, { value: "9.1", flag: "" });
+  assert.equal(d.values.find((v) => v.name === "WBC").level, "ok");
+  assert.ok(d.values.find((v) => v.name === "WBC").edited);
+  await assert.rejects(() => store.editLabValue("s", RID, wbc.id, { flag: "ZZ" }), /เครื่องหมาย/);
+  await assert.rejects(() => store.editLabValue("s", RID, wbc.id, { value: "" }), /ค่าผล/);
+  d = await store.addLabValue("staff-1", RID, { name: "Glucose", value: "130", unit: "mg/dL", flag: "H" });
+  assert.equal(d.values.length, 3);
+  d = await store.deleteLabValue(RID, wbc.id);
+  assert.equal(d.values.length, 2);
+  d = await store.hideLabValues(RID);
+  assert.equal(d.status, "review");
+});
+
+test("คนไข้: เห็นเฉพาะที่ done · ค่าครั้งก่อนเฉพาะตัวเลขที่ไม่ใช่โรคติดเชื้อ · watch ไม่นับโรคติดเชื้อ", async () => {
+  const OLD = "33333333-3333-3333-3333-333333333333";
+  resetDb({
+    lab_results: [base({ values_status: "done" }), base({ id: OLD, order_datetime: "2026-06-01T09:00:00+07:00", values_status: "done" })],
+    lab_result_values: [
+      { id: "a", result_id: RID, page: 1, sort: 0, name: "WBC", value_text: "11.2", value_num: 11.2, flag: "H", ref_text: "4-10", unit: "u", section: "HEMATOLOGY" },
+      { id: "b", result_id: RID, page: 1, sort: 1, name: "VDRL", value_text: "Reactive", value_num: null, flag: null, ref_text: "Non Reactive", unit: null, section: "IMMUNOLOGY" },
+      { id: "c", result_id: OLD, page: 1, sort: 0, name: "WBC", value_text: "7.0", value_num: 7, flag: null, ref_text: "4-10", unit: "u", section: "HEMATOLOGY" },
+    ],
+  });
+  const v = await store.patientLabValues(RID, "000000790", "2026-12-10");
+  assert.equal(v.length, 2);
+  assert.deepEqual(v[0].prev, [{ date: "2026-06-01", text: "7.0" }]);
+  assert.deepEqual([v[1].level, v[1].std, v[1].prev.length], ["abn", true, 0]);
+  assert.equal(await store.watchCount(RID), 1, "VDRL ไม่นับในหน้าแรก");
+  state.tables.lab_results[0].values_status = "review";
+  assert.deepEqual(await store.patientLabValues(RID, "000000790", null), []);
+  assert.equal(await store.watchCount(RID), 0);
+});

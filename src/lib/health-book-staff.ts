@@ -398,7 +398,7 @@ export function clinicVitalsText(v: { bps?: number | null; bpd?: number | null; 
   return parts.length ? parts.join(" · ") : null;
 }
 export interface BookVisit { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; vitals: string | null; lines: VisitDrugLine[]; review: VisitReview; pending: boolean }
-export interface BookLab { id: string; date: string | null; notifiedAt: string | null; viewedAt: string | null; hasPdf: boolean }
+export interface BookLab { id: string; date: string | null; notifiedAt: string | null; viewedAt: string | null; hasPdf: boolean; values: "done" | "review" | "failed" | null }
 
 function hnOrThrow(raw: unknown): string {
   const hn = typeof raw === "string" ? normalizeHn(raw) : null;
@@ -421,7 +421,7 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
     db().from("hb_meds").select(MED_COLS).eq("subject", subject).eq("active", true).order("created_at"),
     db().from("hb_vitals").select("id, kind, sys, dia, glucose, meal, measured_at, source").eq("subject", subject).gte("measured_at", `${since30}T00:00:00+07:00`).order("measured_at", { ascending: false }),
     db().from("hb_vaccines").select("id, name, dose_no, dose_total, given_on, next_due, place, source").eq("subject", subject).order("given_on", { ascending: false }),
-    db().from("lab_results").select("id, order_datetime, notified_at, first_viewed_at, pdf_path").in("patient_id", vars).not("pdf_path", "is", null).order("order_datetime", { ascending: false }).limit(5),
+    db().from("lab_results").select("id, order_datetime, notified_at, first_viewed_at, pdf_path, values_status").in("patient_id", vars).not("pdf_path", "is", null).order("order_datetime", { ascending: false }).limit(5),
   ]);
   const vRows = (visits ?? []) as VisitDbRow[];
   const medRows = ((meds ?? []) as MedDbRow[]).filter((m) => !m.end_date || m.end_date >= today);
@@ -463,8 +463,8 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
     adherence: adherence(lite, logs, today, clock),
     vaccines: ((vax ?? []) as { id: string; name: string; dose_no: number; dose_total: number | null; given_on: string; next_due: string | null; place: string | null; source: "clinic" | "self" }[])
       .map((v) => ({ id: v.id, name: v.name, doseNo: v.dose_no, doseTotal: v.dose_total, givenOn: v.given_on, nextDue: v.next_due, place: v.place, source: v.source })),
-    labs: ((labs ?? []) as { id: string; order_datetime: string | null; notified_at: string | null; first_viewed_at: string | null; pdf_path: string | null }[])
-      .map((l) => ({ id: l.id, date: l.order_datetime, notifiedAt: l.notified_at, viewedAt: l.first_viewed_at, hasPdf: !!l.pdf_path })),
+    labs: ((labs ?? []) as { id: string; order_datetime: string | null; notified_at: string | null; first_viewed_at: string | null; pdf_path: string | null; values_status: "done" | "review" | "failed" | null }[])
+      .map((l) => ({ id: l.id, date: l.order_datetime, notifiedAt: l.notified_at, viewedAt: l.first_viewed_at, hasPdf: !!l.pdf_path, values: l.values_status })),
     thresholds: t,
   };
 }

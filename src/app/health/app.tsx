@@ -31,7 +31,7 @@ interface HItem { kind: "visit" | "lab" | "vaccine"; id: string; date: string; t
 interface Appt { date: string; time: string; purpose: string | null }
 interface HistData { subject: string; kind: string; items: HItem[]; nextBefore: string | null; appointment: Appt | null }
 interface VisitData { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; bp: string | null; weight: number | null; bmi: number | null; temp: number | null; drugs: { id: string; name: string; usage: string }[]; labs: { id: string; date: string }[]; appointment: Appt | null }
-interface LabData { id: string; orderDate: string | null; resultDate: string; lab: string; values: { name: string; value: number; unit: string; ref: string; level: "ok" | "high" | "low" }[] }
+interface LabData { id: string; orderDate: string | null; resultDate: string; lab: string; values: { name: string; text: string; unit: string; ref: string; level: "ok" | "high" | "low" | "abn"; section: string; std: boolean; prev: { date: string; text: string }[] }[] }
 
 type Api = <T>(action: string, body?: Record<string, unknown>) => Promise<T>;
 
@@ -934,13 +934,14 @@ function LabScreen({ ctx, id }: { ctx: Ctx; id: string }) {
     } catch (e) { ctx.fail(e); }
     setOpening(false);
   };
-  const lv = { ok: ["var(--ok)", "ปกติ"], high: ["var(--wa)", "สูง"], low: ["var(--wa)", "ต่ำ"] } as const;
+  const lv = { ok: ["var(--ok)", "ปกติ"], high: ["var(--wa)", "สูง"], low: ["var(--wa)", "ต่ำ"], abn: ["var(--wa)", "ผิดปกติ"] } as const;
   const watch = d?.values.filter((v) => v.level !== "ok") ?? [];
   const normal = d?.values.filter((v) => v.level === "ok") ?? [];
   const row = (v: LabData["values"][number]) => (
     <div key={v.name} className={s.labrow}>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}><span style={{ flex: 1, fontWeight: 600 }}>{v.name}</span><span className={s.num} style={{ fontSize: 20, fontWeight: 600 }}>{v.value}</span><span className={`${s.xs} ${s.muted}`} style={{ width: 48 }}>{v.unit}</span></div>
-      <div className={`${s.xs} ${s.muted}`} style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}><span>ค่าปกติ {v.ref}</span><Status label={lv[v.level][1]} color={lv[v.level][0]} /></div>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}><span style={{ flex: 1, fontWeight: 600 }}>{v.name}</span><span className={s.num} style={{ fontSize: 20, fontWeight: 600 }}>{v.text}</span><span className={`${s.xs} ${s.muted}`} style={{ minWidth: 40 }}>{v.unit}</span></div>
+      <div className={`${s.xs} ${s.muted}`} style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}><span>{v.ref ? `ค่าอ้างอิง ${v.ref}` : ""}</span><Status label={lv[v.level][1]} color={lv[v.level][0]} /></div>
+      {v.prev.length ? <div className={`${s.xs} ${s.muted}`} style={{ marginTop: 4 }}>ครั้งก่อน {v.prev.map((p) => `${p.text} (${thShortDate(p.date, today)})`).join(" · ")}</div> : null}
     </div>
   );
   return (
