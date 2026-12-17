@@ -20,6 +20,7 @@ import { AuditLog } from "./audit-log";
 import { RetentionRuns } from "./retention-runs";
 import { normalizeRetentionDays, RETENTION_DEFAULTS, RETENTION_MAX_DAYS, RETENTION_MIN_DAYS, RETENTION_SETTING_KEYS } from "@/lib/retention-rules";
 import { DisplaySettings } from "./display-settings";
+import { HealthBookSettings } from "./health-book-settings";
 import { TagSettings } from "./tag-settings";
 import { StaffClient } from "../staff/staff-client";
 import { AI_MODE_HINT, AI_MODE_LABEL, CHANNEL_LABEL, type AiMode, type ChannelType } from "@/lib/types";
@@ -33,7 +34,7 @@ const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 const MODES = Object.keys(AI_MODE_LABEL) as AiMode[];
 
 export const TABS: [SettingsTab, string][] = [
-  ["overview", "ภาพรวม"], ["ai", "AI"], ["chat", "แชทและแท็ก"], ["appointments", "นัดหมาย"], ["staff", "เจ้าหน้าที่"], ["team", "ทีมและระบบ"], ["display", "การแสดงผล"],
+  ["overview", "ภาพรวม"], ["ai", "AI"], ["chat", "แชทและแท็ก"], ["appointments", "นัดหมาย"], ["healthbook", "สมุดสุขภาพ"], ["staff", "เจ้าหน้าที่"], ["team", "ทีมและระบบ"], ["display", "การแสดงผล"],
 ];
 
 /** ค่าที่การ์ดของหน้านี้แก้ (บันทึกพร้อมกันใน settings) แยกตามการ์ดเพื่อบอกว่าการ์ดไหนยังไม่บันทึก */
@@ -425,6 +426,7 @@ export function SettingsClient({ preview, role = "admin", meId }: { preview?: Se
                 {can("audit") && <AuditLog initial={preview?.audit} />}
               </>
             ))}
+            {panel("healthbook", <HealthBookSettings />)}
             {panel("display", <DisplaySettings />)}
           </div>
         </div>

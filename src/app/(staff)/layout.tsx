@@ -4,6 +4,7 @@ import { appointmentCallCounts } from "@/lib/appointment-store";
 import { getAuthUser, getStaffContext } from "@/lib/auth";
 import { AppointmentBadge } from "./appointment-badge";
 import { LabBadge } from "./lab-badge";
+import { HealthBookBadge } from "./health-book-badge";
 import { ChatBadge } from "./chat-badge";
 import { labUnmatchedCount } from "@/lib/lab-results-store";
 import { HealthBanner } from "./health-banner";
@@ -76,6 +77,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
           <AppointmentBadge initial={calls} />
         </NavLink>
         {chatStaff && <NavLink href="/lab-results" title="ผลแล็บ"><span className="nav-icon" aria-hidden="true"><Icon name="flask" size={20} /></span><span className="nav-label">ผลแล็บ</span><LabBadge initial={labUnmatched} /></NavLink>}
+        <NavLink href="/health-book" title="สมุดสุขภาพ"><span className="nav-icon" aria-hidden="true"><Icon name="heartPulse" size={20} /></span><span className="nav-label">สมุดสุขภาพ</span><HealthBookBadge /></NavLink>
         {chatStaff && <NavLink href="/deposits" title="เงินมัดจำ"><span className="nav-icon" aria-hidden="true"><Icon name="receipt" size={20} /></span><span className="nav-label">เงินมัดจำ</span></NavLink>}
         {chatStaff && <NavLink href="/reports" title="รายงาน"><span className="nav-icon" aria-hidden="true"><Icon name="chart" size={20} /></span><span className="nav-label">รายงาน</span></NavLink>}
         {isAdmin && <NavLink href="/sensitive-log" title="ประวัติแชทลับ"><span className="nav-icon" aria-hidden="true"><Icon name="lock" size={20} /></span><span className="nav-label">ประวัติแชทลับ</span></NavLink>}

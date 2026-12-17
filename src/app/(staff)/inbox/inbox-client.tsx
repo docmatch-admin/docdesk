@@ -25,6 +25,7 @@ import { AssigneeControl } from "./assignee-control";
 import { contactLabel, contactName, staffMayRename } from "@/lib/patient-name";
 import { AppointmentsBlock } from "./appointments-block";
 import { LabResultsBlock } from "./lab-results-block";
+import { HealthBookBlock } from "./health-book-block";
 import { BookingsBlock, type BookingCardRow } from "./booking-card";
 import { Icon } from "../icons";
 import { CloseCasePopup } from "./close-case-popup";
@@ -1441,6 +1442,7 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
               <AppointmentsBlock onSummary={setApptSummary} conversationId={selected.id} contactName={selected.contacts?.patient_full_name || selected.contacts?.display_name || null} blurred={blurred} isAdmin={isAdmin}
                 onMessage={flash} onChanged={() => { loadBookings(selected.id); scheduleWork(); }}
                 footer={<LabResultsBlock conversationId={selected.id} blurred={blurred} />} />
+              <HealthBookBlock conversationId={selected.id} blurred={blurred} />
               <TeamPanel onNoteCount={setNoteCount} onFirstTask={setFirstTask} conversationId={selected.id} sensitive={!!selected.sensitive} closed={selected.status === "closed"}
                 staff={staffList} onChanged={scheduleWork} onError={flash}>
                 <VisitHistoryBlock history={visitHistory} blurred={blurred} />

@@ -1,0 +1,83 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { Icon } from "../icons";
+import { SetGroup, useAreaAccess, useSaveUnit } from "./settings-save";
+import { DEFAULT_THRESHOLDS, type Thresholds } from "@/lib/health-book-rules";
+import { normalizeVaccineCodes, type VaccineCode } from "@/lib/health-book-staff-rules";
+
+/**
+ * ตั้งค่าสมุดสุขภาพ: เกณฑ์ความดัน/น้ำตาล (ใช้ทั้งสมุดของคนไข้ทาง LINE และหน้าเจ้าหน้าที่) · รหัสยาที่นับเป็นวัคซีน
+ * บันทึกด้วยปุ่มบันทึกรวมของหน้าตั้งค่า · agent ดูได้ แก้ได้เฉพาะ admin (API บังคับ)
+ */
+export function HealthBookSettings() {
+  const [t, setT] = useState<Thresholds | null>(null);
+  const [codes, setCodes] = useState<VaccineCode[]>([]);
+  const [base, setBase] = useState<string | null>(null);
+  const [icode, setIcode] = useState("");
+  const [name, setName] = useState("");
+  const canEdit = useAreaAccess("hbThresholds") === "edit";
+
+  useEffect(() => {
+    fetch("/api/health-book/settings").then((r) => (r.ok ? r.json() : null)).then((j) => {
+      const th = (j?.thresholds ?? DEFAULT_THRESHOLDS) as Thresholds;
+      const cs = normalizeVaccineCodes(j?.vaccineCodes);
+      setT(th); setCodes(cs); setBase(JSON.stringify({ t: th, cs }));
+    }).catch(() => { setT(DEFAULT_THRESHOLDS); setBase(JSON.stringify({ t: DEFAULT_THRESHOLDS, cs: [] })); });
+  }, []);
+
+  const cur = useMemo(() => JSON.stringify({ t, cs: codes }), [t, codes]);
+  const dirty = canEdit && base !== null && cur !== base;
+  useSaveUnit("health-book", "สมุดสุขภาพ", "healthbook", dirty, async () => {
+    const r = await fetch("/api/health-book/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thresholds: t, vaccineCodes: codes }) }).catch(() => null);
+    const j = r ? await r.json().catch(() => null) : null;
+    if (!r?.ok) return `สมุดสุขภาพ: ${j?.error ?? "บันทึกไม่สำเร็จ"}`;
+    const cs = normalizeVaccineCodes(j?.vaccineCodes);
+    setT(j.thresholds); setCodes(cs); setBase(JSON.stringify({ t: j.thresholds, cs }));
+    return null;
+  });
+
+  if (!t) return <p className="muted small">กำลังโหลด…</p>;
+  const field = (label: string, v: number, set: (n: number) => void) => (
+    <label className="hb-field">{label}<input inputMode="numeric" value={Number.isFinite(v) ? String(v) : ""} onChange={(e) => set(Number(e.target.value.replace(/\D/g, "").slice(0, 3)))} /></label>
+  );
+  const bh = (k: keyof Thresholds["bpHome"]) => (n: number) => setT({ ...t, bpHome: { ...t.bpHome, [k]: n } });
+  const bc = (k: keyof Thresholds["bpClinic"]) => (n: number) => setT({ ...t, bpClinic: { ...t.bpClinic, [k]: n } });
+  const sg = (k: keyof Thresholds["sugar"]) => (n: number) => setT({ ...t, sugar: { ...t.sugar, [k]: n } });
+  const add = () => {
+    const next = normalizeVaccineCodes([...codes, { icode, name }]);
+    if (next.length === codes.length) return;
+    setCodes(next); setIcode(""); setName("");
+  };
+
+  return (
+    <div className="hb-settings">
+      <SetGroup title="เกณฑ์ความดัน" area="hbThresholds" dirty={dirty} info="ใช้กับสมุดของคนไข้ทาง LINE และหน้าสมุดสุขภาพของเจ้าหน้าที่ · ค่าที่ถึงเกณฑ์ขึ้นสถานะ สูง / สูงมาก ควรพบแพทย์">
+        <div className="hb-two">{field("วัดที่บ้าน สูงเมื่อตัวบนถึง", t.bpHome.highSys, bh("highSys"))}{field("หรือตัวล่างถึง", t.bpHome.highDia, bh("highDia"))}</div>
+        <div className="hb-two">{field("สูงมาก ควรพบแพทย์ ตัวบนถึง", t.bpHome.veryHighSys, bh("veryHighSys"))}{field("หรือตัวล่างถึง", t.bpHome.veryHighDia, bh("veryHighDia"))}</div>
+        <div className="hb-two">{field("วัดที่คลินิก สูงเมื่อตัวบนถึง", t.bpClinic.highSys, bc("highSys"))}{field("หรือตัวล่างถึง", t.bpClinic.highDia, bc("highDia"))}</div>
+      </SetGroup>
+      <SetGroup title="เกณฑ์น้ำตาล (mg/dL)" area="hbThresholds">
+        <div className="hb-two">{field("ต่ำเมื่อน้อยกว่า", t.sugar.low, sg("low"))}{field("สูงมาก ควรพบแพทย์ ตั้งแต่", t.sugar.veryHigh, sg("veryHigh"))}</div>
+        <div className="hb-two">{field("ก่อนอาหาร ไม่เกิน", t.sugar.beforeMax, sg("beforeMax"))}{field("หลังอาหาร ไม่เกิน", t.sugar.afterMax, sg("afterMax"))}</div>
+      </SetGroup>
+      <SetGroup title="ยาที่นับเป็นวัคซีน" area="hbVaccines" info="รหัสยาใน iService ที่เป็นวัคซีน: ไม่แสดงในรายการบันทึกยา และใช้ดึงวัคซีนเข้าสมุดอัตโนมัติ">
+        {codes.length > 0 && (
+          <div className="hb-rows">
+            {codes.map((c) => (
+              <div key={c.icode}>
+                <span className="grow"><b>{c.icode}</b> {c.name}</span>
+                <button type="button" className="icon-btn" aria-label={`ลบ ${c.icode} ${c.name}`} onClick={() => setCodes(codes.filter((x) => x.icode !== c.icode))}><Icon name="x" size={16} /></button>
+              </div>
+            ))}
+          </div>
+        )}
+        <form className="hb-actions" style={{ justifyContent: "flex-start", alignItems: "flex-end" }} onSubmit={(e) => { e.preventDefault(); add(); }}>
+          <label className="hb-field" style={{ width: 160 }}>รหัสยา<input value={icode} placeholder="1001231" maxLength={20} onChange={(e) => setIcode(e.target.value.trim())} /></label>
+          <label className="hb-field" style={{ flex: 1 }}>ชื่อวัคซีน<input value={name} placeholder="พิษสุนัขบ้า (IM)" maxLength={80} onChange={(e) => setName(e.target.value)} /></label>
+          <button type="submit" className="btn ghost" disabled={!icode || !name.trim()}>เพิ่มรหัสยา</button>
+        </form>
+      </SetGroup>
+    </div>
+  );
+}

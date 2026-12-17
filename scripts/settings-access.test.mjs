@@ -49,7 +49,7 @@ const req = (method, body) => new Request("https://app.test/api/x", {
 // 1) สิทธิ์ตามหมวด
 test("agent: แก้ได้ / เห็นอย่างเดียว / ไม่เห็น ตามสเปก · admin แก้ได้ทุกอย่าง · ห้องยาไม่มีหน้าตั้งค่า", () => {
   const edit = ["purposes", "closures", "seriesTemplates", "providers", "tags", "tagRules", "display"];
-  const view = ["apptContact", "apptMessaging", "apptTemplate", "bookingTemplates", "clinicHours", "businessHours", "lineQuota", "health", "autoClose"];
+  const view = ["apptContact", "apptMessaging", "apptTemplate", "bookingTemplates", "clinicHours", "businessHours", "lineQuota", "health", "autoClose", "hbThresholds", "hbVaccines"];
   const hidden = ["staffAccounts", "aiModels", "aiMode", "channels", "persona", "sensitive", "scoring", "retention", "dataRetention", "aiUsage", "priceAlerts", "audit", "testSend"];
   for (const a of edit) assert.equal(access.areaAccess("agent", a), "edit", a);
   for (const a of view) assert.equal(access.areaAccess("agent", a), "view", a);
@@ -60,8 +60,8 @@ test("agent: แก้ได้ / เห็นอย่างเดียว / �
     assert.equal(access.areaAccess("admin", a), "edit", `admin ${a}`);
     assert.equal(access.areaAccess("pharmacy", a), null, `pharmacy ${a}`);
   }
-  assert.deepEqual(access.visibleSections("agent"), ["overview", "chat", "appointments", "display"]);
-  assert.deepEqual(access.visibleSections("admin"), ["overview", "ai", "chat", "appointments", "staff", "team", "display"], "เจ้าหน้าที่อยู่ในตั้งค่า (admin เท่านั้น)");
+  assert.deepEqual(access.visibleSections("agent"), ["overview", "chat", "appointments", "healthbook", "display"]);
+  assert.deepEqual(access.visibleSections("admin"), ["overview", "ai", "chat", "appointments", "healthbook", "staff", "team", "display"], "เจ้าหน้าที่อยู่ในตั้งค่า (admin เท่านั้น)");
   assert.deepEqual(access.visibleSections("pharmacy"), []);
   assert.equal(access.canOpenSettings("agent"), true);
   assert.equal(access.canOpenSettings("pharmacy"), false);

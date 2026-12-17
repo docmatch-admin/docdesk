@@ -1,0 +1,11 @@
+import { redirect } from "next/navigation";
+import { getStaffContext } from "@/lib/auth";
+import { HealthBookListClient } from "./list-client";
+
+/** สมุดสุขภาพ: ทุก role (ห้องยาบันทึกยาได้) */
+export default async function HealthBookPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  const me = await getStaffContext();
+  if (!me) redirect("/login");
+  const sp = await searchParams;
+  return <HealthBookListClient initialTab={sp.tab ?? null} />;
+}

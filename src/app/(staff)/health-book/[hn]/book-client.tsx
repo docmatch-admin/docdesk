@@ -1,0 +1,485 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Icon } from "../../icons";
+import { shortHn, type Thresholds } from "@/lib/health-book-rules";
+import { addDays, autoDays, daysNote, defaultDose, endDateOf, guessPlan, MEAL_OPTIONS, reviewClass, reviewLabel, thDateFull, thDateShort, TIME_PRESETS, whenShort } from "@/lib/health-book-staff-rules";
+import type { BookMed, BookVaccine, BookVisit, BookVital, PatientBook, VisitDrugLine } from "@/lib/health-book-staff";
+
+type Plan = { dose: string; meal: "before" | "after" | ""; times: string[]; days: string; auto: boolean };
+type Modal =
+  | { kind: "visit"; visit: BookVisit; queue: VisitDrugLine[]; i: number; plan: Plan }
+  | { kind: "med"; med: BookMed | null; name: string; start: string; plan: Plan }
+  | { kind: "vaccine"; v: BookVaccine | null; name: string; doseNo: string; doseTotal: string; givenOn: string; nextDue: string };
+
+const RIGHTS_SHORT = (r: string | null) => (r ? r.replace(/\s*\(.*\)$/, "") : null);
+
+export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: string | null; canChat: boolean }) {
+  const [book, setBook] = useState<PatientBook | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Record<string, Set<string>>>({});
+  const [modal, setModal] = useState<Modal | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const flash = (t: string) => { setToast(t); setTimeout(() => setToast(null), 3000); };
+  const load = useCallback(async () => {
+    const r = await fetch(`/api/health-book/staff/${encodeURIComponent(hn)}`).catch(() => null);
+    const j = r ? await r.json().catch(() => null) : null;
+    if (r?.ok && j) { setBook(j); setFailed(null); } else setFailed(j?.error ?? "โหลดไม่สำเร็จ");
+  }, [hn]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!book || !focusVn) return;
+    document.getElementById(`visit-${focusVn}`)?.scrollIntoView({ block: "center" });
+  }, [book, focusVn]);
+
+  const post = async (body: Record<string, unknown>): Promise<boolean> => {
+    setBusy(true); setErr(null);
+    const r = await fetch(`/api/health-book/staff/${encodeURIComponent(hn)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    const j = r ? await r.json().catch(() => null) : null;
+    setBusy(false);
+    if (!r?.ok || !j) { setErr(j?.error ?? "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง"); return false; }
+    setBook(j);
+    window.dispatchEvent(new CustomEvent("docdesk:hb-changed"));
+    return true;
+  };
+
+  if (!book) {
+    return (
+      <div className="page hb-page">
+        <header className="m-page-head with-back hb-mhead"><Link href="/health-book" className="m-back" aria-label="กลับ"><Icon name="chevronLeft" size={22} /></Link><h1>สมุดสุขภาพ</h1></header>
+        <div className="hb-wrap">
+          <Link href="/health-book" className="hb-back hb-dhead"><Icon name="chevronLeft" size={16} />สมุดสุขภาพ</Link>
+          <p className={failed ? "error" : "muted"}>{failed ?? "กำลังโหลด…"}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const today = book.today;
+  const toggle = (vn: string, icode: string) => setPicked((cur) => {
+    const s = new Set(cur[vn] ?? []);
+    if (s.has(icode)) s.delete(icode); else s.add(icode);
+    return { ...cur, [vn]: s };
+  });
+  const startVisit = (v: BookVisit) => {
+    const queue = v.lines.filter((l) => picked[v.vn]?.has(l.icode));
+    if (!queue.length) return;
+    setErr(null);
+    setModal({ kind: "visit", visit: v, queue, i: 0, plan: planFor(queue[0]) });
+  };
+  const chatId = book.accounts[0]?.conversationId ?? null;
+  const ageText = book.age != null ? `${book.age} ปี` : null;
+  const subtitle = [`HN ${shortHn(book.hn)}`, ageText, RIGHTS_SHORT(book.rights)].filter(Boolean).join(" · ");
+  const accountsText = book.accounts.length
+    ? `ใช้สมุดทาง LINE ${book.accounts.length} บัญชี: ${book.accounts.map((a) => `${a.name ?? "ไม่มีชื่อ"} (${a.role === "patient" ? "ตัวเอง" : "ญาติ"})`).join(" · ")}`
+    : "ยังไม่ได้ผูก LINE · คนไข้ยังเปิดสมุดไม่ได้";
+
+  return (
+    <div className="page hb-page" style={{ maxWidth: 1200 }}>
+      <header className="m-page-head with-back hb-mhead"><Link href="/health-book" className="m-back" aria-label="กลับ"><Icon name="chevronLeft" size={22} /></Link><h1>{book.name}</h1></header>
+      <div className="hb-wrap">
+        <div className="hb-dhead">
+          <Link href="/health-book" className="hb-back"><Icon name="chevronLeft" size={16} />สมุดสุขภาพ</Link>
+          <div className="hb-head">
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <h1>{book.name} <span className="muted">{subtitle}</span></h1>
+              <div className="muted small" style={{ marginTop: 4 }}>{accountsText}</div>
+            </div>
+            {canChat && chatId && <Link className="btn ghost" href={`/inbox?c=${chatId}`}><Icon name="chat" size={16} />เปิดแชท</Link>}
+          </div>
+        </div>
+        <div className="muted small hb-mhead">{subtitle} · {book.accounts.length ? `ใช้สมุดทาง LINE ${book.accounts.length} บัญชี` : "ยังไม่ได้ผูก LINE"}</div>
+
+        <div className="hb-grid">
+          <div className="hb-col">
+            <section className="card hb-card">
+              <header><h3>ยาจาก visit</h3><span className="muted small">เลือกเฉพาะยาที่จ่ายจริง ระบบไม่เลือกไว้ล่วงหน้า</span></header>
+              {!book.visits.length && <div className="muted small hb-empty">ไม่มี visit ที่มียาใน 30 วันที่ผ่านมา</div>}
+              {book.visits.map((v) => (
+                <VisitBox key={v.vn} v={v} today={today} focused={v.vn === focusVn} picked={picked[v.vn] ?? new Set()} busy={busy}
+                  onToggle={(ic) => toggle(v.vn, ic)} onStart={() => startVisit(v)}
+                  onNone={() => post({ action: "noMeds", vn: v.vn }).then((ok) => ok && flash("บันทึกแล้ว: ไม่มียาที่ต้องบันทึก"))}
+                  onReopen={() => post({ action: "reopen", vn: v.vn })} />
+              ))}
+            </section>
+            <MedsCard meds={book.meds} today={today}
+              onAdd={() => { setErr(null); setModal({ kind: "med", med: null, name: "", start: today, plan: { dose: "1 เม็ด", meal: "after", times: [], days: "", auto: false } }); }}
+              onEdit={(m) => { setErr(null); setModal({ kind: "med", med: m, name: m.name, start: m.start, plan: { dose: m.dose ?? "", meal: m.meal ?? "", times: m.times, days: m.end ? String(daysBetween(m.start, m.end)) : "", auto: false } }); }} />
+          </div>
+          <div className="hb-col">
+            <VitalsCard vitals={book.vitals} t={book.thresholds} today={today} adherencePct={book.adherence.pct} missed={book.adherence.missed} />
+            <section className="card hb-card">
+              <header><h3>วัคซีน</h3><button type="button" className="link-btn" onClick={() => { setErr(null); setModal({ kind: "vaccine", v: null, name: "", doseNo: "1", doseTotal: "", givenOn: today, nextDue: "" }); }}>+ เพิ่ม</button></header>
+              {!book.vaccines.length ? <div className="muted small hb-empty">ยังไม่มีวัคซีนในสมุด</div> : (
+                <div className="hb-rows">
+                  {book.vaccines.map((v) => (
+                    <div key={v.id}>
+                      <span className="grow">
+                        <b>{v.name}</b> <span className="muted small">เข็ม {v.doseNo}{v.doseTotal ? ` จาก ${v.doseTotal}` : ""}</span>
+                        <div className="muted small">{thDateShort(v.givenOn, today)}{v.nextDue && v.nextDue >= today ? ` · เข็ม ${v.doseNo + 1} นัด ${thDateShort(v.nextDue, today)}` : ""} · {v.source === "clinic" ? "คลินิกบันทึก" : "คนไข้บันทึกเอง"}</div>
+                      </span>
+                      {v.source === "clinic"
+                        ? <button type="button" className="icon-btn" aria-label={`แก้ ${v.name}`} onClick={() => { setErr(null); setModal({ kind: "vaccine", v, name: v.name, doseNo: String(v.doseNo), doseTotal: v.doseTotal ? String(v.doseTotal) : "", givenOn: v.givenOn, nextDue: v.nextDue ?? "" }); }}><Icon name="pencil" size={16} /></button>
+                        : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+            <section className="card hb-card">
+              <header><h3>ผลแล็บที่ส่งแล้ว</h3></header>
+              {!book.labs.length ? <div className="muted small hb-empty">ยังไม่มีผลแล็บที่ส่งทาง LINE</div> : (
+                <div className="hb-rows">
+                  {book.labs.map((l) => (
+                    <div key={l.id}>
+                      <span className="grow"><b>{l.date ? thDateFull(bkkDay(l.date)) : "–"}</b> <span className="muted small">ส่ง {whenShort(l.notifiedAt, today)}</span></span>
+                      <span className={`lab-chip ${l.viewedAt ? "ok" : ""}`}>{l.viewedAt ? "คนไข้เปิดแล้ว" : "ยังไม่เปิด"}</span>
+                      {l.hasPdf ? <a className="btn ghost small" href={`/api/lab-results/${l.id}/pdf`} target="_blank" rel="noopener noreferrer">ดู PDF</a> : <button type="button" className="btn ghost small" disabled>ดู PDF</button>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+      </div>
+
+      {modal && (
+        <div className="hb-modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setModal(null); }}>
+          {modal.kind === "visit" && (
+            <VisitMedForm m={modal} busy={busy} err={err} onPlan={(plan) => setModal({ ...modal, plan })} onClose={() => setModal(null)}
+              onSave={async () => {
+                const line = modal.queue[modal.i];
+                const last = modal.i === modal.queue.length - 1;
+                const ok = await post({ action: "recordMed", vn: modal.visit.vn, icode: line.icode, ...planBody(modal.plan), last });
+                if (!ok) return;
+                if (last) {
+                  setModal(null);
+                  setPicked((c) => ({ ...c, [modal.visit.vn]: new Set() }));
+                  flash(`บันทึกยาแล้ว ${modal.queue.length} รายการ · คนไข้เห็นในสมุดทันที`);
+                } else setModal({ ...modal, i: modal.i + 1, plan: planFor(modal.queue[modal.i + 1]) });
+              }} />
+          )}
+          {modal.kind === "med" && (
+            <MedForm m={modal} busy={busy} err={err} onChange={(next) => setModal(next)} onClose={() => setModal(null)}
+              onStop={modal.med ? async () => { if (await post({ action: "updateMed", id: modal.med!.id, stop: true })) { setModal(null); flash(`หยุดยา ${modal.med!.name} แล้ว`); } } : undefined}
+              onSave={async () => {
+                const ok = modal.med
+                  ? await post({ action: "updateMed", id: modal.med.id, start: modal.start, ...planBody(modal.plan) })
+                  : await post({ action: "addMed", name: modal.name, start: modal.start, ...planBody(modal.plan) });
+                if (ok) { setModal(null); flash("บันทึกแล้ว"); }
+              }} />
+          )}
+          {modal.kind === "vaccine" && (
+            <VaccineForm m={modal} busy={busy} err={err} onChange={(next) => setModal(next)} onClose={() => setModal(null)}
+              onRemove={modal.v ? async () => { if (await post({ action: "vaccine", id: modal.v!.id, remove: true, name: modal.name, givenOn: modal.givenOn, doseNo: modal.doseNo })) { setModal(null); flash("ลบแล้ว"); } } : undefined}
+              onSave={async () => {
+                const body = { action: "vaccine", ...(modal.v ? { id: modal.v.id } : {}), name: modal.name, doseNo: Number(modal.doseNo), doseTotal: modal.doseTotal, givenOn: modal.givenOn, nextDue: modal.nextDue || null };
+                if (await post(body)) { setModal(null); flash("บันทึกแล้ว"); }
+              }} />
+          )}
+        </div>
+      )}
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
+
+const bkkDay = (iso: string) => new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(0, 10);
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400_000) + 1;
+const qtyText = (l: VisitDrugLine) => (l.qty != null ? `× ${Number.isInteger(l.qty) ? l.qty : l.qty.toFixed(1)}${l.unit ? ` ${l.unit}` : ""}` : "");
+const planBody = (p: Plan) => ({ dose: p.dose, meal: p.meal || null, times: p.times, days: p.days === "" ? null : Number(p.days) });
+
+function planFor(l: VisitDrugLine): Plan {
+  const g = guessPlan(l.usage, l.unit);
+  const days = autoDays(l.qty, l.unit, g.dose, g.times.length);
+  return { dose: g.dose || defaultDose(l.unit), meal: g.meal ?? "", times: g.times, days: days ? String(days) : "", auto: !!days };
+}
+
+// ---------------------------------------------------------------------------
+function VisitBox({ v, today, focused, picked, busy, onToggle, onStart, onNone, onReopen }: {
+  v: BookVisit; today: string; focused: boolean; picked: Set<string>; busy: boolean;
+  onToggle: (icode: string) => void; onStart: () => void; onNone: () => void; onReopen: () => void;
+}) {
+  const head = (
+    <div className="hb-visit-head">
+      <b>{thDateFull(v.date)}</b>
+      <span className="muted small">{[v.doctor, v.diagnosis].filter(Boolean).join(" · ")}</span>
+      <span className={`lab-chip ${reviewClass(v.review)}`}>{v.review ? reviewLabel(v.review) : v.pending ? "รอบันทึกยา" : "ยังไม่ได้บันทึก"}</span>
+    </div>
+  );
+  if (v.review) {
+    return (
+      <div className="hb-visit" id={`visit-${v.vn}`} style={focused ? { borderColor: "var(--blue)" } : undefined}>
+        <div className="hb-visit-head">
+          <b>{thDateFull(v.date)}</b>
+          <span className="muted small">{[v.doctor, v.diagnosis].filter(Boolean).join(" · ")}</span>
+          <span className={`lab-chip ${reviewClass(v.review)}`}>{reviewLabel(v.review)}</span>
+          <button type="button" className="link-btn small" disabled={busy} onClick={onReopen}>แก้</button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="hb-visit" id={`visit-${v.vn}`} style={focused ? { borderColor: "var(--blue)" } : undefined}>
+      {head}
+      {v.lines.map((l) => {
+        const off = l.vaccine || l.recorded;
+        return (
+          <label key={l.icode} className={`hb-drug ${off ? "off" : ""}`}>
+            <input type="checkbox" disabled={off || busy} checked={l.recorded || picked.has(l.icode)} onChange={() => onToggle(l.icode)} />
+            <span className="one" title={l.name}>{l.name}</span>
+            <span className="muted small">{l.vaccine ? "วัคซีน" : l.recorded ? "บันทึกแล้ว" : qtyText(l)}</span>
+          </label>
+        );
+      })}
+      <div className="hb-visit-foot">
+        <button type="button" className="btn ghost small" disabled={busy} onClick={onNone}>ไม่มียาที่ต้องบันทึก</button>
+        <button type="button" className="btn primary small" disabled={busy || !picked.size} onClick={onStart}>กำหนดวิธีใช้ยา{picked.size ? ` ${picked.size} รายการ` : ""}</button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+function MedsCard({ meds, today, onAdd, onEdit }: { meds: BookMed[]; today: string; onAdd: () => void; onEdit: (m: BookMed) => void }) {
+  return (
+    <section className="card hb-card">
+      <header><h3>ยาในสมุด</h3><button type="button" className="link-btn" onClick={onAdd}>+ เพิ่มยาเอง</button></header>
+      {!meds.length ? <div className="muted small hb-empty">ยังไม่มียาในสมุด</div> : (
+        <table className="hb-table">
+          <thead><tr><th>ยาและวิธีใช้</th><th>ถึงวันที่</th><th>ที่มา</th><th>เตือน LINE</th><th><span className="sr-only">แก้</span></th></tr></thead>
+          <tbody>
+            {meds.map((m) => (
+              <tr key={m.id}>
+                <td><div className="drug">{m.name}</div><div className="muted small">{m.usage}</div></td>
+                <td className="nowrap">{m.end ? thDateShort(m.end, today) : "ใช้ต่อเนื่อง"}</td>
+                <td><span className={`lab-chip ${m.source === "clinic" ? "ok" : ""}`}>{m.source === "clinic" ? "คลินิกสั่ง" : "บันทึกเอง"}</span></td>
+                <td className="muted nowrap hb-m-hide">{m.remind ? "เปิด" : "ปิด"}</td>
+                <td style={{ textAlign: "right" }}>
+                  {m.source === "clinic"
+                    ? <button type="button" className="icon-btn" aria-label={`แก้ ${m.name}`} onClick={() => onEdit(m)}><Icon name="pencil" size={16} /></button>
+                    : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+function PlanFields({ plan, onPlan, qty, unit, start }: { plan: Plan; onPlan: (p: Plan) => void; qty: number | null; unit: string | null; start: string }) {
+  // จำนวนวันคำนวณเองจากจำนวนที่จ่าย จนกว่าเจ้าหน้าที่จะพิมพ์เอง
+  const recalc = (p: Plan): Plan => {
+    if (!p.auto) return p;
+    const d = autoDays(qty, unit, p.dose, p.times.length);
+    return { ...p, days: d ? String(d) : "" };
+  };
+  const setTime = (t: string) => onPlan(recalc({ ...plan, times: plan.times.includes(t) ? plan.times.filter((x) => x !== t) : [...plan.times, t].sort() }));
+  const days = plan.days === "" ? null : Number(plan.days);
+  return (
+    <>
+      <div className="hb-three">
+        <label className="hb-field">ขนาดยา<input value={plan.dose} placeholder="1 เม็ด" maxLength={40} onChange={(e) => onPlan(recalc({ ...plan, dose: e.target.value }))} /></label>
+        <label className="hb-field">การรับประทาน
+          <select value={plan.meal} onChange={(e) => onPlan({ ...plan, meal: e.target.value as Plan["meal"] })}>
+            {MEAL_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </label>
+        <label className="hb-field">จำนวนวัน<input inputMode="numeric" value={plan.days} placeholder="ใช้ต่อเนื่อง" onChange={(e) => onPlan({ ...plan, days: e.target.value.replace(/\D/g, "").slice(0, 3), auto: false })} /></label>
+      </div>
+      <div className="hb-field">เวลารับประทาน
+        <div className="hb-times">
+          {TIME_PRESETS.map((p) => (
+            <button key={p.time} type="button" className={plan.times.includes(p.time) ? "on" : ""} aria-pressed={plan.times.includes(p.time)} onClick={() => setTime(p.time)}>{p.label}<br />{p.time}</button>
+          ))}
+        </div>
+      </div>
+      <div className="hb-note">{plan.times.length ? daysNote({ qty, unit, dose: plan.dose, times: plan.times.length, days, start, auto: plan.auto }) : "เลือกเวลารับประทานอย่างน้อย 1 เวลา"}</div>
+    </>
+  );
+}
+
+function VisitMedForm({ m, busy, err, onPlan, onClose, onSave }: { m: Extract<Modal, { kind: "visit" }>; busy: boolean; err: string | null; onPlan: (p: Plan) => void; onClose: () => void; onSave: () => void }) {
+  const l = m.queue[m.i];
+  const last = m.i === m.queue.length - 1;
+  return (
+    <form className="hb-modal" role="dialog" aria-modal="true" aria-label={`กำหนดวิธีใช้ยา ${l.name}`} onSubmit={(e) => { e.preventDefault(); onSave(); }}>
+      <h2>กำหนดวิธีใช้ยา · {l.name}</h2>
+      <div className="muted small sub">{[l.qty != null ? `จ่าย ${qtyText(l).slice(2)}` : null, `visit ${thDateFull(m.visit.date)}`, `ยาที่ ${m.i + 1} จาก ${m.queue.length}`].filter(Boolean).join(" · ")}{l.usage ? <><br />วิธีใช้ใน iService: {l.usage}</> : null}</div>
+      <PlanFields plan={m.plan} onPlan={onPlan} qty={l.qty} unit={l.unit} start={m.visit.date} />
+      {err && <p className="error small" style={{ margin: 0 }}>{err}</p>}
+      <div className="hb-actions">
+        <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>ยกเลิก</button>
+        <button type="submit" className="btn primary" disabled={busy || !m.plan.times.length}>{busy ? "กำลังบันทึก…" : last ? "บันทึก" : "บันทึก แล้วไปยาถัดไป"}</button>
+      </div>
+    </form>
+  );
+}
+
+function MedForm({ m, busy, err, onChange, onClose, onSave, onStop }: { m: Extract<Modal, { kind: "med" }>; busy: boolean; err: string | null; onChange: (m: Extract<Modal, { kind: "med" }>) => void; onClose: () => void; onSave: () => void; onStop?: () => void }) {
+  const [askStop, setAskStop] = useState(false);
+  const end = endDateOf(m.start, m.plan.days === "" ? null : Number(m.plan.days));
+  return (
+    <form className="hb-modal" role="dialog" aria-modal="true" aria-label={m.med ? `แก้วิธีใช้ยา ${m.med.name}` : "เพิ่มยา"} onSubmit={(e) => { e.preventDefault(); onSave(); }}>
+      <h2>{m.med ? `แก้วิธีใช้ยา · ${m.med.name}` : "เพิ่มยาที่คลินิกสั่ง"}</h2>
+      {!m.med && <label className="hb-field">ชื่อยา<input value={m.name} placeholder="เช่น METFORMIN 500 MG" maxLength={120} autoFocus onChange={(e) => onChange({ ...m, name: e.target.value.toUpperCase() })} /></label>}
+      <PlanFields plan={m.plan} onPlan={(plan) => onChange({ ...m, plan })} qty={null} unit={null} start={m.start} />
+      <div className="hb-two">
+        <label className="hb-field">เริ่มรับประทาน<input type="date" value={m.start} onChange={(e) => e.target.value && onChange({ ...m, start: e.target.value })} /></label>
+        <div className="hb-field">ถึงวันที่<div className="muted" style={{ height: 40, display: "flex", alignItems: "center" }}>{end ? thDateFull(end) : "ใช้ต่อเนื่อง"}</div></div>
+      </div>
+      {err && <p className="error small" style={{ margin: 0 }}>{err}</p>}
+      <div className="hb-actions">
+        {onStop && (askStop
+          ? <button type="button" className="btn small danger-solid grow" disabled={busy} onClick={onStop}>ยืนยันหยุดยา</button>
+          : <button type="button" className="btn ghost grow" disabled={busy} onClick={() => setAskStop(true)}>หยุดยา</button>)}
+        <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>ยกเลิก</button>
+        <button type="submit" className="btn primary" disabled={busy || !m.plan.times.length || (!m.med && !m.name.trim())}>{busy ? "กำลังบันทึก…" : "บันทึก"}</button>
+      </div>
+    </form>
+  );
+}
+
+function VaccineForm({ m, busy, err, onChange, onClose, onSave, onRemove }: { m: Extract<Modal, { kind: "vaccine" }>; busy: boolean; err: string | null; onChange: (m: Extract<Modal, { kind: "vaccine" }>) => void; onClose: () => void; onSave: () => void; onRemove?: () => void }) {
+  const [askRemove, setAskRemove] = useState(false);
+  const num = (v: string) => v.replace(/\D/g, "").slice(0, 2);
+  return (
+    <form className="hb-modal" role="dialog" aria-modal="true" aria-label={m.v ? "แก้วัคซีน" : "เพิ่มวัคซีน"} onSubmit={(e) => { e.preventDefault(); onSave(); }}>
+      <h2>{m.v ? `แก้วัคซีน · ${m.v.name}` : "เพิ่มวัคซีน"}</h2>
+      <label className="hb-field">ชื่อวัคซีน<input value={m.name} placeholder="เช่น ไข้หวัดใหญ่" maxLength={80} autoFocus={!m.v} onChange={(e) => onChange({ ...m, name: e.target.value })} /></label>
+      <div className="hb-two">
+        <label className="hb-field">เข็มที่<input inputMode="numeric" value={m.doseNo} onChange={(e) => onChange({ ...m, doseNo: num(e.target.value) })} /></label>
+        <label className="hb-field">จากทั้งหมด (เข็ม)<input inputMode="numeric" value={m.doseTotal} placeholder="ไม่ระบุ" onChange={(e) => onChange({ ...m, doseTotal: num(e.target.value) })} /></label>
+      </div>
+      <div className="hb-two">
+        <label className="hb-field">วันที่ฉีด<input type="date" value={m.givenOn} onChange={(e) => onChange({ ...m, givenOn: e.target.value })} /></label>
+        <label className="hb-field">นัดเข็มถัดไป<input type="date" value={m.nextDue} min={m.givenOn ? addDays(m.givenOn, 1) : undefined} onChange={(e) => onChange({ ...m, nextDue: e.target.value })} /></label>
+      </div>
+      {err && <p className="error small" style={{ margin: 0 }}>{err}</p>}
+      <div className="hb-actions">
+        {onRemove && (askRemove
+          ? <button type="button" className="btn small danger-solid grow" disabled={busy} onClick={onRemove}>ยืนยันลบ</button>
+          : <button type="button" className="btn ghost grow" disabled={busy} onClick={() => setAskRemove(true)}>ลบ</button>)}
+        <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>ยกเลิก</button>
+        <button type="submit" className="btn primary" disabled={busy || !m.name.trim() || !m.givenOn || !m.doseNo}>{busy ? "กำลังบันทึก…" : "บันทึก"}</button>
+      </div>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+function VitalsCard({ vitals, t, today, adherencePct, missed }: { vitals: BookVital[]; t: Thresholds; today: string; adherencePct: number | null; missed: number }) {
+  const [kind, setKind] = useState<"bp" | "sugar">("bp");
+  const [range, setRange] = useState<14 | 30>(14);
+  const from = addDays(today, -(range - 1));
+  const list = useMemo(() => vitals.filter((v) => v.kind === kind && bkkDay(v.at) >= from), [vitals, kind, from]);
+  const latest = list[0] ?? null;
+  const avg = (n: number[]) => (n.length ? Math.round(n.reduce((s, x) => s + x, 0) / n.length) : null);
+  const home = list.filter((v) => v.source !== "clinic");
+  const avgList = kind === "bp" ? home : home.filter((v) => v.meal === "before");
+  const avgText = !avgList.length ? "–" : kind === "bp"
+    ? `${avg(avgList.map((v) => v.sys ?? 0))}/${avg(avgList.map((v) => v.dia ?? 0))}`
+    : String(avg(avgList.map((v) => v.glucose ?? 0)));
+  const clinic = kind === "bp" ? list.find((v) => v.source === "clinic") : null;
+  return (
+    <section className="card hb-card">
+      <header>
+        <h3>ความดัน / น้ำตาล</h3>
+        <div className="hb-seg" role="group" aria-label="ชนิดค่า">
+          <button type="button" className={kind === "bp" ? "on" : ""} aria-pressed={kind === "bp"} onClick={() => setKind("bp")}>ความดัน</button>
+          <button type="button" className={kind === "sugar" ? "on" : ""} aria-pressed={kind === "sugar"} onClick={() => setKind("sugar")}>น้ำตาล</button>
+        </div>
+        <div className="hb-seg" role="group" aria-label="ช่วงเวลา">
+          <button type="button" className={range === 14 ? "on" : ""} aria-pressed={range === 14} onClick={() => setRange(14)}>14 วัน</button>
+          <button type="button" className={range === 30 ? "on" : ""} aria-pressed={range === 30} onClick={() => setRange(30)}>30 วัน</button>
+        </div>
+      </header>
+      <div className="hb-stats">
+        <div className="hb-stat">
+          <span className="muted small">{latest ? `ล่าสุด ${whenShort(latest.at, today).replace(/^วันนี้ /, "")}` : "ล่าสุด"}</span>
+          <b>{latest ? (kind === "bp" ? `${latest.sys}/${latest.dia}` : latest.glucose) : "–"}</b>
+          {latest ? <span className={`lab-chip ${latest.level === "ok" ? "ok" : latest.level === "veryHigh" ? "bad" : "wait"}`}>{latest.label}</span> : <span className="muted small">ยังไม่มีค่า</span>}
+        </div>
+        <div className="hb-stat">
+          <span className="muted small">{kind === "bp" ? `เฉลี่ย ${range} วัน` : `เฉลี่ยก่อนอาหาร ${range} วัน`}</span>
+          <b>{avgText}</b>
+          <span className="muted small">วัด {avgList.length} ครั้ง</span>
+        </div>
+        <div className="hb-stat">
+          <span className="muted small"><span className="hb-wide">รับประทานยาครบ (7 วัน)</span><span className="hb-narrow">ใช้ยาครบ 7 วัน</span></span>
+          <b>{adherencePct != null ? `${adherencePct}%` : "–"}</b>
+          <span className="muted small">{adherencePct == null ? "ไม่มียาที่ต้องรับประทาน" : missed ? `ขาด ${missed} มื้อ` : "ไม่ขาดมื้อ"}</span>
+        </div>
+      </div>
+      {list.length ? <Chart list={list} kind={kind} t={t} from={from} days={range} /> : <div className="muted small hb-empty">ยังไม่มีค่า{kind === "bp" ? "ความดัน" : "น้ำตาล"}ใน {range} วัน</div>}
+      <div className="hb-legend">
+        {kind === "bp" ? <>
+          <span><i style={{ background: "var(--blue)" }} />ตัวบน</span>
+          <span><i style={{ background: "var(--mint)" }} />ตัวล่าง</span>
+          {clinic && <span><i className="dia" style={{ background: "var(--warning)" }} />วัดที่คลินิก {clinic.sys}/{clinic.dia}</span>}
+          <span>เส้นประ = เกณฑ์ {t.bpHome.highSys}/{t.bpHome.highDia}</span>
+        </> : <>
+          <span><i style={{ background: "var(--blue)" }} />ก่อนอาหาร</span>
+          <span><i style={{ background: "var(--mint)" }} />หลังอาหาร</span>
+          <span>เส้นประ = เกณฑ์ {t.sugar.beforeMax} / {t.sugar.afterMax}</span>
+        </>}
+      </div>
+    </section>
+  );
+}
+
+/** กราฟเส้นตามวัน: ความดัน (ตัวบน/ตัวล่าง + จุดวัดที่คลินิก) หรือ น้ำตาล (ก่อน/หลังอาหาร) · เส้นประ = เกณฑ์ */
+function Chart({ list, kind, t, from, days }: { list: BookVital[]; kind: "bp" | "sugar"; t: Thresholds; from: string; days: number }) {
+  const W = 560, H = 170, x0 = 34, x1 = 486;
+  const pos = (iso: string) => (Date.parse(iso) - Date.parse(`${from}T00:00:00+07:00`)) / 86400_000;
+  const X = (iso: string) => x0 + ((x1 - x0) * Math.min(days, Math.max(0, pos(iso)))) / days;
+  const asc = [...list].sort((a, b) => a.at.localeCompare(b.at));
+  const home = asc.filter((v) => v.source !== "clinic");
+  type S = { key: string; color: string; name: string; pts: { x: number; v: number }[]; th: number };
+  const series: S[] = kind === "bp"
+    ? [
+      { key: "sys", color: "var(--blue)", name: "ตัวบน", pts: home.map((v) => ({ x: X(v.at), v: v.sys ?? 0 })), th: t.bpHome.highSys },
+      { key: "dia", color: "var(--mint)", name: "ตัวล่าง", pts: home.map((v) => ({ x: X(v.at), v: v.dia ?? 0 })), th: t.bpHome.highDia },
+    ]
+    : [
+      { key: "b", color: "var(--blue)", name: "ก่อนอาหาร", pts: home.filter((v) => v.meal !== "after").map((v) => ({ x: X(v.at), v: v.glucose ?? 0 })), th: t.sugar.beforeMax },
+      { key: "a", color: "var(--mint)", name: "หลังอาหาร", pts: home.filter((v) => v.meal === "after").map((v) => ({ x: X(v.at), v: v.glucose ?? 0 })), th: t.sugar.afterMax },
+    ];
+  const clinic = kind === "bp" ? asc.filter((v) => v.source === "clinic") : [];
+  const vals = [...series.flatMap((s) => [...s.pts.map((p) => p.v), s.th]), ...clinic.map((c) => c.sys ?? 0)];
+  const lo = Math.max(0, Math.floor((Math.min(...vals) - 10) / 10) * 10), hi = Math.ceil((Math.max(...vals) + 10) / 10) * 10;
+  const Y = (v: number) => 12 + ((H - 36) * (hi - v)) / Math.max(1, hi - lo);
+  // ป้ายวันที่ทุก 2 วัน (30 วัน: ทุก 5 วัน) · วันสุดท้ายมีชื่อเดือน และไม่ให้ป้ายชิดกันเกินไป
+  const step = days > 14 ? 5 : 2;
+  const ticks = Array.from({ length: days }, (_, i) => i).filter((i) => i === days - 1 || (i % step === 0 && i < days - 1 - step / 2)).map((i) => addDays(from, i));
+  const last = addDays(from, days - 1);
+  return (
+    <svg className="hb-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`กราฟ${kind === "bp" ? "ความดัน" : "น้ำตาล"} ${days} วัน`}>
+      {series.map((s) => (
+        <g key={`th-${s.key}`}>
+          <line x1={x0} x2={x1} y1={Y(s.th)} y2={Y(s.th)} stroke={s.color} strokeDasharray="4 4" opacity={0.7} />
+          <text x={0} y={Y(s.th) + 4} fontSize={12} fill="var(--muted)">{s.th}</text>
+        </g>
+      ))}
+      {series.map((s) => s.pts.length > 0 && (
+        <g key={s.key}>
+          {s.pts.length > 1 && <polyline points={s.pts.map((p) => `${p.x.toFixed(1)},${Y(p.v).toFixed(1)}`).join(" ")} fill="none" stroke={s.color} strokeWidth={2.5} strokeLinejoin="round" />}
+          {s.pts.map((p, i) => <circle key={i} cx={p.x} cy={Y(p.v)} r={3.5} fill="var(--card)" stroke={s.color} strokeWidth={2} />)}
+          <text x={x1 + 10} y={Y(s.pts.at(-1)!.v) - 2} fontSize={12} fontWeight={600} fill={s.color}>{s.name}</text>
+          <text x={x1 + 10} y={Y(s.pts.at(-1)!.v) + 13} fontSize={13} fontWeight={700} fill={s.color}>{s.pts.at(-1)!.v}</text>
+        </g>
+      ))}
+      {clinic.map((c) => <rect key={c.id} x={X(c.at) - 5} y={Y(c.sys ?? 0) - 5} width={10} height={10} fill="var(--warning)" transform={`rotate(45 ${X(c.at)} ${Y(c.sys ?? 0)})`} />)}
+      {ticks.map((d) => <text key={d} x={X(`${d}T12:00:00+07:00`)} y={H - 4} textAnchor="middle" fontSize={12} fill="var(--muted)">{d === last ? thDateShort(d, d) : Number(d.slice(8))}</text>)}
+    </svg>
+  );
+}
+

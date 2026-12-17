@@ -6,6 +6,7 @@ import { canOpenSettings } from "@/lib/settings-access";
 import { Icon, type IconName } from "../icons";
 import { InstallApp } from "../install-app";
 import { LabBadge } from "../lab-badge";
+import { HealthBookBadge } from "../health-book-badge";
 import { ThemeSwitchRow } from "../preferences";
 import { PushToggle } from "../push-toggle";
 import { SignOut } from "../sign-out";
@@ -24,6 +25,7 @@ export default async function MenuPage() {
   const lab = chatStaff ? await labUnmatchedCount().catch(() => 0) : 0;
   const links: { href: string; icon: IconName; label: string; show: boolean; badge?: React.ReactNode }[] = [
     { href: "/lab-results", icon: "flask", label: "ผลแล็บ", show: chatStaff, badge: <LabBadge initial={lab} channel="lab-badge-menu" /> },
+    { href: "/health-book", icon: "heartPulse", label: "สมุดสุขภาพ", show: true, badge: <HealthBookBadge /> },
     { href: "/deposits", icon: "receipt", label: "เงินมัดจำ", show: chatStaff },
     { href: "/reports", icon: "chart", label: "รายงาน", show: chatStaff },
     { href: "/sensitive-log", icon: "lock", label: "ประวัติแชทลับ", show: isAdmin },

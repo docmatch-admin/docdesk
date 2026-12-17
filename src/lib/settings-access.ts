@@ -4,7 +4,7 @@
  */
 import type { StaffRole } from "./auth-types";
 
-export type SettingsSection = "overview" | "ai" | "chat" | "appointments" | "staff" | "team" | "display";
+export type SettingsSection = "overview" | "ai" | "chat" | "appointments" | "healthbook" | "staff" | "team" | "display";
 
 export type SettingsArea =
   // ภาพรวม
@@ -15,6 +15,8 @@ export type SettingsArea =
   | "businessHours" | "autoClose" | "tags" | "tagRules" | "sensitive"
   // นัดหมาย
   | "apptContact" | "apptMessaging" | "apptTemplate" | "purposes" | "providers" | "clinicHours" | "closures" | "seriesTemplates" | "bookingTemplates" | "testSend"
+  // สมุดสุขภาพ
+  | "hbThresholds" | "hbVaccines"
   // เจ้าหน้าที่ (บัญชีพนักงาน · admin เท่านั้น)
   | "staffAccounts"
   // ทีมและระบบ
@@ -29,6 +31,7 @@ const AGENT: Partial<Record<SettingsArea, Access>> = {
   purposes: "edit", closures: "edit", seriesTemplates: "edit", providers: "edit", tags: "edit", tagRules: "edit", display: "edit",
   // เห็นแต่แก้ไม่ได้
   apptContact: "view", apptMessaging: "view", apptTemplate: "view", bookingTemplates: "view",
+  hbThresholds: "view", hbVaccines: "view",
   clinicHours: "view", businessHours: "view", autoClose: "view", lineQuota: "view", health: "view",
 };
 
@@ -44,6 +47,7 @@ export const SECTION_AREAS: Record<SettingsSection, SettingsArea[]> = {
   ai: ["aiModels", "aiMode", "channels", "persona"],
   chat: ["businessHours", "autoClose", "tags", "tagRules", "sensitive"],
   appointments: ["apptContact", "apptMessaging", "apptTemplate", "purposes", "providers", "clinicHours", "closures", "seriesTemplates", "bookingTemplates", "testSend"],
+  healthbook: ["hbThresholds", "hbVaccines"],
   staff: ["staffAccounts"],
   team: ["scoring", "retention", "dataRetention", "audit"],
   display: ["display"],
