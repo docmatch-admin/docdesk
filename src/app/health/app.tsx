@@ -30,7 +30,7 @@ interface VaxData { subject: string; today: string; next: { name: string; doseNo
 interface HItem { kind: "visit" | "lab" | "vaccine"; id: string; date: string; title: string; sub: string; flag: string | null }
 interface Appt { date: string; time: string; purpose: string | null }
 interface HistData { subject: string; kind: string; items: HItem[]; nextBefore: string | null; appointment: Appt | null }
-interface VisitData { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; bp: string | null; drugs: { id: string; name: string; usage: string }[]; labs: { id: string; date: string }[]; appointment: Appt | null }
+interface VisitData { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; bp: string | null; weight: number | null; bmi: number | null; temp: number | null; drugs: { id: string; name: string; usage: string }[]; labs: { id: string; date: string }[]; appointment: Appt | null }
 interface LabData { id: string; orderDate: string | null; resultDate: string; lab: string; values: { name: string; value: number; unit: string; ref: string; level: "ok" | "high" | "low" }[] }
 
 type Api = <T>(action: string, body?: Record<string, unknown>) => Promise<T>;
@@ -885,7 +885,9 @@ function VisitScreen({ ctx, vn }: { ctx: Ctx; vn: string }) {
               {d.doctor ? <div className={s.kv}><span>แพทย์</span><b>{d.doctor}</b></div> : null}
               {d.diagnosis ? <div className={s.kv}><span>การวินิจฉัย</span><b>{d.diagnosis}</b></div> : null}
               {d.bp ? <div className={s.kv}><span>ความดัน</span><b>{d.bp} วัดที่คลินิก</b></div> : null}
-              {!d.time && !d.doctor && !d.diagnosis && !d.bp ? <div className={s.kv}><span>วันที่</span><b>{thLongDate(d.date)}</b></div> : null}
+              {d.weight != null ? <div className={s.kv}><span>น้ำหนัก</span><b>{d.weight} กก.{d.bmi != null ? ` · BMI ${d.bmi}` : ""}</b></div> : null}
+              {d.temp != null ? <div className={s.kv}><span>อุณหภูมิ</span><b>{d.temp} °C</b></div> : null}
+              {!d.time && !d.doctor && !d.diagnosis && !d.bp && d.weight == null ? <div className={s.kv}><span>วันที่</span><b>{thLongDate(d.date)}</b></div> : null}
             </div>
           </Card>
           {d.drugs.length ? (

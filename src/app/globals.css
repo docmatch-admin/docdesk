@@ -2772,3 +2772,12 @@ button.lab-card { cursor: pointer; }
   .hb-three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hb-three > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
+
+/* สมุดสุขภาพ: กดจุดในกราฟดูรายละเอียดและแหล่งที่วัด */
+.hb-dot { cursor: pointer; outline: none; }
+.hb-dot:focus-visible circle:last-child { stroke-width: 3.5; }
+.hb-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: var(--bg-soft, rgba(127, 140, 170, 0.12)); font-size: 14px; }
+.hb-pick b { font-size: 16px; }
+.hb-hint { margin-top: 8px; }
+.hb-visit-head { flex-wrap: wrap; }
+.hb-visit-head .hb-visit-vitals { flex-basis: 100%; white-space: normal; overflow: visible; text-overflow: clip; }

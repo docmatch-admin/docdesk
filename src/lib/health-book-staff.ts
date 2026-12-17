@@ -116,7 +116,7 @@ async function patientNames(hns: string[]): Promise<Map<string, string>> {
 // ---------------------------------------------------------------------------
 // visit + ยาจาก iService
 // ---------------------------------------------------------------------------
-interface VisitDbRow { vn: string; hn: string; patient_name?: string | null; visit_date: string; visit_time: string | null; doctor_name: string | null; diagnosis?: string | null; rights?: string | null; age_y?: number | null }
+interface VisitDbRow { vn: string; hn: string; patient_name?: string | null; visit_date: string; visit_time: string | null; doctor_name: string | null; diagnosis?: string | null; rights?: string | null; age_y?: number | null; bps?: number | null; bpd?: number | null; temp?: number | null; bw?: number | null; bmi?: number | null }
 export interface VisitDrugLine { icode: string; name: string; qty: number | null; unit: string | null; usage: string | null; vaccine: boolean; recorded: boolean }
 
 async function drugLines(vns: string[], codes: VaccineCode[]): Promise<Map<string, VisitDrugLine[]>> {
@@ -387,7 +387,17 @@ const viewVital = (v: VitalDb, t: Thresholds): BookVital => {
   return { id: v.id, kind: v.kind, sys: v.sys, dia: v.dia, glucose: v.glucose, meal: v.meal, at: v.measured_at, source: v.source, level, label: levelLabel(v.kind, level) };
 };
 export interface BookVaccine { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic" | "self" }
-export interface BookVisit { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; lines: VisitDrugLine[]; review: VisitReview; pending: boolean }
+/** ค่าที่คลินิกวัดใน visit เป็นข้อความเดียว เช่น "ความดัน 147/71 · น้ำหนัก 74 กก. · BMI 28.9" */
+export function clinicVitalsText(v: { bps?: number | null; bpd?: number | null; temp?: number | null; bw?: number | null; bmi?: number | null }): string | null {
+  const parts = [
+    v.bps && v.bpd ? `ความดัน ${v.bps}/${v.bpd}` : null,
+    v.bw ? `น้ำหนัก ${Number(v.bw)} กก.` : null,
+    v.bmi ? `BMI ${Number(v.bmi)}` : null,
+    v.temp ? `อุณหภูมิ ${Number(v.temp)} °C` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
+export interface BookVisit { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; vitals: string | null; lines: VisitDrugLine[]; review: VisitReview; pending: boolean }
 export interface BookLab { id: string; date: string | null; notifiedAt: string | null; viewedAt: string | null; hasPdf: boolean }
 
 function hnOrThrow(raw: unknown): string {
@@ -407,7 +417,7 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
     lineLinks([hn]),
     vaccineCodes(),
     thresholds(),
-    db().from("his_visit_cache").select("vn, hn, patient_name, visit_date, visit_time, doctor_name, diagnosis, rights, age_y").in("hn", vars).order("visit_date", { ascending: false }).limit(8),
+    db().from("his_visit_cache").select("vn, hn, patient_name, visit_date, visit_time, doctor_name, diagnosis, rights, age_y, bps, bpd, temp, bw, bmi").in("hn", vars).order("visit_date", { ascending: false }).limit(8),
     db().from("hb_meds").select(MED_COLS).eq("subject", subject).eq("active", true).order("created_at"),
     db().from("hb_vitals").select("id, kind, sys, dia, glucose, meal, measured_at, source").eq("subject", subject).gte("measured_at", `${since30}T00:00:00+07:00`).order("measured_at", { ascending: false }),
     db().from("hb_vaccines").select("id, name, dose_no, dose_total, given_on, next_due, place, source").eq("subject", subject).order("given_on", { ascending: false }),
@@ -428,7 +438,7 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
     const ls = (lines.get(v.vn) ?? []).map((l) => ({ ...l, recorded: !!recordedIcodes.get(v.vn)?.has(l.icode) }));
     if (!medLines(ls).length) return [];
     const review = reviews.get(v.vn) ?? null;
-    return [{ vn: v.vn, date: v.visit_date, time: v.visit_time, doctor: v.doctor_name, diagnosis: v.diagnosis ?? null, lines: ls, review, pending: !review && medLines(ls).length > 0 && v.visit_date >= addDays(today, -(PENDING_DAYS - 1)) }];
+    return [{ vn: v.vn, date: v.visit_date, time: v.visit_time, doctor: v.doctor_name, diagnosis: v.diagnosis ?? null, vitals: clinicVitalsText(v), lines: ls, review, pending: !review && medLines(ls).length > 0 && v.visit_date >= addDays(today, -(PENDING_DAYS - 1)) }];
   });
   const latest = vRows[0];
   const bookVitals = ((vitals ?? []) as VitalDb[]).map((v) => viewVital(v, t));

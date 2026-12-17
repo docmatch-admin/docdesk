@@ -533,8 +533,8 @@ export async function visitData(userId: string, subject: unknown, vn: unknown, n
   const p = await personFor(userId, subject);
   if (!p.hn || typeof vn !== "string" || !/^\d{6,20}$/.test(vn)) throw new HbError("ไม่พบการตรวจนี้", 404);
   const db = supabaseAdmin();
-  const { data } = await db.from("his_visit_cache").select("vn, hn, visit_date, visit_time, doctor_name, diagnosis").eq("vn", vn).maybeSingle();
-  const v = data as { vn: string; hn: string; visit_date: string; visit_time: string | null; doctor_name: string | null; diagnosis: string | null } | null;
+  const { data } = await db.from("his_visit_cache").select("vn, hn, visit_date, visit_time, doctor_name, diagnosis, bw, bmi, temp").eq("vn", vn).maybeSingle();
+  const v = data as { vn: string; hn: string; visit_date: string; visit_time: string | null; doctor_name: string | null; diagnosis: string | null; bw: number | null; bmi: number | null; temp: number | null } | null;
   if (!v || !hnVariants(p.hn).includes(v.hn)) throw new HbError("ไม่พบการตรวจนี้", 404);
   const [{ data: drugs }, { data: labs }, { data: clinicBp }] = await Promise.all([
     // ยาที่ได้รับ = ยาที่เจ้าหน้าที่ติ๊กเข้าสมุดจาก visit นี้ (ไม่ใช้รายการยาดิบของ iService)
@@ -546,6 +546,7 @@ export async function visitData(userId: string, subject: unknown, vn: unknown, n
   return {
     vn: v.vn, date: v.visit_date, time: (v.visit_time ?? "").slice(0, 5) || null, doctor: v.doctor_name, diagnosis: v.diagnosis,
     bp: bp ? `${bp.sys}/${bp.dia}` : null,
+    weight: v.bw != null ? Number(v.bw) : null, bmi: v.bmi != null ? Number(v.bmi) : null, temp: v.temp != null ? Number(v.temp) : null,
     drugs: ((drugs ?? []) as { id: string; name: string; dose: string | null; times: string[]; meal: "before" | "after" | null }[]).map((d) => ({ id: d.id, name: d.name, usage: [d.dose, d.times?.length ? `วันละ ${d.times.length} ครั้ง` : null, mealText(d.meal)].filter(Boolean).join(" ") })),
     labs: ((labs ?? []) as { id: string; order_datetime: string }[]).map((l) => ({ id: l.id, date: l.order_datetime.slice(0, 10) })),
     appointment: await nextAppointment(p.hn, now),

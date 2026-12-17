@@ -152,7 +152,7 @@ const pick = (r: Record<string, unknown>, keys: string[]): string => {
   return "";
 };
 
-export interface Visit { hn: string; name: string; doctor: string; time: string; phone: string; seq: number; vn: string; date: string; rights?: string; diagnosis?: string; age?: number | null }
+export interface Visit { hn: string; name: string; doctor: string; time: string; phone: string; seq: number; vn: string; date: string; rights?: string; diagnosis?: string; age?: number | null; bps?: number | null; bpd?: number | null; temp?: number | null; bw?: number | null; bmi?: number | null }
 export interface Patient { hn: string; name: string; phone: string }
 
 /**
@@ -170,6 +170,13 @@ export function timeFromVn(vn: string, visitDate?: string): string {
   }
   return `${hh}:${mi}`;
 }
+
+/** ค่าตัวเลขจาก ovst_list (ว่าง/ศูนย์/ไม่ใช่ตัวเลข = null) */
+const numOf = (r: Record<string, unknown>, keys: string[]): number | null => {
+  const t = pick(r, keys);
+  const n = t === "" ? NaN : Number(t.replace(/,/g, ""));
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
 
 export function toVisit(r: Record<string, unknown>): Visit {
   return {
@@ -189,6 +196,12 @@ export function toVisit(r: Record<string, unknown>): Visit {
     // ovst_list: pdx = รหัส ICD-10 · dx_name = ชื่อโรค (ตรวจกับข้อมูลจริง) → "K30 Functional dyspepsia" / รหัสอย่างเดียว
     diagnosis: formatDiagnosis(pick(r, ["pdx", "icd10", "pdx_code"]), pick(r, ["dx_name", "pdx_name", "diag_name"])),
     age: Number.isFinite(Number(pick(r, ["age_y"]))) && pick(r, ["age_y"]) !== "" ? Number(pick(r, ["age_y"])) : null,
+    // สัญญาณชีพที่คลินิกวัด (ovst_list: BPS/BPD/Temperature/BW/BMI)
+    bps: numOf(r, ["bps", "sbp"]),
+    bpd: numOf(r, ["bpd", "dbp"]),
+    temp: numOf(r, ["temperature", "temp", "bt"]),
+    bw: numOf(r, ["bw", "weight"]),
+    bmi: numOf(r, ["bmi"]),
   };
 }
 

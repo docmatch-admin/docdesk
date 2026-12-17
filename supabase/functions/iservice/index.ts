@@ -3,7 +3,7 @@
 // deploy: supabase functions deploy iservice --no-verify-jwt (ตรวจสิทธิ์เอง: session เจ้าหน้าที่ผ่าน is_appointment_staff() หรือ service role ของ server)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { bangkokToday, classifySearch, diagnose, drugsBetween, listPatient, padHn, visitsBetween, visitsOn, withTimeout, type Patient } from "../_shared/iservice.ts";
-import { cachedVisits, fillMissingDiagnosis, pruneVisits, saveDrugs, saveVisits, VISIT_RETENTION_DAYS } from "../_shared/his-cache.ts";
+import { cachedVisits, fillMissingDiagnosis, pruneVisits, saveDrugs, saveVisits, syncClinicVaccines, VISIT_RETENTION_DAYS } from "../_shared/his-cache.ts";
 import { dateChunks } from "../_shared/his-records.ts";
 import { nameSearchTerms } from "../_shared/patient-name.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -105,7 +105,7 @@ Deno.serve(async (req) => {
       const visits = await withTimeout(visitsOn(today), 30_000);
       await saveVisits(admin, visits);
       // ยาที่ได้ของวันนี้ในรอบเดียวกัน (ประวัติในกล่องข้อมูลลูกค้า) · พลาดไม่ทำให้ visit ล้ม
-      const drugs = await withTimeout(drugsBetween(today, today), 30_000).then((d) => saveDrugs(admin, d))
+      const drugs = await withTimeout(drugsBetween(today, today), 30_000).then(async (d) => { const n = await saveDrugs(admin, d); await syncClinicVaccines(admin, d).catch((e) => console.error("vaccine sync failed", e instanceof Error ? e.message : e)); return n; })
         .catch((e) => { console.error("drug refresh failed", e instanceof Error ? e.message : e); return null; });
       await pruneVisits(admin, today);
       return json({ date: today, cached: visits.length, drugs });
@@ -152,7 +152,10 @@ Deno.serve(async (req) => {
         const visits = await visitsBetween(c.from, c.to);
         result.visits += visits.length;
         result.diagnosisFilled += await fillMissingDiagnosis(admin, visits);
-        result.drugs += await saveDrugs(admin, await drugsBetween(c.from, c.to));
+        await saveVisits(admin, visits); // เติมความดัน/น้ำหนัก/BMI ที่คลินิกวัดย้อนหลัง (ค่าว่างไม่ทับของเดิม)
+        const drugRows = await drugsBetween(c.from, c.to);
+        result.drugs += await saveDrugs(admin, drugRows);
+        await syncClinicVaccines(admin, drugRows);
       }
       return json(result);
     }

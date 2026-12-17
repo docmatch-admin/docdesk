@@ -194,6 +194,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
 }
 
 const bkkDay = (iso: string) => new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(0, 10);
+const clockBkk = (iso: string) => new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(11, 16);
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400_000) + 1;
 const qtyText = (l: VisitDrugLine) => (l.qty != null ? `× ${Number.isInteger(l.qty) ? l.qty : l.qty.toFixed(1)}${l.unit ? ` ${l.unit}` : ""}` : "");
 const planBody = (p: Plan) => ({ dose: p.dose, method: p.method, meal: p.meal, times: p.prn ? [] : p.times, prn: p.prn, altDay: p.altDay, note: p.note, days: p.days === "" ? null : Number(p.days) });
@@ -215,6 +216,7 @@ function VisitBox({ v, today, focused, picked, busy, onToggle, onStart, onNone, 
       <b>{thDateFull(v.date)}</b>
       <span className="muted small">{[v.doctor, v.diagnosis].filter(Boolean).join(" · ")}</span>
       <span className={`lab-chip ${reviewClass(v.review)}`}>{v.review ? reviewLabel(v.review) : v.pending ? "รอบันทึกยา" : "ยังไม่ได้บันทึก"}</span>
+      {v.vitals ? <span className="muted small hb-visit-vitals">วัดที่คลินิก: {v.vitals}</span> : null}
     </div>
   );
   if (v.review) {
@@ -224,6 +226,7 @@ function VisitBox({ v, today, focused, picked, busy, onToggle, onStart, onNone, 
           <b>{thDateFull(v.date)}</b>
           <span className="muted small">{[v.doctor, v.diagnosis].filter(Boolean).join(" · ")}</span>
           <span className={`lab-chip ${reviewClass(v.review)}`}>{reviewLabel(v.review)}</span>
+          {v.vitals ? <span className="muted small hb-visit-vitals">วัดที่คลินิก: {v.vitals}</span> : null}
           <button type="button" className="link-btn small" disabled={busy} onClick={onReopen}>แก้</button>
         </div>
       </div>
@@ -422,12 +425,13 @@ function VitalsCard({ vitals, t, today, adherencePct, missed }: { vitals: BookVi
   const list = useMemo(() => vitals.filter((v) => v.kind === kind && bkkDay(v.at) >= from), [vitals, kind, from]);
   const latest = list[0] ?? null;
   const avg = (n: number[]) => (n.length ? Math.round(n.reduce((s, x) => s + x, 0) / n.length) : null);
-  const home = list.filter((v) => v.source !== "clinic");
-  const avgList = kind === "bp" ? home : home.filter((v) => v.meal === "before");
+  // ค่าจากทุกแหล่ง (ที่บ้าน/ที่คลินิก) รวมในกราฟและค่าเฉลี่ย · แหล่งที่วัดดูได้ตอนกดที่จุด
+  const avgList = kind === "bp" ? list : list.filter((v) => v.meal === "before");
+  const [pick, setPick] = useState<string | null>(null);
+  const picked = list.find((v) => v.id === pick) ?? null;
   const avgText = !avgList.length ? "–" : kind === "bp"
     ? `${avg(avgList.map((v) => v.sys ?? 0))}/${avg(avgList.map((v) => v.dia ?? 0))}`
     : String(avg(avgList.map((v) => v.glucose ?? 0)));
-  const clinic = kind === "bp" ? list.find((v) => v.source === "clinic") : null;
   return (
     <section className="card hb-card">
       <header>
@@ -458,12 +462,11 @@ function VitalsCard({ vitals, t, today, adherencePct, missed }: { vitals: BookVi
           <span className="muted small">{adherencePct == null ? "ไม่มียาที่ต้องรับประทาน" : missed ? `ขาด ${missed} มื้อ` : "ไม่ขาดมื้อ"}</span>
         </div>
       </div>
-      {list.length ? <Chart list={list} kind={kind} t={t} from={from} days={range} /> : <div className="muted small hb-empty">ยังไม่มีค่า{kind === "bp" ? "ความดัน" : "น้ำตาล"}ใน {range} วัน</div>}
+      {list.length ? <Chart list={list} kind={kind} t={t} from={from} days={range} picked={pick} onPick={(id) => setPick((cur) => (cur === id ? null : id))} /> : <div className="muted small hb-empty">ยังไม่มีค่า{kind === "bp" ? "ความดัน" : "น้ำตาล"}ใน {range} วัน</div>}
       <div className="hb-legend">
         {kind === "bp" ? <>
           <span><i style={{ background: "var(--blue)" }} />ตัวบน</span>
           <span><i style={{ background: "var(--mint)" }} />ตัวล่าง</span>
-          {clinic && <span><i className="dia" style={{ background: "var(--warning)" }} />วัดที่คลินิก {clinic.sys}/{clinic.dia}</span>}
           <span>เส้นประ = เกณฑ์ {t.bpHome.highSys}/{t.bpHome.highDia}</span>
         </> : <>
           <span><i style={{ background: "var(--blue)" }} />ก่อนอาหาร</span>
@@ -471,29 +474,36 @@ function VitalsCard({ vitals, t, today, adherencePct, missed }: { vitals: BookVi
           <span>เส้นประ = เกณฑ์ {t.sugar.beforeMax} / {t.sugar.afterMax}</span>
         </>}
       </div>
+      {picked ? (
+        <div className="hb-pick" role="status">
+          <b>{kind === "bp" ? `${picked.sys}/${picked.dia}` : `${picked.glucose} mg/dL`}</b>
+          <span>{thDateShort(bkkDay(picked.at), today)} {clockBkk(picked.at)} น.</span>
+          <span>{picked.source === "clinic" ? "วัดที่คลินิก" : picked.source === "cgm" ? "เครื่องวัดต่อเนื่อง" : "คนไข้วัดเอง"}{kind === "sugar" ? ` · ${picked.meal === "after" ? "หลังอาหาร" : "ก่อนอาหาร"}` : ""}</span>
+          <span className={`lab-chip ${picked.level === "ok" ? "ok" : picked.level === "veryHigh" ? "bad" : "wait"}`}>{picked.label}</span>
+        </div>
+      ) : list.length ? <div className="muted small hb-hint">กดที่จุดในกราฟเพื่อดูรายละเอียดและแหล่งที่วัด</div> : null}
     </section>
   );
 }
 
-/** กราฟเส้นตามวัน: ความดัน (ตัวบน/ตัวล่าง + จุดวัดที่คลินิก) หรือ น้ำตาล (ก่อน/หลังอาหาร) · เส้นประ = เกณฑ์ */
-function Chart({ list, kind, t, from, days }: { list: BookVital[]; kind: "bp" | "sugar"; t: Thresholds; from: string; days: number }) {
+/** กราฟเส้นตามวัน: ความดัน (ตัวบน/ตัวล่าง ทุกแหล่งรวมกัน) หรือ น้ำตาล (ก่อน/หลังอาหาร) · เส้นประ = เกณฑ์ */
+function Chart({ list, kind, t, from, days, picked, onPick }: { list: BookVital[]; kind: "bp" | "sugar"; t: Thresholds; from: string; days: number; picked: string | null; onPick: (id: string) => void }) {
   const W = 560, H = 170, x0 = 34, x1 = 486;
   const pos = (iso: string) => (Date.parse(iso) - Date.parse(`${from}T00:00:00+07:00`)) / 86400_000;
   const X = (iso: string) => x0 + ((x1 - x0) * Math.min(days, Math.max(0, pos(iso)))) / days;
   const asc = [...list].sort((a, b) => a.at.localeCompare(b.at));
-  const home = asc.filter((v) => v.source !== "clinic");
-  type S = { key: string; color: string; name: string; pts: { x: number; v: number }[]; th: number };
+  const home = asc;
+  type S = { key: string; color: string; name: string; pts: { id: string; x: number; v: number }[]; th: number };
   const series: S[] = kind === "bp"
     ? [
-      { key: "sys", color: "var(--blue)", name: "ตัวบน", pts: home.map((v) => ({ x: X(v.at), v: v.sys ?? 0 })), th: t.bpHome.highSys },
-      { key: "dia", color: "var(--mint)", name: "ตัวล่าง", pts: home.map((v) => ({ x: X(v.at), v: v.dia ?? 0 })), th: t.bpHome.highDia },
+      { key: "sys", color: "var(--blue)", name: "ตัวบน", pts: home.map((v) => ({ id: v.id, x: X(v.at), v: v.sys ?? 0 })), th: t.bpHome.highSys },
+      { key: "dia", color: "var(--mint)", name: "ตัวล่าง", pts: home.map((v) => ({ id: v.id, x: X(v.at), v: v.dia ?? 0 })), th: t.bpHome.highDia },
     ]
     : [
-      { key: "b", color: "var(--blue)", name: "ก่อนอาหาร", pts: home.filter((v) => v.meal !== "after").map((v) => ({ x: X(v.at), v: v.glucose ?? 0 })), th: t.sugar.beforeMax },
-      { key: "a", color: "var(--mint)", name: "หลังอาหาร", pts: home.filter((v) => v.meal === "after").map((v) => ({ x: X(v.at), v: v.glucose ?? 0 })), th: t.sugar.afterMax },
+      { key: "b", color: "var(--blue)", name: "ก่อนอาหาร", pts: home.filter((v) => v.meal !== "after").map((v) => ({ id: v.id, x: X(v.at), v: v.glucose ?? 0 })), th: t.sugar.beforeMax },
+      { key: "a", color: "var(--mint)", name: "หลังอาหาร", pts: home.filter((v) => v.meal === "after").map((v) => ({ id: v.id, x: X(v.at), v: v.glucose ?? 0 })), th: t.sugar.afterMax },
     ];
-  const clinic = kind === "bp" ? asc.filter((v) => v.source === "clinic") : [];
-  const vals = [...series.flatMap((s) => [...s.pts.map((p) => p.v), s.th]), ...clinic.map((c) => c.sys ?? 0)];
+  const vals = series.flatMap((s) => [...s.pts.map((p) => p.v), s.th]);
   const lo = Math.max(0, Math.floor((Math.min(...vals) - 10) / 10) * 10), hi = Math.ceil((Math.max(...vals) + 10) / 10) * 10;
   const Y = (v: number) => 12 + ((H - 36) * (hi - v)) / Math.max(1, hi - lo);
   // ป้ายวันที่ทุก 2 วัน (30 วัน: ทุก 5 วัน) · วันสุดท้ายมีชื่อเดือน และไม่ให้ป้ายชิดกันเกินไป
@@ -511,12 +521,16 @@ function Chart({ list, kind, t, from, days }: { list: BookVital[]; kind: "bp" | 
       {series.map((s) => s.pts.length > 0 && (
         <g key={s.key}>
           {s.pts.length > 1 && <polyline points={s.pts.map((p) => `${p.x.toFixed(1)},${Y(p.v).toFixed(1)}`).join(" ")} fill="none" stroke={s.color} strokeWidth={2.5} strokeLinejoin="round" />}
-          {s.pts.map((p, i) => <circle key={i} cx={p.x} cy={Y(p.v)} r={3.5} fill="var(--card)" stroke={s.color} strokeWidth={2} />)}
+          {s.pts.map((p) => (
+            <g key={p.id} className="hb-dot" role="button" tabIndex={0} aria-label={`ดูรายละเอียด ${p.v}`} aria-pressed={picked === p.id} onClick={() => onPick(p.id)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(p.id); } }}>
+              <circle cx={p.x} cy={Y(p.v)} r={11} fill="transparent" />
+              <circle cx={p.x} cy={Y(p.v)} r={picked === p.id ? 5.5 : 3.5} fill={picked === p.id ? s.color : "var(--card)"} stroke={s.color} strokeWidth={2} />
+            </g>
+          ))}
           <text x={x1 + 10} y={Y(s.pts.at(-1)!.v) - 2} fontSize={12} fontWeight={600} fill={s.color}>{s.name}</text>
           <text x={x1 + 10} y={Y(s.pts.at(-1)!.v) + 13} fontSize={13} fontWeight={700} fill={s.color}>{s.pts.at(-1)!.v}</text>
         </g>
       ))}
-      {clinic.map((c) => <rect key={c.id} x={X(c.at) - 5} y={Y(c.sys ?? 0) - 5} width={10} height={10} fill="var(--warning)" transform={`rotate(45 ${X(c.at)} ${Y(c.sys ?? 0)})`} />)}
       {ticks.map((d) => <text key={d} x={X(`${d}T12:00:00+07:00`)} y={H - 4} textAnchor="middle" fontSize={12} fill="var(--muted)">{d === last ? thDateShort(d, d) : Number(d.slice(8))}</text>)}
     </svg>
   );
