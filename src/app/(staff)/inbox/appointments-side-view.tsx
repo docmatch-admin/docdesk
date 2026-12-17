@@ -126,9 +126,7 @@ function Card({ a, past, props }: { a: Appointment; past?: boolean; props: SideV
 }
 
 function Group({ g, props, setAsk, showHead }: { g: SideGroup; props: SideViewProps; setAsk: (a: Ask) => void; showHead: boolean }) {
-  const { isAdmin } = props;
   const hn = g.hn;
-  const following = g.accounts.filter((a) => a.following).length;
   return (
     <div className="appt-side-group">
       {showHead && (
@@ -137,47 +135,6 @@ function Group({ g, props, setAsk, showHead }: { g: SideGroup; props: SideViewPr
           {hn && <span className={`appt-side-role ${g.role}`}>{ROLE_LABEL[g.role]}</span>}
           {hn && g.primary && <span className="appt-side-role main" title="ใช้ตั้งชื่อแชท">หลัก</span>}
         </div>
-      )}
-      {hn && (
-        <div className="appt-side-sub">
-          <span className="chip tiny appt-side-hn">HN {fullHn(hn)}</span>
-          <span className="appt-side-dot">·</span><span>ผูกแล้ว</span>
-          {isAdmin && props.onPrimary && g.role === "patient" && !g.primary && (
-            <><span className="appt-side-dot">·</span><button type="button" className="link-btn" onClick={() => props.onPrimary!(hn)}>ตั้งเป็นหลัก</button></>
-          )}
-          {isAdmin && (
-            <>
-              <span className="appt-side-dot">·</span>
-              <button type="button" className="link-btn danger-link" onClick={() => setAsk({
-                text: `ยกเลิกการผูกแชทนี้กับ HN ${fullHn(hn)}${g.name ? ` (${g.name})` : ""}? นัดของ HN นี้จะไม่ส่งเข้าแชทนี้ HN อื่นของแชทนี้ไม่กระทบ`,
-                yes: "ยกเลิกผูก", run: () => props.onUnlink(hn),
-              })}>ยกเลิกผูก</button>
-            </>
-          )}
-        </div>
-      )}
-      {hn && g.accounts.length > 0 && (
-        <ul className="appt-side-accounts" title={`บัญชีที่รับแจ้งเตือนของ HN นี้ ${g.accounts.length} บัญชี (ยังติดตาม ${following})`} aria-label={`บัญชีที่รับแจ้งเตือน ${g.accounts.length} บัญชี`}>
-          {g.accounts.map((a) => (
-            <li key={a.conversation_id} className={a.following ? "" : "off"} title={a.following ? undefined : "เลิกติดตาม LINE แล้ว ไม่ได้รับแจ้งเตือน"}>
-              <span className={`ch-icon ch-${a.channel ?? "none"}`} aria-label={a.channel ?? ""}>{CHANNEL_SHORT[a.channel ?? ""] ?? "?"}</span>
-              <span className="appt-side-acc-name">{a.name || "ไม่มีชื่อบัญชี"}</span>
-              {isAdmin ? (
-                <select className="appt-side-rel" aria-label={`ป้ายของ ${a.name ?? "บัญชี"}`} value={a.relation}
-                  onChange={(e) => props.onRelation(a, e.target.value as "patient" | "relative", hn)}>
-                  <option value="patient">คนไข้</option>
-                  <option value="relative">ญาติ</option>
-                </select>
-              ) : <span className="appt-side-rel-text">{a.relation === "relative" ? "ญาติ" : "คนไข้"}</span>}
-              {isAdmin && (
-                <button type="button" className="icon-btn ghost-icon" title="ยกเลิกการผูกบัญชีนี้กับ HN นี้" aria-label={`ยกเลิกการผูก ${a.name ?? "บัญชี"}`}
-                  onClick={() => setAsk({ text: `ยกเลิกการผูกบัญชี ${a.name ?? ""} กับ HN ${fullHn(hn)}? บัญชีนี้จะไม่ได้รับข้อความนัดของ HN นี้อีก`, yes: "ยกเลิกผูก", run: () => props.onDetach(a, hn) })}>
-                  <Icon name="x" size={14} />
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
       )}
       <div className={`appt-side-list ${props.blurred ? "sensitive-blur" : ""}`}>
         {g.upcoming.length === 0 && <div className="muted small">ยังไม่มีนัด</div>}
@@ -224,25 +181,80 @@ export function AppointmentsSideView(props: SideViewProps) {
           <button type="button" role="menuitem" className="btn ghost small" onClick={() => { setPicking(false); props.onCreate(null); }}>คนอื่น (กรอกเอง)</button>
         </div>
       )}
-      {!linked.length && (
-        <div className="appt-side-sub">
-          <span>ยังไม่ผูก HN</span>
-          {props.onLinkHn && <><span className="appt-side-dot">·</span><button type="button" className="link-btn" onClick={props.onLinkHn}>ผูก HN</button></>}
-        </div>
-      )}
-      {linked.length > 0 && props.onLinkHn && many && (
-        <div className="appt-side-sub"><span>ผูก {linked.length} HN</span><span className="appt-side-dot">·</span><button type="button" className="link-btn" onClick={props.onLinkHn}>ผูก HN เพิ่ม</button></div>
-      )}
-
       {props.children}
 
       {groups.map((g) => <Group key={g.hn ?? "none"} g={g} props={props} setAsk={setAsk} showHead={many || !g.hn || g.role === "relative"} />)}
       {!groups.length && !props.creating && <div className="muted small">ยังไม่มีนัด</div>}
-      {linked.length === 1 && props.onLinkHn && (
-        <button type="button" className="link-btn appt-side-more" onClick={props.onLinkHn}>+ ผูก HN เพิ่ม (ญาติ/คนที่ดูแล)</button>
-      )}
       {props.footer}
       {ask && <ConfirmDialog ask={ask} onClose={() => setAsk(null)} />}
     </section>
+  );
+}
+
+/** หน้าต่างเล็กจัดการการผูก HN (เปิดจากปุ่มโซ่): คนที่ผูกแล้ว ตั้งเป็นหลัก ยกเลิกผูก บัญชีที่รับแจ้งเตือน + ฟอร์มผูกเพิ่ม (children) */
+export function LinkManager({ props, children }: { props: SideViewProps; children?: React.ReactNode }) {
+  const { isAdmin } = props;
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const linked = props.groups.filter((g) => g.hn);
+  return (
+    <div className="link-pop-body">
+      {!linked.length && <div className="muted small">ยังไม่ผูก HN</div>}
+      {linked.map((g) => {
+        const hn = g.hn!;
+        const following = g.accounts.filter((a) => a.following).length;
+        return (
+          <div key={hn} className="appt-side-group">
+            <div className="appt-side-group-head">
+              <span className="appt-side-group-name">{g.name || "ไม่มีชื่อ"}</span>
+              <span className={`appt-side-role ${g.role}`}>{ROLE_LABEL[g.role]}</span>
+              {g.primary && <span className="appt-side-role main" title="ใช้ตั้งชื่อแชท">หลัก</span>}
+            </div>
+            <div className="appt-side-sub">
+              <span className="chip tiny appt-side-hn">HN {fullHn(hn)}</span>
+              {isAdmin && props.onPrimary && g.role === "patient" && !g.primary && (
+                <><span className="appt-side-dot">·</span><button type="button" className="link-btn" onClick={() => props.onPrimary!(hn)}>ตั้งเป็นหลัก</button></>
+              )}
+              {isAdmin && (
+                <>
+                  <span className="appt-side-dot">·</span>
+                  <button type="button" className="link-btn danger-link" onClick={() => setAsk({
+                    text: `ยกเลิกการผูกแชทนี้กับ HN ${fullHn(hn)}${g.name ? ` (${g.name})` : ""}? นัดของ HN นี้จะไม่ส่งเข้าแชทนี้ HN อื่นของแชทนี้ไม่กระทบ`,
+                    yes: "ยกเลิกผูก", run: () => props.onUnlink(hn),
+                  })}>ยกเลิกผูก</button>
+                </>
+              )}
+            </div>
+            {g.accounts.length > 0 && (
+              <ul className="appt-side-accounts" aria-label={`บัญชีที่รับแจ้งเตือนของ HN ${fullHn(hn)} ยังติดตาม ${following} จาก ${g.accounts.length}`}>
+                {g.accounts.map((a) => (
+                  <li key={a.conversation_id} className={a.following ? "" : "off"} title={a.following ? undefined : "เลิกติดตาม LINE แล้ว ไม่ได้รับแจ้งเตือน"}>
+                    <span className={`ch-icon ch-${a.channel ?? "none"}`} aria-label={a.channel ?? ""}>{CHANNEL_SHORT[a.channel ?? ""] ?? "?"}</span>
+                    <span className="appt-side-acc-name">{a.name || "ไม่มีชื่อบัญชี"}</span>
+                    {isAdmin ? (
+                      <select className="appt-side-rel" aria-label={`ป้ายของ ${a.name ?? "บัญชี"}`} value={a.relation}
+                        onChange={(e) => props.onRelation(a, e.target.value as "patient" | "relative", hn)}>
+                        <option value="patient">คนไข้</option>
+                        <option value="relative">ญาติ</option>
+                      </select>
+                    ) : <span className="appt-side-rel-text">{a.relation === "relative" ? "ญาติ" : "คนไข้"}</span>}
+                    {isAdmin && (
+                      <button type="button" className="icon-btn ghost-icon" title="ยกเลิกการผูกบัญชีนี้กับ HN นี้" aria-label={`ยกเลิกการผูก ${a.name ?? "บัญชี"}`}
+                        onClick={() => setAsk({ text: `ยกเลิกการผูกบัญชี ${a.name ?? ""} กับ HN ${fullHn(hn)}? บัญชีนี้จะไม่ได้รับข้อความนัดของ HN นี้อีก`, yes: "ยกเลิกผูก", run: () => props.onDetach(a, hn) })}>
+                        <Icon name="x" size={14} />
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
+      <div className="link-pop-add">
+        <b className="small">{linked.length ? "ผูก HN เพิ่ม (ญาติ/คนที่ดูแล)" : "ผูก HN"}</b>
+        {children}
+      </div>
+      {ask && <ConfirmDialog ask={ask} onClose={() => setAsk(null)} />}
+    </div>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { useLiveChannel } from "@/lib/use-live-channel";
@@ -8,7 +9,7 @@ import { AppointmentDrawer } from "../appointments/appointment-drawer";
 import { AppointmentForm, deliveryText, EMPTY_DRAFT, type SaveResult } from "../appointments/appointment-form";
 import type { LinkedAccountRow } from "../appointments/linked-accounts";
 import { maskPhone, shortHn } from "../appointments/new-appointment";
-import { AppointmentsSideView, type SideGroup } from "./appointments-side-view";
+import { AppointmentsSideView, LinkManager, type SideGroup } from "./appointments-side-view";
 import { summarize, type ApptSummary } from "./mobile-chat";
 
 /**
@@ -34,7 +35,12 @@ export function AppointmentsBlock({ conversationId, contactName, blurred, isAdmi
   // ปุ่มจากกล่องข้อมูลลูกค้า: "ทำนัด" (มือถือ) และ "แก้ไขการเชื่อมคนไข้" (คอม)
   useEffect(() => {
     const onNew = () => setCreatingFor((cur) => (cur !== undefined ? cur : null));
-    const onLink = () => setLinking(true);
+    // ปุ่มโซ่สลับเปิด/ปิดหน้าต่างจัดการการผูก · ตำแหน่งอ้างอิงจากปุ่ม
+    const onLink = (e: Event) => {
+      const r = (e as CustomEvent<{ rect?: DOMRect }>).detail?.rect;
+      if (r) setAnchor({ top: r.bottom, right: r.right });
+      setLinking((v) => !v);
+    };
     window.addEventListener("docdesk:new-appt", onNew);
     window.addEventListener("docdesk:link-hn", onLink);
     return () => { window.removeEventListener("docdesk:new-appt", onNew); window.removeEventListener("docdesk:link-hn", onLink); };
@@ -42,12 +48,20 @@ export function AppointmentsBlock({ conversationId, contactName, blurred, isAdmi
   const [open, setOpen] = useState<{ id: string; mode: "view" | "edit" | "cancel" } | null>(null);
   // ผูก HN: พิมพ์ชื่อ เบอร์ หรือ HN → เลือกคนจากรายการ → ตรวจชื่อจาก iService อีกครั้ง → ยืนยัน
   const [linking, setLinking] = useState(false);
+  const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
   const [hnInput, setHnInput] = useState("");
   const [preview, setPreview] = useState<{ hn: string; name: string } | null>(null);
   const [linkErr, setLinkErr] = useState("");
   const [found, setFound] = useState<{ hn: string; name: string; phone?: string }[] | null>(null);
   const [searching, setSearching] = useState(false);
   const sbLink = useMemo(() => supabaseBrowser(), []);
+
+  useEffect(() => {
+    if (!linking) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setLinking(false); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [linking]);
 
   // ค้นอัตโนมัติหลังหยุดพิมพ์ 300ms (ชื่อต้องอย่างน้อย 2 ตัว) · เลือกคนแล้ว (มี preview) ไม่ค้นซ้ำ
   useEffect(() => {
@@ -155,43 +169,55 @@ export function AppointmentsBlock({ conversationId, contactName, blurred, isAdmi
       <AppointmentsSideView
         isAdmin={isAdmin} groups={groups} blurred={blurred} creating={creatingFor !== undefined}
         onCreate={(hn) => setCreatingFor(creatingFor !== undefined ? undefined : hn)}
-        onLinkHn={() => setLinking(!linking)}
         onUnlink={(hn) => unlink(conversationId, hn)}
         onPrimary={(hn) => patchLink(conversationId, { primary_hn: hn }, `ตั้ง HN ${hn} เป็นหลักแล้ว`)}
         onRelation={(a: LinkedAccountRow, relation, hn) => patchLink(a.conversation_id, { relation, hn }, "แก้ป้ายบัญชีแล้ว")}
         onDetach={(a, hn) => unlink(a.conversation_id, hn)}
         onOpen={(id) => setOpen({ id, mode: "view" })} onEdit={(id) => setOpen({ id, mode: "edit" })}
         onCancel={(id) => setOpen({ id, mode: "cancel" })} footer={footer}>
-        {linking && (
-          <div className="appt-link-box">
-            <form className="row" onSubmit={checkHn}>
-              <input type="search" style={{ flex: 1, width: "auto", minWidth: 0 }} placeholder="ชื่อ, HN หรือเบอร์โทร" aria-label="ค้นหาคนไข้เพื่อผูก HN" value={hnInput} onChange={(e) => { setHnInput(e.target.value); setPreview(null); }} />
-              <button className="btn ghost small" disabled={!hnInput.trim()}>ค้นหา</button>
-            </form>
-            {searching && !found && <div className="muted small">กำลังค้นใน iService…</div>}
-            {found && !preview && (found.length ? (
-              <div className="appt-pick-list" role="listbox" aria-label="คนไข้ที่ตรง">
-                {found.map((p) => (
-                  <button type="button" key={p.hn} className="appt-pick" role="option" aria-selected={false} onClick={() => pickHn(p.hn)}>
-                    <span className="appt-pick-name">{p.name}</span>
-                    <span className="appt-pick-hn">HN {shortHn(p.hn)}{p.phone ? ` · ${maskPhone(p.phone)}` : ""}</span>
-                  </button>
-                ))}
-              </div>
-            ) : <div className="muted small">ไม่พบคนไข้ที่ตรง</div>)}
-            {preview && (
-              <div className="row">
-                <span className="small">ชื่อใน HIS: <b>{preview.name}</b> · HN {shortHn(preview.hn)}</span>
-                <button type="button" className="btn primary small" onClick={confirmLink}>ยืนยันผูก</button>
-              </div>
-            )}
-            {linkErr && <div className="error small" role="alert">{linkErr}</div>}
-          </div>
-        )}
         {creatingFor !== undefined && (
           <AppointmentForm key={creatingFor ?? "none"} compact initial={initial} conversationId={conversationId} onCancel={() => setCreatingFor(undefined)} onSaved={saved} />
         )}
       </AppointmentsSideView>
+      {linking && typeof document !== "undefined" && createPortal(
+        <div className="link-pop" role="dialog" aria-label="จัดการการผูก HN"
+          style={{ top: (anchor?.top ?? 64) + 6, right: Math.max(8, window.innerWidth - (anchor?.right ?? window.innerWidth - 8)) }}>
+          <LinkManager props={{
+            isAdmin, groups, creating: false, onCreate: () => {},
+            onUnlink: (hn) => unlink(conversationId, hn),
+            onPrimary: (hn) => patchLink(conversationId, { primary_hn: hn }, `ตั้ง HN ${hn} เป็นหลักแล้ว`),
+            onRelation: (a: LinkedAccountRow, relation, hn) => patchLink(a.conversation_id, { relation, hn }, "แก้ป้ายบัญชีแล้ว"),
+            onDetach: (a, hn) => unlink(a.conversation_id, hn),
+            onOpen: () => {}, onEdit: () => {}, onCancel: () => {},
+          }}>
+          <div className="appt-link-box">
+              <form className="row" onSubmit={checkHn}>
+                <input type="search" style={{ flex: 1, width: "auto", minWidth: 0 }} placeholder="ชื่อ, HN หรือเบอร์โทร" aria-label="ค้นหาคนไข้เพื่อผูก HN" value={hnInput} onChange={(e) => { setHnInput(e.target.value); setPreview(null); }} />
+                <button className="btn ghost small" disabled={!hnInput.trim()}>ค้นหา</button>
+              </form>
+              {searching && !found && <div className="muted small">กำลังค้นใน iService…</div>}
+              {found && !preview && (found.length ? (
+                <div className="appt-pick-list" role="listbox" aria-label="คนไข้ที่ตรง">
+                  {found.map((p) => (
+                    <button type="button" key={p.hn} className="appt-pick" role="option" aria-selected={false} onClick={() => pickHn(p.hn)}>
+                      <span className="appt-pick-name">{p.name}</span>
+                      <span className="appt-pick-hn">HN {shortHn(p.hn)}{p.phone ? ` · ${maskPhone(p.phone)}` : ""}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : <div className="muted small">ไม่พบคนไข้ที่ตรง</div>)}
+              {preview && (
+                <div className="row">
+                  <span className="small">ชื่อใน HIS: <b>{preview.name}</b> · HN {shortHn(preview.hn)}</span>
+                  <button type="button" className="btn primary small" onClick={confirmLink}>ยืนยันผูก</button>
+                </div>
+              )}
+              {linkErr && <div className="error small" role="alert">{linkErr}</div>}
+            </div>
+          </LinkManager>
+        </div>,
+        document.body,
+      )}
       {open && (
         <AppointmentDrawer id={open.id} canOpenChat={false} isAdmin={isAdmin} initialMode={open.mode} onClose={() => setOpen(null)}
           onChanged={(m) => { if (m) onMessage(m); load(); onChanged(); }} />

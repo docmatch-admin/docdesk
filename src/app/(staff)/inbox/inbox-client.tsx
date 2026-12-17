@@ -1384,7 +1384,7 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
               <h2 className="cust-title">ข้อมูลลูกค้า</h2>
               {!selected.archived && (
                 <button type="button" className="icon-btn cust-link" aria-label="แก้ไขการเชื่อมคนไข้" title="เปลี่ยนคนไข้ที่เชื่อม (ผูก HN)"
-                  onClick={() => window.dispatchEvent(new CustomEvent("docdesk:link-hn"))}><Icon name="link" /></button>
+                  onClick={(e) => window.dispatchEvent(new CustomEvent("docdesk:link-hn", { detail: { rect: e.currentTarget.getBoundingClientRect() } }))}><Icon name="link" /></button>
               )}
             </div>
             <CustomerCard conversation={selected} patient={apptSummary?.patient ?? null} linkSuggestions={selected.archived ? [] : apptSummary?.linkSuggestions ?? []} isAdmin={isAdmin} facts={latestFacts(visitHistory)} blurred={blurred}
