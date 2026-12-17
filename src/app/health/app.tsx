@@ -1,0 +1,1039 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import s from "./health.module.css";
+import { Btn, CHead, Card, Chart, Icon, LEVEL_COLOR, Logo, Nav, Seg, Status, Switch, Tile, Top, type NavTab, type Tone } from "./ui";
+import { mealText, normalizeDrugName, shortHn, thLongDate, thMonthYear, thShortDate, SLOT_PRESETS } from "@/lib/health-book-rules";
+
+// ---------------------------------------------------------------------------
+// ชนิดข้อมูลจาก /api/health-book
+// ---------------------------------------------------------------------------
+type Level = "ok" | "high" | "veryHigh" | "low";
+interface Person { subject: string; name: string; sub: string; hn: string | null; initial: string; self: boolean; relation: string }
+interface Prefs { activeSubject: string | null; homeCards: { id: "meds" | "bp" | "sugar" | "vaccine"; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean }
+interface DoseItem { medId: string; name: string; dose: string | null; taken: boolean; takenAt: string | null }
+interface Slot { time: string; label: string; meal: "before" | "after" | null; items: DoseItem[]; state: "done" | "now" | "next"; doneAt: string | null }
+interface Vital { id: string; kind: "bp" | "sugar"; sys: number | null; dia: number | null; pulse: number | null; glucose: number | null; meal: "before" | "after" | null; at: string; source: string; level: Level; label: string; mine: boolean }
+interface Home {
+  people: Person[]; prefs: Prefs; active: Person | null; isNew: boolean; today?: string; clock?: string; slots?: Slot[]; takenCount?: number; doseCount?: number;
+  hasMeds?: boolean; bp?: Vital | null; sugar?: Vital | null; vaccine?: { name: string; doseNo: number; due: string } | null;
+}
+interface Med { id: string; name: string; dose: string | null; times: string[]; meal: "before" | "after" | null; startDate: string; endDate: string | null; source: "clinic" | "self"; remind: boolean; dueToday: boolean }
+interface MedsData { subject: string; today: string; clock: string; slots: Slot[]; meds: Med[] }
+interface VitalsData { subject: string; kind: "bp" | "sugar"; thresholds: { bpHome: { highSys: number; highDia: number }; sugar: { beforeMax: number; afterMax: number; low: number } }; week: Vital[]; recent: Vital[] }
+interface Vax { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic" | "self" }
+interface VaxData { subject: string; today: string; next: { name: string; doseNo: number; due: string } | null; groups: { name: string; doses: Vax[] }[] }
+interface HItem { kind: "visit" | "lab" | "vaccine"; id: string; date: string; title: string; sub: string; flag: string | null }
+interface Appt { date: string; time: string; purpose: string | null }
+interface HistData { subject: string; kind: string; items: HItem[]; nextBefore: string | null; appointment: Appt | null }
+interface VisitData { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; bp: string | null; drugs: { id: string; name: string; usage: string }[]; labs: { id: string; date: string }[]; appointment: Appt | null }
+interface LabData { id: string; orderDate: string | null; resultDate: string; lab: string; values: { name: string; value: number; unit: string; ref: string; level: "ok" | "high" | "low" }[] }
+
+type Api = <T>(action: string, body?: Record<string, unknown>) => Promise<T>;
+
+// ---------------------------------------------------------------------------
+// LIFF
+// ---------------------------------------------------------------------------
+const LIFF_SDK = "https://static.line-scdn.net/liff/edge/2/sdk.js";
+interface Liff {
+  init(o: { liffId: string }): Promise<void>; isLoggedIn(): boolean; login(o?: { redirectUri?: string }): void; getIDToken(): string | null;
+  isInClient(): boolean; openWindow(o: { url: string; external: boolean }): void; closeWindow(): void; getProfile(): Promise<{ displayName: string }>;
+}
+const win = () => window as unknown as { liff?: Liff };
+function loadSdk(): Promise<Liff> {
+  if (win().liff) return Promise.resolve(win().liff!);
+  return new Promise((resolve, reject) => {
+    const el = document.createElement("script");
+    el.src = LIFF_SDK; el.async = true;
+    el.onload = () => { const l = win().liff; if (l) resolve(l); else reject(new Error("sdk")); };
+    el.onerror = () => reject(new Error("sdk"));
+    document.head.appendChild(el);
+  });
+}
+class ApiError extends Error { status: number; constructor(m: string, st: number) { super(m); this.status = st; } }
+
+// ---------------------------------------------------------------------------
+// เวลา/วันที่
+// ---------------------------------------------------------------------------
+const TZ = "Asia/Bangkok";
+const clockOf = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+const dayOf = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+const WD = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
+const WD_FULL = ["วันอาทิตย์", "วันจันทร์", "วันอังคาร", "วันพุธ", "วันพฤหัสบดี", "วันศุกร์", "วันเสาร์"];
+const weekdayOf = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay();
+const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
+function whenText(iso: string, today: string) {
+  const d = dayOf(iso);
+  const t = clockOf(iso);
+  if (d === today) return `วันนี้ ${t}`;
+  if (d === addDays(today, -1)) return `เมื่อวาน ${t}`;
+  return `${thShortDate(d, today)} ${t}`;
+}
+const toLocalInput = (iso: string) => `${dayOf(iso)}T${clockOf(iso)}`;
+const fromLocalInput = (v: string) => new Date(`${v}:00+07:00`).toISOString();
+
+// ---------------------------------------------------------------------------
+// แอป
+// ---------------------------------------------------------------------------
+type Screen =
+  | { n: "home" } | { n: "homeEdit" } | { n: "meds" } | { n: "medAdd" } | { n: "vitals"; kind: "bp" | "sugar" } | { n: "history" }
+  | { n: "visit"; vn: string } | { n: "lab"; id: string } | { n: "vaccines" } | { n: "vaccineAdd" } | { n: "me" } | { n: "familyAdd" };
+const TAB_OF: Record<Screen["n"], NavTab | null> = { home: "home", homeEdit: null, meds: "meds", medAdd: null, vitals: "vitals", history: "history", visit: "history", lab: "history", vaccines: "history", vaccineAdd: null, me: "me", familyAdd: null };
+
+export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
+  const liffRef = useRef<Liff | null>(null);
+  const [boot, setBoot] = useState<"loading" | "ready" | { error: string }>("loading");
+  const [home, setHome] = useState<Home | null>(null);
+  const [stack, setStack] = useState<Screen[]>([{ n: "home" }]);
+  const [sheet, setSheet] = useState<null | "switch" | "link" | "profile">(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [theme, setTheme] = useState<Prefs["theme"]>("system");
+  const [size, setSize] = useState<Prefs["textSize"]>("large");
+  const screen = stack[stack.length - 1];
+
+  const api: Api = useCallback(async <T,>(action: string, body: Record<string, unknown> = {}) => {
+    if (demo) return (await import("./demo")).demoApi(action, body) as Promise<T>;
+    const idToken = liffRef.current?.getIDToken();
+    if (!idToken) throw new ApiError("กรุณาเปิดจาก LINE อีกครั้ง", 401);
+    const res = await fetch("/api/health-book", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, idToken, ...body }) }).catch(() => null);
+    if (!res) throw new ApiError("เชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง", 0);
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError((j as { error?: string }).error ?? "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง", res.status);
+    return j as T;
+  }, [demo]);
+
+  const flash = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast(null), 2600); }, []);
+  const fail = useCallback((e: unknown) => flash(e instanceof Error ? e.message : "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง"), [flash]);
+
+  const loadHome = useCallback(async (subject?: string) => {
+    const h = await api<Home>("home", subject ? { subject } : {});
+    setHome(h);
+    setTheme(h.prefs.theme); setSize(h.prefs.textSize);
+    try { localStorage.setItem("hb-look", JSON.stringify({ theme: h.prefs.theme, size: h.prefs.textSize })); } catch { /* ไม่มีที่เก็บ */ }
+    return h;
+  }, [api]);
+
+  // เปิดแอป: LIFF → หน้าแรก (ธีม/ขนาดอักษรครั้งก่อนจากเครื่อง ไม่ต้องรอเซิร์ฟเวอร์)
+  useEffect(() => {
+    try {
+      const look = JSON.parse(localStorage.getItem("hb-look") ?? "null") as { theme?: Prefs["theme"]; size?: Prefs["textSize"] } | null;
+      if (look?.theme) setTheme(look.theme);
+      if (look?.size) setSize(look.size);
+    } catch { /* ไม่มีที่เก็บ */ }
+    const q = new URLSearchParams(location.search).get("s");
+    const startAt: Screen | null = q === "meds" ? { n: "meds" } : q === "bp" ? { n: "vitals", kind: "bp" } : q === "sugar" ? { n: "vitals", kind: "sugar" } : q === "history" ? { n: "history" } : q === "me" ? { n: "me" } : null;
+    (async () => {
+      try {
+        if (!demo) {
+          if (!liffId) { setBoot({ error: "ยังไม่ได้ตั้งค่าสมุดสุขภาพ กรุณาติดต่อคลินิก" }); return; }
+          const liff = await loadSdk();
+          await liff.init({ liffId });
+          if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+          liffRef.current = liff;
+        }
+        await loadHome();
+        if (startAt) setStack([startAt]);
+        setBoot("ready");
+      } catch (e) {
+        setBoot({ error: e instanceof ApiError ? e.message : "เปิดผ่าน LINE ไม่สำเร็จ กรุณาเปิดจากแอป LINE อีกครั้ง" });
+      }
+    })();
+  }, [demo, liffId, loadHome]);
+
+  // ปุ่มย้อนกลับของเครื่อง: ย้อนหน้าในแอป
+  const push = useCallback((sc: Screen) => { history.pushState({ hb: 1 }, ""); setStack((st) => [...st, sc]); window.scrollTo(0, 0); }, []);
+  const back = useCallback(() => { if (stack.length > 1) history.back(); }, [stack.length]);
+  useEffect(() => {
+    const onPop = () => { setSheet(null); setStack((st) => (st.length > 1 ? st.slice(0, -1) : st)); };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  const tab = useCallback((t: NavTab) => {
+    const sc: Screen = t === "home" ? { n: "home" } : t === "meds" ? { n: "meds" } : t === "vitals" ? { n: "vitals", kind: "bp" } : t === "history" ? { n: "history" } : { n: "me" };
+    setStack([sc]); window.scrollTo(0, 0);
+    if (t === "home") loadHome(home?.active?.subject).catch(fail);
+  }, [fail, home?.active?.subject, loadHome]);
+
+  const subject = home?.active?.subject ?? "";
+  const savePrefs = useCallback(async (p: Partial<Prefs>) => {
+    if (p.theme) setTheme(p.theme);
+    if (p.textSize) setSize(p.textSize);
+    try {
+      const prefs = await api<Prefs>("prefs", p as Record<string, unknown>);
+      setHome((h) => (h ? { ...h, prefs } : h));
+      localStorage.setItem("hb-look", JSON.stringify({ theme: prefs.theme, size: prefs.textSize }));
+    } catch (e) { fail(e); }
+  }, [api, fail]);
+  const switchTo = useCallback(async (sub: string) => {
+    setSheet(null);
+    try { await api("prefs", { activeSubject: sub }); await loadHome(sub); } catch (e) { fail(e); }
+  }, [api, fail, loadHome]);
+
+  const rootCls = [s.root, theme === "dark" ? s.dark : theme === "system" ? s.system : "", size === "normal" ? s.small : ""].join(" ");
+  if (boot === "loading") return <div className={rootCls}><div className={s.center}><Logo big /><span>กำลังเปิดสมุดสุขภาพ…</span></div></div>;
+  if (typeof boot === "object") return <div className={rootCls}><div className={s.center}><Logo big /><span>{boot.error}</span></div></div>;
+  if (!home) return null;
+
+  const ctx: Ctx = { api, subject, home, push, back, flash, fail, loadHome, setSheet, savePrefs, liff: liffRef.current, demo };
+  let body: ReactNode;
+  if (home.isNew || !home.active) body = <Onboard ctx={ctx} />;
+  else switch (screen.n) {
+    case "home": body = <HomeScreen ctx={ctx} />; break;
+    case "homeEdit": body = <HomeEdit ctx={ctx} />; break;
+    case "meds": body = <MedsScreen key={subject} ctx={ctx} />; break;
+    case "medAdd": body = <MedAdd ctx={ctx} />; break;
+    case "vitals": body = <VitalsScreen key={subject + screen.kind} ctx={ctx} kind={screen.kind} setKind={(k) => setStack((st) => [...st.slice(0, -1), { n: "vitals", kind: k }])} />; break;
+    case "history": body = <HistoryScreen key={subject} ctx={ctx} />; break;
+    case "visit": body = <VisitScreen ctx={ctx} vn={screen.vn} />; break;
+    case "lab": body = <LabScreen ctx={ctx} id={screen.id} />; break;
+    case "vaccines": body = <VaccinesScreen key={subject} ctx={ctx} />; break;
+    case "vaccineAdd": body = <VaccineAdd ctx={ctx} />; break;
+    case "me": body = <MeScreen ctx={ctx} />; break;
+    case "familyAdd": body = <FamilyAdd ctx={ctx} />; break;
+  }
+  const navTab = home.isNew ? null : TAB_OF[screen.n];
+  return (
+    <div className={rootCls}>
+      <div className={s.page}>{body}</div>
+      {navTab ? <Nav active={navTab} go={tab} /> : null}
+      {sheet === "switch" ? (
+        <>
+          <div className={s.sheetBg} onClick={() => setSheet(null)} />
+          <div className={s.sheet} role="dialog" aria-label="ดูสมุดสุขภาพของ">
+            <div className={s.grab} />
+            <h2>ดูสมุดสุขภาพของ</h2>
+            <div className={s.rows}>
+              {home.people.map((p) => <PersonRow key={p.subject} p={p} current={p.subject === subject} onClick={() => switchTo(p.subject)} />)}
+              <AddFamilyRow onClick={() => { setSheet(null); push({ n: "familyAdd" }); }} />
+            </div>
+          </div>
+        </>
+      ) : null}
+      {sheet === "link" ? (
+        <InfoSheet title="เชื่อมกับประวัติคลินิก" onClose={() => setSheet(null)}>
+          <p style={{ margin: "4px 0 16px", lineHeight: 1.6 }}>ส่งรหัส 6 ตัวบนใบนัดมาในแชทของคลินิก หรือแจ้งเจ้าหน้าที่ที่เคาน์เตอร์ให้ผูกบัญชี LINE นี้ ผูกแล้วยา วัคซีน และผลแล็บจากคลินิกจะขึ้นในสมุดเอง</p>
+          <Btn onClick={() => { setSheet(null); liffRef.current?.closeWindow(); }}>กลับไปที่แชท</Btn>
+        </InfoSheet>
+      ) : null}
+      {sheet === "profile" && home.active ? (
+        <InfoSheet title="ข้อมูลส่วนตัว" onClose={() => setSheet(null)}>
+          <div className={s.rows}>
+            <div className={s.kv}><span>ชื่อ</span><b>{home.active.name}</b></div>
+            {home.active.hn ? <div className={s.kv}><span>HN</span><b>{shortHn(home.active.hn)}</b></div> : null}
+          </div>
+          <p className={`${s.sm} ${s.muted}`} style={{ margin: "12px 0 0" }}>ต้องการแก้ชื่อหรือเบอร์โทร แจ้งเจ้าหน้าที่ทางแชทได้เลย</p>
+        </InfoSheet>
+      ) : null}
+      {toast ? <div className={s.toast} role="status">{toast}</div> : null}
+    </div>
+  );
+}
+
+interface Ctx {
+  api: Api; subject: string; home: Home; push: (s: Screen) => void; back: () => void; flash: (m: string) => void; fail: (e: unknown) => void;
+  loadHome: (subject?: string) => Promise<Home>; setSheet: (v: null | "switch" | "link" | "profile") => void; savePrefs: (p: Partial<Prefs>) => Promise<void>; liff: Liff | null; demo: boolean;
+}
+
+function InfoSheet({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+  return (
+    <>
+      <div className={s.sheetBg} onClick={onClose} />
+      <div className={s.sheet} role="dialog" aria-label={title}><div className={s.grab} /><h2>{title}</h2>{children}</div>
+    </>
+  );
+}
+
+function PersonRow({ p, current, onClick }: { p: Person; current: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className={s.rowlink} onClick={onClick} style={{ minHeight: 60 }}>
+      <span className={`${s.avatar} ${current ? s.avatarOn : ""}`}>{p.initial}</span>
+      <span className={s.grow}><b>{p.name}</b><small>{p.sub}</small></span>
+      {current ? <span style={{ fontSize: 15, fontWeight: 600, color: "var(--lk)" }}>กำลังดู</span> : <Icon n="chev" color="var(--q)" />}
+    </button>
+  );
+}
+function AddFamilyRow({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className={s.rowlink} onClick={onClick} style={{ minHeight: 54, color: "var(--lk)", fontWeight: 600, gap: 10 }}>
+      <Icon n="plus" color="var(--lk)" w={2.4} />เพิ่มคนในครอบครัว
+    </button>
+  );
+}
+
+function useLoad<T>(fn: () => Promise<T>, deps: unknown[]): [T | null, (v: T) => void, string | null] {
+  const [data, setData] = useState<T | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    fn().then((d) => live && setData(d)).catch((e) => live && setErr(e instanceof Error ? e.message : "โหลดไม่สำเร็จ"));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  return [data, setData, err];
+}
+const Loading = ({ err }: { err?: string | null }) => err ? <div className={s.empty}>{err}</div> : <><div className={s.skel} /><div className={s.skel} /></>;
+
+/** ช่องวันที่: แสดงแบบไทย วว/ดด/ปปปป (พ.ศ.) ทุกเครื่อง · แตะแล้วเปิดตัวเลือกวันที่ของเครื่อง */
+function DateField({ id, label, value, onChange, min, max, placeholder = "ไม่กำหนด" }: { id: string; label: string; value: string; onChange: (v: string) => void; min?: string; max?: string; placeholder?: string }) {
+  const shown = value ? `${value.slice(8, 10)}/${value.slice(5, 7)}/${Number(value.slice(0, 4)) + 543}` : "";
+  return (
+    <div className={s.field}>
+      <label htmlFor={id}>{label}</label>
+      <div className={s.dateField}>
+        <div className={s.input} aria-hidden="true">{shown ? <span className={s.num}>{shown}</span> : <span className={s.ph}>{placeholder}</span>}<Icon n="cal" size={18} color="var(--m)" w={1.8} /></div>
+        <input id={id} type="date" value={value} min={min} max={max} onChange={(e) => onChange(e.target.value)} />
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// เข้าใช้ครั้งแรก
+// ---------------------------------------------------------------------------
+function Onboard({ ctx }: { ctx: Ctx }) {
+  const [busy, setBusy] = useState(false);
+  const [name, setName] = useState("");
+  useEffect(() => { ctx.liff?.getProfile().then((p) => setName(p.displayName)).catch(() => {}); }, [ctx.liff]);
+  const start = async (link: boolean) => {
+    setBusy(true);
+    try {
+      const { subject } = await ctx.api<{ subject: string }>("start", { displayName: name });
+      await ctx.loadHome(subject);
+      if (link) ctx.setSheet("link");
+    } catch (e) { ctx.fail(e); setBusy(false); }
+  };
+  const feat = (n: string, tone: Tone, t: string, sub: string) => (
+    <div className={s.feat}><Tile n={n} tone={tone} size={40} icon={22} /><div><div style={{ fontWeight: 600 }}>{t}</div><div className={`${s.sm} ${s.muted}`}>{sub}</div></div></div>
+  );
+  return (
+    <>
+      <main className={s.onb}>
+        <Logo big />
+        <h1>สมุดสุขภาพ</h1>
+        <p className={s.muted} style={{ margin: "0 0 16px" }}>ของคุณและคนในครอบครัว ในแอป LINE</p>
+        {feat("pill", "med", "เตือนกินยา", "ข้อความเตือนตามเวลา กดบันทึกได้ในแชท")}
+        {feat("heart", "bp", "ความดันและน้ำตาล", "บันทึกเองที่บ้าน ดูแนวโน้มย้อนหลัง")}
+        {feat("syringe", "vac", "วัคซีนและผลแล็บ", "ข้อมูลจากคลินิกขึ้นให้อัตโนมัติ")}
+      </main>
+      <div className={s.onbFoot}>
+        {name ? <div className={`${s.sm} ${s.muted}`} style={{ textAlign: "center", marginBottom: 4 }}>เข้าใช้ด้วยบัญชี LINE: {name}</div> : null}
+        <Btn disabled={busy} onClick={() => start(false)}>เริ่มใช้งาน</Btn>
+        <Btn sec disabled={busy} onClick={() => start(true)}>เชื่อมกับประวัติคลินิก</Btn>
+      </div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// หน้าแรก
+// ---------------------------------------------------------------------------
+function HomeHead({ ctx }: { ctx: Ctx }) {
+  return (
+    <header className={s.head}>
+      <Logo />
+      <button type="button" aria-label="การเตือนกินยา" className={`${s.iconBtn} ${s.edge}`} onClick={() => ctx.push({ n: "meds" })}><Icon n="bell" size={24} w={1.8} /></button>
+    </header>
+  );
+}
+
+function SlotRow({ slot, open, onToggle, onDose, busy }: { slot: Slot; open: boolean; onToggle: () => void; onDose: (medId: string, time: string, taken: boolean) => void; busy: string | null }) {
+  const sub = slot.state === "done" ? `กินครบแล้ว ${clockOf(slot.doneAt!)}`
+    : open ? mealText(slot.meal) || `${slot.items.length} รายการ`
+    : slot.items.length === 1 ? `${slot.items[0].name}${slot.items[0].dose ? ` ${slot.items[0].dose}` : ""}` : `${slot.items.length} รายการ ${mealText(slot.meal)}`.trim();
+  return (
+    <div className={`${s.trow} ${slot.state === "done" ? s.done : ""}`} onClick={onToggle} role="button" tabIndex={0} aria-expanded={open} onKeyDown={(e) => { if (e.key === "Enter") onToggle(); }}>
+      <span className={s.t}>{slot.time}</span>
+      <span className={`${s.mark} ${slot.state === "done" ? s.mDone : slot.state === "now" ? s.mNow : s.mNext}`}>{slot.state === "done" ? <Icon n="check" size={13} color="#fff" w={3.2} /> : null}</span>
+      <div style={{ minWidth: 0 }}><div className={s.tt}>{slot.label}</div><div className={s.ts}>{sub}</div></div>
+      {open ? (
+        <div className={s.sub} onClick={(e) => e.stopPropagation()}>
+          {slot.items.map((i) => (
+            <div key={i.medId} className={s.dose}>
+              <span><span className={s.dname}>{i.name}</span><span className={`${s.sm} ${s.muted}`}>{i.dose ?? ""}</span></span>
+              {i.taken
+                ? <button type="button" className={s.taken} disabled={busy === i.medId} onClick={() => onDose(i.medId, slot.time, false)} aria-label={`ยกเลิกกินแล้ว ${i.name}`}><Icon n="check" size={16} color="var(--med)" w={3} />กินแล้ว</button>
+                : <button type="button" className={s.smallBtn} disabled={busy === i.medId} onClick={() => onDose(i.medId, slot.time, true)}>กดเมื่อกิน</button>}
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function useDoses(ctx: Ctx, onChange: (m: MedsData) => void) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const dose = async (medId: string, slot: string, taken: boolean) => {
+    setBusy(medId);
+    try { onChange(await ctx.api<MedsData>("dose", { medId, slot, taken })); } catch (e) { ctx.fail(e); }
+    setBusy(null);
+  };
+  return { busy, dose };
+}
+
+function MedsCard({ ctx, slots, taken, total, onSlots }: { ctx: Ctx; slots: Slot[]; taken: number; total: number; onSlots: (m: MedsData) => void }) {
+  const nowSlot = slots.find((x) => x.state === "now")?.time ?? null;
+  const [open, setOpen] = useState<string | null>(nowSlot);
+  useEffect(() => { setOpen(nowSlot); }, [nowSlot]);
+  const { busy, dose } = useDoses(ctx, onSlots);
+  return (
+    <Card style={{ paddingBottom: slots.length ? 6 : 14 }}>
+      <CHead n="pill" tone="med" title="ยาวันนี้" right={slots.length ? <span className={`${s.sm} ${s.muted}`}>กินแล้ว {taken} จาก {total}</span> : undefined} onClick={() => ctx.push({ n: "meds" })} />
+      {slots.length ? (
+        <div style={{ marginTop: 4 }}>
+          {slots.map((sl) => <SlotRow key={sl.time} slot={sl} open={open === sl.time} onToggle={() => setOpen(open === sl.time ? null : sl.time)} onDose={dose} busy={busy} />)}
+        </div>
+      ) : (
+        <>
+          <div className={`${s.sm} ${s.muted}`} style={{ margin: "6px 0 12px" }}>วันนี้ไม่มียาที่ต้องกิน</div>
+          <Btn sec onClick={() => ctx.push({ n: "medAdd" })}><Icon n="plus" size={18} color="var(--lk)" w={2.4} />เพิ่มยาเอง</Btn>
+        </>
+      )}
+    </Card>
+  );
+}
+
+function StatCard({ kind, v, onClick }: { kind: "bp" | "sugar"; v: Vital | null | undefined; onClick: () => void }) {
+  const bp = kind === "bp";
+  return (
+    <button type="button" className={s.stat} onClick={onClick} style={{ border: 0, textAlign: "left", cursor: "pointer", fontFamily: "inherit", fontSize: 17 }}>
+      <div className={s.lab}><Tile n={bp ? "heart" : "drop"} tone={bp ? "bp" : "sugar"} size={28} icon={16} />{bp ? "ความดัน" : "น้ำตาล"}</div>
+      {v ? (
+        <>
+          <div className={s.val}><b>{bp ? `${v.sys}/${v.dia}` : v.glucose}</b><span>{bp ? "mmHg" : "mg/dL"}</span></div>
+          <div className={s.st}><Status label={v.label} color={LEVEL_COLOR[v.level]} time={clockOf(v.at)} /></div>
+        </>
+      ) : <div className={s.statEmpty}>ยังไม่มีค่า กดเพื่อบันทึก</div>}
+    </button>
+  );
+}
+
+function HomeScreen({ ctx }: { ctx: Ctx }) {
+  const h = ctx.home;
+  const [slots, setSlots] = useState<Slot[]>(h.slots ?? []);
+  useEffect(() => { setSlots(h.slots ?? []); }, [h.slots]);
+  const taken = slots.reduce((n, x) => n + x.items.filter((i) => i.taken).length, 0);
+  const total = slots.reduce((n, x) => n + x.items.length, 0);
+  const p = h.active!;
+  const fresh = !h.hasMeds && !h.bp && !h.sugar;
+  const multi = h.people.length > 1;
+  const today = h.today!;
+
+  if (fresh) {
+    return (
+      <>
+        <HomeHead ctx={ctx} />
+        {multi ? <FamChips ctx={ctx} /> : null}
+        <div style={{ padding: "4px 20px 0" }}><div className={s.greet}>สวัสดี</div><h1 style={{ margin: 0, fontSize: 28, fontWeight: 600, lineHeight: 1.25 }}>{p.name}</h1></div>
+        {!p.hn ? (
+          <button type="button" className={s.banner} onClick={() => ctx.setSheet("link")} style={{ border: 0, width: "calc(100% - 32px)", textAlign: "left", cursor: "pointer", fontFamily: "inherit", fontSize: 17 }}>
+            <Tile n="steth" tone="clinic" size={40} icon={22} bg="var(--c)" />
+            <span><b style={{ display: "block", fontWeight: 600 }}>เชื่อมกับประวัติคลินิก</b><span className={`${s.sm} ${s.muted}`}>เห็นยา วัคซีน และผลแล็บจากคลินิก</span></span>
+            <Icon n="chev" color="var(--lk)" />
+          </button>
+        ) : null}
+        <Card><CHead n="pill" tone="med" title="ยังไม่มียาในสมุด" /><div className={`${s.sm} ${s.muted}`} style={{ margin: "6px 0 12px" }}>ยาจากคลินิกจะขึ้นเองหลังรับยา</div><Btn sec onClick={() => ctx.push({ n: "medAdd" })}><Icon n="plus" size={18} color="var(--lk)" w={2.4} />เพิ่มยาเอง</Btn></Card>
+        <Card><CHead n="heart" tone="bp" title="ยังไม่มีค่าความดัน" /><div className={`${s.sm} ${s.muted}`} style={{ margin: "6px 0 12px" }}>บันทึกค่าแรกเพื่อดูแนวโน้มย้อนหลัง</div><Btn sec onClick={() => ctx.push({ n: "vitals", kind: "bp" })}><Icon n="plus" size={18} color="var(--lk)" w={2.4} />บันทึกความดัน</Btn></Card>
+      </>
+    );
+  }
+
+  // การ์ดตามลำดับที่ตั้ง · ความดันกับน้ำตาลติดกันอยู่แถวเดียวกัน (เหลือใบเดียวเต็มแถว)
+  const cards = h.prefs.homeCards.filter((c) => c.on && (c.id !== "vaccine" || h.vaccine));
+  const blocks: ReactNode[] = [];
+  for (let i = 0; i < cards.length; i++) {
+    const c = cards[i];
+    if (c.id === "meds") blocks.push(<MedsCard key="meds" ctx={ctx} slots={slots} taken={taken} total={total} onSlots={(m) => setSlots(m.slots)} />);
+    else if (c.id === "vaccine" && h.vaccine) {
+      const days = Math.round((Date.parse(h.vaccine.due) - Date.parse(today)) / 86400_000);
+      blocks.push(
+        <button key="vac" type="button" className={s.linkRow} onClick={() => ctx.push({ n: "vaccines" })} style={{ border: 0, width: "calc(100% - 32px)", textAlign: "left", cursor: "pointer", fontFamily: "inherit", fontSize: 17 }}>
+          <Tile n="syringe" tone="vac" />
+          <span><b style={{ display: "block", fontWeight: 600 }}>วัคซีน{h.vaccine.name} เข็ม {h.vaccine.doseNo}</b><span className={`${s.sm} ${s.muted}`}>{WD[weekdayOf(h.vaccine.due)]} {thShortDate(h.vaccine.due, today)} <b style={{ color: "var(--vac)", fontWeight: 600 }}>{days === 0 ? "วันนี้" : `อีก ${days} วัน`}</b></span></span>
+          <Icon n="chev" color="var(--q)" />
+        </button>,
+      );
+    } else if (c.id === "bp" || c.id === "sugar") {
+      const next = cards[i + 1];
+      const pair = next && (next.id === "bp" || next.id === "sugar") && next.id !== c.id;
+      blocks.push(
+        <div key={c.id} className={s.stats}>
+          <StatCard kind={c.id} v={c.id === "bp" ? h.bp : h.sugar} onClick={() => ctx.push({ n: "vitals", kind: c.id as "bp" | "sugar" })} />
+          {pair ? <StatCard kind={next.id as "bp" | "sugar"} v={next.id === "bp" ? h.bp : h.sugar} onClick={() => ctx.push({ n: "vitals", kind: next.id as "bp" | "sugar" })} /> : null}
+        </div>,
+      );
+      if (pair) i++;
+    }
+  }
+  return (
+    <>
+      <HomeHead ctx={ctx} />
+      {multi ? <FamChips ctx={ctx} /> : null}
+      <div className={s.date}>
+        <div><div className={s.greet}>{multi ? WD_FULL[weekdayOf(today)] : `สวัสดี คุณ${p.name.split(" ")[0]} ${WD_FULL[weekdayOf(today)]}`}</div><h1>{thLongDate(today)}</h1></div>
+        <button type="button" aria-label="ปรับแต่งหน้าแรก" className={`${s.iconBtn} ${s.edge}`} onClick={() => ctx.push({ n: "homeEdit" })}><Icon n="sliders" size={22} color="var(--m)" w={1.8} /></button>
+      </div>
+      {blocks}
+      <div style={{ height: 12 }} />
+    </>
+  );
+}
+
+function FamChips({ ctx }: { ctx: Ctx }) {
+  return (
+    <div className={s.fam}>
+      {ctx.home.people.map((p) => (
+        <button key={p.subject} type="button" className={`${s.chip} ${p.subject === ctx.subject ? s.chipOn : ""}`} onClick={() => ctx.setSheet("switch")}>
+          <span>{p.initial}</span>{p.name.replace(/^(นาย|นางสาว|นาง|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง)\s*/, "").split(" ")[0]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ปรับแต่งหน้าแรก: เปิดปิด + ลากเรียง
+// ---------------------------------------------------------------------------
+const CARD_INFO = { meds: ["pill", "med", "ยาวันนี้", "ยาแต่ละมื้อและปุ่มกดเมื่อกิน"], bp: ["heart", "bp", "ความดัน", "ค่าล่าสุด"], sugar: ["drop", "sugar", "น้ำตาล", "ค่าล่าสุด"], vaccine: ["syringe", "vac", "วัคซีนเข็มถัดไป", "แสดงเมื่อใกล้ถึงกำหนด"] } as const;
+function HomeEdit({ ctx }: { ctx: Ctx }) {
+  const [cards, setCards] = useState(ctx.home.prefs.homeCards);
+  const [busy, setBusy] = useState(false);
+  const drag = useRef<{ i: number; y: number } | null>(null);
+  const onDown = (i: number) => (e: React.PointerEvent) => { drag.current = { i, y: e.clientY }; (e.target as Element).setPointerCapture?.(e.pointerId); };
+  const onMove = (e: React.PointerEvent) => {
+    const d = drag.current; if (!d) return;
+    const dy = e.clientY - d.y;
+    if (Math.abs(dy) < 40) return;
+    const j = d.i + (dy > 0 ? 1 : -1);
+    if (j < 0 || j >= cards.length) return;
+    setCards((c) => { const n = [...c]; [n[d.i], n[j]] = [n[j], n[d.i]]; return n; });
+    drag.current = { i: j, y: e.clientY };
+  };
+  const save = async () => { setBusy(true); await ctx.savePrefs({ homeCards: cards }); await ctx.loadHome(ctx.subject).catch(ctx.fail); ctx.back(); };
+  return (
+    <>
+      <Top title="ปรับแต่งหน้าแรก" onBack={ctx.back} />
+      <Card flat first>
+        <div className={s.rows} onPointerMove={onMove} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
+          {cards.map((c, i) => {
+            const [n, tone, t, sub] = CARD_INFO[c.id];
+            return (
+              <div key={c.id} className={s.setrow} style={{ minHeight: 68 }}>
+                <button type="button" className={s.grip} aria-label={`ลากเพื่อเรียงลำดับ ${t}`} onPointerDown={onDown(i)}><Icon n="grip" w={3} /></button>
+                <Tile n={n} tone={tone} size={32} icon={18} />
+                <span><b>{t}</b><small className={`${s.sm} ${s.muted}`} style={{ display: "block" }}>{sub}</small></span>
+                <Switch on={c.on} label={`แสดง ${t}`} onChange={(v) => setCards((cs) => cs.map((x) => (x.id === c.id ? { ...x, on: v } : x)))} />
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+      <div className={s.bottom}><div><Btn disabled={busy} onClick={save}>บันทึก</Btn></div></div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ยา
+// ---------------------------------------------------------------------------
+function MedsScreen({ ctx }: { ctx: Ctx }) {
+  const [d, setD, err] = useLoad(() => ctx.api<MedsData>("meds", { subject: ctx.subject }), [ctx.subject]);
+  const remind = async (m: Med, v: boolean) => {
+    setD({ ...d!, meds: d!.meds.map((x) => (x.id === m.id ? { ...x, remind: v } : x)) });
+    try { await ctx.api("updateMed", { medId: m.id, remind: v }); } catch (e) { ctx.fail(e); }
+  };
+  const taken = d ? d.slots.reduce((n, x) => n + x.items.filter((i) => i.taken).length, 0) : 0;
+  const total = d ? d.slots.reduce((n, x) => n + x.items.length, 0) : 0;
+  const nowT = d?.slots.find((x) => x.state === "now");
+  return (
+    <>
+      <Top title="ยาของฉัน" right={<button type="button" className={s.pill} onClick={() => ctx.push({ n: "medAdd" })}><Icon n="plus" size={18} color="var(--lk)" w={2.4} />เพิ่มยา</button>} />
+      {!d ? <Loading err={err} /> : (
+        <>
+          {total ? (
+            <Card first>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><CHead n="pill" tone="med" title="วันนี้" /><span className={`${s.sm} ${s.muted}`} style={{ whiteSpace: "nowrap" }}>กินแล้ว {taken} จาก {total}</span></div>
+              <div className={s.progress}><div style={{ width: `${Math.round((taken / total) * 100)}%` }} /></div>
+              <div className={s.ptimes}>
+                {d.slots.map((x) => <span key={x.time} style={x === nowT ? { color: "var(--med)", fontWeight: 600 } : undefined}>{x.time}{x.state === "done" ? " ✓" : x === nowT && x.time <= d.clock ? " ถึงเวลา" : ""}</span>)}
+              </div>
+            </Card>
+          ) : null}
+          {d.meds.length ? (
+            <Card flat>
+              <div className={s.rows}>
+                {d.meds.map((m) => (
+                  <div key={m.id} className={s.medrow}>
+                    <div className={s.mh}>
+                      <div><div className={s.mn}>{m.name}</div><div className={`${s.sm} ${s.muted}`}>{[m.dose, mealText(m.meal)].filter(Boolean).join(" ")}</div><div className={`${s.sm} ${s.num}`} style={{ marginTop: 4, wordSpacing: 6 }}>{m.times.join(" ")}</div></div>
+                      <span className={s.tag}>{m.source === "clinic" ? "คลินิกสั่ง" : "บันทึกเอง"}</span>
+                    </div>
+                    <div className={s.remind}><span><Icon n="bell" size={18} color="var(--m)" w={1.8} />เตือนทาง LINE</span><Switch on={m.remind} label={`เตือนทาง LINE ${m.name}`} onChange={(v) => remind(m, v)} /></div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          ) : <div className={s.empty}>ยังไม่มียาในสมุด<br />ยาจากคลินิกจะขึ้นเองหลังรับยา</div>}
+        </>
+      )}
+    </>
+  );
+}
+
+function MedAdd({ ctx }: { ctx: Ctx }) {
+  const today = ctx.home.today!;
+  const [name, setName] = useState("");
+  const [dose, setDose] = useState("");
+  const [times, setTimes] = useState<string[]>([]);
+  const [meal, setMeal] = useState<"before" | "after">("after");
+  const [start, setStart] = useState(today);
+  const [end, setEnd] = useState("");
+  const [remind, setRemind] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setErr(null); setBusy(true);
+    try {
+      await ctx.api("addMed", { subject: ctx.subject, name: normalizeDrugName(name), dose, times, meal, startDate: start, endDate: end || null, remind });
+      ctx.flash("บันทึกยาแล้ว"); await ctx.loadHome(ctx.subject); ctx.back();
+    } catch (e) { setErr(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ"); setBusy(false); }
+  };
+  return (
+    <>
+      <Top title="เพิ่มยา" onBack={ctx.back} />
+      <Card first>
+        <div className={s.form}>
+          <div className={s.field}><label htmlFor="mname">ชื่อยา</label><input id="mname" className={`${s.input} ${s.upper}`} placeholder="เช่น METFORMIN 500 MG" value={name} onChange={(e) => setName(e.target.value)} autoCapitalize="characters" /></div>
+          <div className={s.field}><label htmlFor="mdose">ขนาดที่กิน</label><input id="mdose" className={s.input} placeholder="เช่น 1 เม็ด" value={dose} onChange={(e) => setDose(e.target.value)} /></div>
+          <div>
+            <span className={s.flabel}>เวลากิน</span>
+            <div className={s.grid4}>
+              {SLOT_PRESETS.map((p) => {
+                const on = times.includes(p.time);
+                return <button key={p.time} type="button" aria-pressed={on} className={`${s.tbtn} ${on ? s.tbtnOn : ""}`} onClick={() => setTimes(on ? times.filter((t) => t !== p.time) : [...times, p.time])}><b>{p.label}</b><span>{p.time}</span></button>;
+              })}
+            </div>
+          </div>
+          <div><span className={s.flabel}>กินตอนไหน</span><Seg items={[{ v: "before", t: "ก่อนอาหาร" }, { v: "after", t: "หลังอาหาร" }]} value={meal} onChange={setMeal} /></div>
+          <div className={s.grid2}>
+            <DateField id="ms" label="วันเริ่ม" value={start} onChange={(v) => setStart(v || today)} />
+            <DateField id="me" label="วันสุดท้าย" value={end} min={start} onChange={setEnd} />
+          </div>
+          <div className={s.setrow} style={{ borderTop: "1px solid var(--l)", paddingTop: 10, minHeight: 44 }}><span style={{ fontWeight: 600 }}>เตือนทาง LINE</span><Switch on={remind} label="เตือนทาง LINE" onChange={setRemind} /></div>
+          {err ? <div className={s.err}>{err}</div> : null}
+        </div>
+      </Card>
+      <div className={s.bottom}><div><Btn disabled={busy} onClick={save}>บันทึกยา</Btn></div></div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ความดัน / น้ำตาล
+// ---------------------------------------------------------------------------
+function weekSeries(week: Vital[], today: string, pick: (v: Vital) => number | null) {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
+  const last = new Map<string, number>();
+  for (const v of week) { const n = pick(v); if (n != null) last.set(dayOf(v.at), n); }
+  return { labels: days.map((d) => WD[weekdayOf(d)]), values: days.map((d) => last.get(d) ?? null) };
+}
+
+function VitalsScreen({ ctx, kind, setKind }: { ctx: Ctx; kind: "bp" | "sugar"; setKind: (k: "bp" | "sugar") => void }) {
+  const today = ctx.home.today!;
+  const [d, setD, err] = useLoad(() => ctx.api<VitalsData>("vitals", { subject: ctx.subject, kind }), [ctx.subject, kind]);
+  const [a, setA] = useState(""); const [b, setB] = useState(""); const [c, setC] = useState("");
+  const [meal, setMeal] = useState<"before" | "after">("before");
+  const [at, setAt] = useState<string | null>(null);
+  const [fe, setFe] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const bp = kind === "bp";
+  const save = async () => {
+    setFe(null); setBusy(true);
+    try {
+      const body = bp ? { kind, sys: Number(a), dia: Number(b), pulse: c ? Number(c) : null } : { kind, glucose: Number(a), meal };
+      setD(await ctx.api<VitalsData>("addVital", { subject: ctx.subject, ...body, at: at ? fromLocalInput(at) : undefined }));
+      setA(""); setB(""); setC(""); setAt(null);
+      ctx.flash("บันทึกแล้ว");
+    } catch (e) { setFe(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ"); }
+    setBusy(false);
+  };
+  const tabs = (
+    <div className={s.seg} style={{ margin: "4px 16px 0" }}>
+      {(["bp", "sugar"] as const).map((k) => {
+        const on = k === kind; const col = k === "bp" ? "var(--bp)" : "var(--sug)";
+        return <button key={k} type="button" aria-pressed={on} className={on ? s.segOn : ""} style={{ color: on ? col : "var(--m)" }} onClick={() => setKind(k)}><Icon n={k === "bp" ? "heart" : "drop"} size={18} color={on ? col : "var(--m)"} />{k === "bp" ? "ความดัน" : "น้ำตาล"}</button>;
+      })}
+    </div>
+  );
+  const when = (
+    <div className={s.when}>
+      <span><Icon n="cal" size={18} color="var(--m)" w={1.8} />{at ? <input type="datetime-local" value={at} max={toLocalInput(new Date().toISOString())} onChange={(e) => setAt(e.target.value)} aria-label="เวลาที่วัด" /> : `วันนี้ ${clockOf(new Date().toISOString())}`}</span>
+      {at ? null : <button type="button" className={s.link} onClick={() => setAt(toLocalInput(new Date().toISOString()))}>เปลี่ยนเวลา</button>}
+    </div>
+  );
+  let chart: ReactNode = null;
+  if (d) {
+    if (bp) {
+      const sy = weekSeries(d.week, today, (v) => v.sys), di = weekSeries(d.week, today, (v) => v.dia);
+      const vals = [...sy.values, ...di.values].filter((x): x is number => x != null);
+      chart = (
+        <Card style={{ paddingBottom: 8 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><span style={{ fontWeight: 600 }}>7 วันล่าสุด</span><span className={s.legend}><span><i style={{ background: "var(--bp)" }} />ตัวบน</span><span><i style={{ background: "var(--dia)" }} />ตัวล่าง</span></span></div>
+          {vals.length ? <Chart labels={sy.labels} series={[{ values: sy.values, color: "var(--bp)", name: "ตัวบน" }, { values: di.values, color: "var(--dia)", name: "ตัวล่าง" }]} lines={[{ v: d.thresholds.bpHome.highSys, color: "var(--bp)" }, { v: d.thresholds.bpHome.highDia, color: "var(--dia)" }]} min={Math.min(60, ...vals) - 5} max={Math.max(160, ...vals) + 5} />
+            : <div className={`${s.sm} ${s.muted}`} style={{ padding: "16px 0" }}>ยังไม่มีค่าใน 7 วันนี้</div>}
+        </Card>
+      );
+    } else {
+      const be = weekSeries(d.week.filter((v) => v.meal !== "after"), today, (v) => v.glucose), af = weekSeries(d.week.filter((v) => v.meal === "after"), today, (v) => v.glucose);
+      const vals = [...be.values, ...af.values].filter((x): x is number => x != null);
+      const t = d.thresholds.sugar;
+      chart = (
+        <Card style={{ paddingBottom: 12 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><span style={{ fontWeight: 600 }}>7 วันล่าสุด</span><span className={s.legend}><span><i style={{ background: "var(--sug)" }} />ก่อนอาหาร</span><span><i style={{ background: "var(--med)" }} />หลังอาหาร</span></span></div>
+          {vals.length ? <Chart labels={be.labels} series={[{ values: be.values, color: "var(--sug)", name: "ก่อน" }, { values: af.values, color: "var(--med)", name: "หลัง" }]} lines={[{ v: t.afterMax, color: "var(--med)" }, { v: t.beforeMax, color: "var(--sug)" }]} band={[t.low, t.beforeMax]} min={Math.min(60, ...vals) - 5} max={Math.max(220, ...vals) + 5} />
+            : <div className={`${s.sm} ${s.muted}`} style={{ padding: "16px 0" }}>ยังไม่มีค่าใน 7 วันนี้</div>}
+          <div className={`${s.xs} ${s.muted}`}>เป้าหมาย ก่อนอาหาร {t.low}–{t.beforeMax} หลังอาหารไม่เกิน {t.afterMax}</div>
+        </Card>
+      );
+    }
+  }
+  return (
+    <>
+      <Top title="ค่าสุขภาพ" />
+      {tabs}
+      <Card>
+        {bp ? (
+          <div className={s.grid3}>
+            <div className={s.field}><label htmlFor="sys">ตัวบน</label><input id="sys" className={`${s.input} ${s.big}`} inputMode="numeric" placeholder="120" value={a} onChange={(e) => setA(e.target.value.replace(/\D/g, "").slice(0, 3))} /></div>
+            <div className={s.field}><label htmlFor="dia">ตัวล่าง</label><input id="dia" className={`${s.input} ${s.big}`} inputMode="numeric" placeholder="80" value={b} onChange={(e) => setB(e.target.value.replace(/\D/g, "").slice(0, 3))} /></div>
+            <div className={s.field}><label htmlFor="pul">ชีพจร</label><input id="pul" className={`${s.input} ${s.big}`} inputMode="numeric" placeholder="72" value={c} onChange={(e) => setC(e.target.value.replace(/\D/g, "").slice(0, 3))} /></div>
+          </div>
+        ) : (
+          <div className={s.grid3} style={{ alignItems: "end" }}>
+            <div className={s.field}><label htmlFor="glu">น้ำตาล mg/dL</label><input id="glu" className={`${s.input} ${s.big}`} inputMode="numeric" placeholder="100" value={a} onChange={(e) => setA(e.target.value.replace(/\D/g, "").slice(0, 3))} /></div>
+            <div style={{ gridColumn: "span 2" }}><Seg tall items={[{ v: "before", t: "ก่อนอาหาร" }, { v: "after", t: "หลังอาหาร" }]} value={meal} onChange={setMeal} /></div>
+          </div>
+        )}
+        {when}
+        <Btn disabled={busy || !a || (bp && !b)} onClick={save}>{bp ? "บันทึกความดัน" : "บันทึกน้ำตาล"}</Btn>
+        {fe ? <div className={s.err}>{fe}</div> : null}
+      </Card>
+      {!d ? <Loading err={err} /> : (
+        <>
+          {chart}
+          {d.recent.length ? (
+            <Card flat>
+              <div className={s.rows}>
+                {d.recent.slice(0, 10).map((v) => (
+                  <div key={v.id} className={s.hrow}>
+                    <span><b>{bp ? `${v.sys}/${v.dia}` : v.glucose}</b> <span className={`${s.sm} ${s.muted}`}>{bp ? (v.pulse ? `ชีพจร ${v.pulse}` : "") : v.meal === "after" ? "หลังอาหาร" : "ก่อนอาหาร"}{v.source === "clinic" ? " วัดที่คลินิก" : ""}</span><span className={`${s.xs} ${s.muted}`} style={{ display: "block" }}>{whenText(v.at, today)}</span></span>
+                    <Status label={v.label} color={LEVEL_COLOR[v.level]} />
+                  </div>
+                ))}
+              </div>
+            </Card>
+          ) : null}
+        </>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ประวัติ
+// ---------------------------------------------------------------------------
+const H_TONE: Record<HItem["kind"], [string, Tone]> = { visit: ["steth", "clinic"], lab: ["flask", "lab"], vaccine: ["syringe", "vac"] };
+function ApptBanner({ a, today }: { a: Appt; today: string }) {
+  return (
+    <div className={s.banner} style={{ margin: "4px 16px 0", padding: "14px 16px" }}>
+      <Tile n="cal" tone="clinic" size={40} icon={22} bg="var(--c)" />
+      <span><span style={{ display: "block", fontSize: 15, color: "var(--lk)", fontWeight: 600 }}>นัดครั้งต่อไป</span><b style={{ display: "block", fontWeight: 600 }}>{a.purpose ? `${a.purpose} ` : ""}{WD[weekdayOf(a.date)]} {thShortDate(a.date, today)} {a.time}</b></span>
+    </div>
+  );
+}
+function HistoryScreen({ ctx }: { ctx: Ctx }) {
+  const today = ctx.home.today!;
+  const [kind, setKind] = useState<"all" | "visit" | "lab">("all");
+  const [d, setD, err] = useLoad(() => ctx.api<HistData>("history", { subject: ctx.subject, kind }), [ctx.subject, kind]);
+  const [more, setMore] = useState(false);
+  const loadMore = async () => {
+    if (!d?.nextBefore) return;
+    setMore(true);
+    try { const n = await ctx.api<HistData>("history", { subject: ctx.subject, kind, before: d.nextBefore }); setD({ ...d, items: [...d.items, ...n.items], nextBefore: n.nextBefore }); } catch (e) { ctx.fail(e); }
+    setMore(false);
+  };
+  const months = useMemo(() => {
+    const m = new Map<string, HItem[]>();
+    for (const i of d?.items ?? []) (m.get(i.date.slice(0, 7)) ?? m.set(i.date.slice(0, 7), []).get(i.date.slice(0, 7))!).push(i);
+    return [...m];
+  }, [d]);
+  const chips: [string, string][] = [["all", "ทั้งหมด"], ["visit", "มาคลินิก"], ["lab", "ผลแล็บ"], ["vaccine", "วัคซีน"]];
+  return (
+    <>
+      <Top title="ประวัติ" />
+      {d?.appointment ? <ApptBanner a={d.appointment} today={today} /> : null}
+      <div className={s.chips}>
+        {chips.map(([k, t]) => <button key={k} type="button" className={`${s.fchip} ${kind === k ? s.fchipOn : ""}`} onClick={() => (k === "vaccine" ? ctx.push({ n: "vaccines" }) : setKind(k as "all" | "visit" | "lab"))}>{t}</button>)}
+      </div>
+      {!d ? <Loading err={err} /> : !d.items.length ? <div className={s.empty}>{ctx.home.active?.hn ? "ยังไม่มีประวัติ" : "ยังไม่มีประวัติ เชื่อมกับประวัติคลินิกเพื่อดูการตรวจและผลแล็บ"}</div> : (
+        <>
+          {months.map(([m, items]) => (
+            <div key={m}>
+              <div className={s.label}>{thMonthYear(`${m}-01`)}</div>
+              <Card flat mt8>
+                <div className={s.rows}>
+                  {items.map((i) => (
+                    <button key={i.kind + i.id} type="button" className={`${s.rowlink} ${s.hitem}`} onClick={() => ctx.push(i.kind === "visit" ? { n: "visit", vn: i.id } : i.kind === "lab" ? { n: "lab", id: i.id } : { n: "vaccines" })}>
+                      <Tile n={H_TONE[i.kind][0]} tone={H_TONE[i.kind][1]} size={40} icon={20} />
+                      <span className={s.grow}><b>{i.title}</b><small>{i.sub}</small></span>
+                      <span className={s.hdate}>{thShortDate(i.date, today)}</span>
+                    </button>
+                  ))}
+                </div>
+              </Card>
+            </div>
+          ))}
+          {d.nextBefore ? <div className={s.more}><Btn sec disabled={more} onClick={loadMore}>ดูเพิ่ม</Btn></div> : null}
+        </>
+      )}
+    </>
+  );
+}
+
+function VisitScreen({ ctx, vn }: { ctx: Ctx; vn: string }) {
+  const today = ctx.home.today!;
+  const [d, , err] = useLoad(() => ctx.api<VisitData>("visit", { subject: ctx.subject, vn }), [ctx.subject, vn]);
+  return (
+    <>
+      <Top title={d ? `ตรวจรักษา ${thShortDate(d.date, d.date).trim()} ${Number(d.date.slice(0, 4)) + 543}` : "ตรวจรักษา"} onBack={ctx.back} />
+      {!d ? <Loading err={err} /> : (
+        <>
+          <Card flat first style={{ padding: "2px 16px" }}>
+            <div className={s.rows}>
+              {d.time ? <div className={s.kv}><span>เวลา</span><b>{d.time}</b></div> : null}
+              {d.doctor ? <div className={s.kv}><span>แพทย์</span><b>{d.doctor}</b></div> : null}
+              {d.diagnosis ? <div className={s.kv}><span>การวินิจฉัย</span><b>{d.diagnosis}</b></div> : null}
+              {d.bp ? <div className={s.kv}><span>ความดัน</span><b>{d.bp} วัดที่คลินิก</b></div> : null}
+              {!d.time && !d.doctor && !d.diagnosis && !d.bp ? <div className={s.kv}><span>วันที่</span><b>{thLongDate(d.date)}</b></div> : null}
+            </div>
+          </Card>
+          {d.drugs.length ? (
+            <Card style={{ paddingBottom: 4 }}>
+              <CHead n="pill" tone="med" title="ยาที่ได้รับ" right={<button type="button" className={s.link} onClick={() => ctx.push({ n: "meds" })}>ไปที่ยาของฉัน</button>} />
+              <div className={s.rows} style={{ marginTop: 4 }}>{d.drugs.map((x) => <div key={x.id} className={s.drug}><b>{x.name}</b><span className={`${s.sm} ${s.muted}`}>{x.usage}</span></div>)}</div>
+            </Card>
+          ) : null}
+          {d.labs.length || d.appointment ? (
+            <Card flat>
+              <div className={s.rows}>
+                {d.labs.map((l) => (
+                  <button key={l.id} type="button" className={s.rowlink} onClick={() => ctx.push({ n: "lab", id: l.id })}>
+                    <Tile n="flask" tone="lab" /><span className={s.grow}><b>ผลตรวจเลือด</b><small>ส่งตรวจ {thShortDate(l.date, today)}</small></span><Icon n="chev" color="var(--q)" />
+                  </button>
+                ))}
+                {d.appointment ? (
+                  <div className={s.rowlink} style={{ cursor: "default" }}>
+                    <Tile n="cal" tone="clinic" /><span className={s.grow}><b>นัดครั้งต่อไป</b><small>{d.appointment.purpose ? `${d.appointment.purpose} ` : ""}{WD[weekdayOf(d.appointment.date)]} {thShortDate(d.appointment.date, today)} {d.appointment.time}</small></span>
+                  </div>
+                ) : null}
+              </div>
+            </Card>
+          ) : null}
+        </>
+      )}
+    </>
+  );
+}
+
+function LabScreen({ ctx, id }: { ctx: Ctx; id: string }) {
+  const today = ctx.home.today!;
+  const [d, , err] = useLoad(() => ctx.api<LabData>("lab", { subject: ctx.subject, id }), [ctx.subject, id]);
+  const [opening, setOpening] = useState(false);
+  const pdf = async () => {
+    setOpening(true);
+    try {
+      if (ctx.demo) { ctx.flash("ตัวอย่าง: เปิด PDF"); setOpening(false); return; }
+      const idToken = ctx.liff?.getIDToken();
+      const r = await fetch("/api/lab-results/view", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, idToken }) });
+      const j = (await r.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!r.ok || !j.url) throw new Error(j.error ?? "เปิดไฟล์ไม่สำเร็จ ลองใหม่อีกครั้ง");
+      if (ctx.liff?.isInClient()) ctx.liff.openWindow({ url: j.url, external: true }); else window.open(j.url, "_blank");
+    } catch (e) { ctx.fail(e); }
+    setOpening(false);
+  };
+  const lv = { ok: ["var(--ok)", "ปกติ"], high: ["var(--wa)", "สูง"], low: ["var(--wa)", "ต่ำ"] } as const;
+  const watch = d?.values.filter((v) => v.level !== "ok") ?? [];
+  const normal = d?.values.filter((v) => v.level === "ok") ?? [];
+  const row = (v: LabData["values"][number]) => (
+    <div key={v.name} className={s.labrow}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}><span style={{ flex: 1, fontWeight: 600 }}>{v.name}</span><span className={s.num} style={{ fontSize: 20, fontWeight: 600 }}>{v.value}</span><span className={`${s.xs} ${s.muted}`} style={{ width: 48 }}>{v.unit}</span></div>
+      <div className={`${s.xs} ${s.muted}`} style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}><span>ค่าปกติ {v.ref}</span><Status label={lv[v.level][1]} color={lv[v.level][0]} /></div>
+    </div>
+  );
+  return (
+    <>
+      <Top title="ผลตรวจเลือด" onBack={ctx.back} right={<button type="button" className={s.pill} disabled={opening} onClick={pdf}>ดู PDF</button>} />
+      {!d ? <Loading err={err} /> : (
+        <>
+          <Card first>
+            <CHead n="flask" tone="lab" title={thLongDate(d.resultDate)} />
+            <div className={`${s.sm} ${s.muted}`} style={{ margin: "4px 0 0 42px" }}>{d.lab}{d.orderDate ? ` ส่งตรวจ ${thShortDate(d.orderDate, today)}` : ""}</div>
+          </Card>
+          {d.values.length ? (
+            <>
+              {watch.length ? <><div className={s.label}>ต้องดู {watch.length} รายการ</div><Card flat mt8><div className={s.rows}>{watch.map(row)}</div></Card></> : null}
+              {normal.length ? <><div className={s.label}>ปกติ {normal.length} รายการ</div><Card flat mt8><div className={s.rows}>{normal.map(row)}</div></Card></> : null}
+            </>
+          ) : (
+            <Card>
+              <div className={s.sm} style={{ lineHeight: 1.6, marginBottom: 12 }}>ดูผลฉบับเต็มได้ในไฟล์ PDF มีข้อสงสัยเกี่ยวกับผล ทักแชทถามคลินิกได้เลย</div>
+              <Btn disabled={opening} onClick={pdf}>ดูผล PDF</Btn>
+            </Card>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// วัคซีน
+// ---------------------------------------------------------------------------
+function VaccinesScreen({ ctx }: { ctx: Ctx }) {
+  const [d, , err] = useLoad(() => ctx.api<VaxData>("vaccines", { subject: ctx.subject }), [ctx.subject]);
+  const today = d?.today ?? ctx.home.today!;
+  return (
+    <>
+      <Top title="วัคซีน" onBack={ctx.back} right={<button type="button" aria-label="เพิ่มวัคซีน" className={`${s.iconBtn} ${s.edge}`} onClick={() => ctx.push({ n: "vaccineAdd" })}><Icon n="plus" size={24} color="var(--lk)" w={2.2} /></button>} />
+      {!d ? <Loading err={err} /> : (
+        <>
+          {d.next ? (
+            <div className={s.banner} style={{ margin: "4px 16px 0", padding: "14px 16px", background: "var(--vacT)" }}>
+              <Tile n="bell" tone="vac" size={40} icon={20} bg="var(--c)" />
+              <span><b style={{ display: "block", fontWeight: 600 }}>{d.next.name} เข็ม {d.next.doseNo}</b><span className={`${s.sm} ${s.muted}`}>{WD[weekdayOf(d.next.due)]} {thShortDate(d.next.due, today)} อีก {Math.round((Date.parse(d.next.due) - Date.parse(today)) / 86400_000)} วัน</span></span>
+            </div>
+          ) : null}
+          {!d.groups.length ? <div className={s.empty}>ยังไม่มีวัคซีนในสมุด<br />วัคซีนที่ฉีดที่คลินิกจะขึ้นเอง</div> : d.groups.map((g) => {
+            const last = g.doses[g.doses.length - 1];
+            const total = Math.max(last.doseTotal ?? 0, g.doses.length + (last.nextDue ? 1 : 0));
+            const slots = Array.from({ length: Math.min(total, 6) }, (_, i) => g.doses[i] ?? null);
+            return (
+              <Card key={g.name}>
+                <div style={{ fontSize: 18, fontWeight: 600 }}>{g.name}</div>
+                <div className={s.doses}>
+                  {slots.map((v, i) => {
+                    const next = !v && i === g.doses.length && last.nextDue;
+                    return (
+                      <div key={i}>
+                        <i style={v ? { background: "var(--vac)" } : next ? { background: "var(--vacT)", border: "1.5px dashed var(--vac)" } : { background: "var(--l)" }} />
+                        <b>เข็ม {i + 1}</b>
+                        <span className={`${s.xs} ${s.muted}`}>{v ? thShortDate(v.givenOn, today) : next ? thShortDate(last.nextDue!, today) : ""}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className={s.vsrc}><span>{last.place ?? ""}</span><span>{last.source === "clinic" ? "คลินิกบันทึก" : "บันทึกเอง"}</span></div>
+              </Card>
+            );
+          })}
+        </>
+      )}
+    </>
+  );
+}
+
+function VaccineAdd({ ctx }: { ctx: Ctx }) {
+  const today = ctx.home.today!;
+  const [name, setName] = useState(""); const [doseNo, setDoseNo] = useState("1"); const [total, setTotal] = useState("");
+  const [given, setGiven] = useState(today); const [next, setNext] = useState(""); const [place, setPlace] = useState("");
+  const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setErr(null); setBusy(true);
+    try { await ctx.api("addVaccine", { subject: ctx.subject, name, doseNo: Number(doseNo), doseTotal: total ? Number(total) : null, givenOn: given, nextDue: next || null, place }); ctx.flash("บันทึกวัคซีนแล้ว"); ctx.back(); }
+    catch (e) { setErr(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ"); setBusy(false); }
+  };
+  return (
+    <>
+      <Top title="เพิ่มวัคซีน" onBack={ctx.back} />
+      <Card first>
+        <div className={s.form}>
+          <div className={s.field}><label htmlFor="vn">ชื่อวัคซีน</label><input id="vn" className={s.input} placeholder="เช่น ไข้หวัดใหญ่" value={name} onChange={(e) => setName(e.target.value)} /></div>
+          <div className={s.grid2}>
+            <div className={s.field}><label htmlFor="vd">เข็มที่</label><input id="vd" className={s.input} inputMode="numeric" value={doseNo} onChange={(e) => setDoseNo(e.target.value.replace(/\D/g, "").slice(0, 2))} /></div>
+            <div className={s.field}><label htmlFor="vt">ทั้งหมดกี่เข็ม</label><input id="vt" className={s.input} inputMode="numeric" placeholder="ไม่ทราบ" value={total} onChange={(e) => setTotal(e.target.value.replace(/\D/g, "").slice(0, 2))} /></div>
+          </div>
+          <div className={s.grid2}>
+            <DateField id="vg" label="วันที่ฉีด" value={given} max={today} onChange={(v) => setGiven(v || today)} />
+            <DateField id="vx" label="นัดเข็มถัดไป" value={next} min={given} onChange={setNext} />
+          </div>
+          <div className={s.field}><label htmlFor="vp">สถานที่ฉีด</label><input id="vp" className={s.input} placeholder="เช่น โรงพยาบาลใกล้บ้าน" value={place} onChange={(e) => setPlace(e.target.value)} /></div>
+          {err ? <div className={s.err}>{err}</div> : null}
+        </div>
+      </Card>
+      <div className={s.bottom}><div><Btn disabled={busy || !name} onClick={save}>บันทึกวัคซีน</Btn></div></div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ฉัน
+// ---------------------------------------------------------------------------
+function MeScreen({ ctx }: { ctx: Ctx }) {
+  const h = ctx.home;
+  const switchTo = async (sub: string) => { try { await ctx.api("prefs", { activeSubject: sub }); await ctx.loadHome(sub); } catch (e) { ctx.fail(e); } };
+  return (
+    <>
+      <Top title="ฉัน" />
+      <div className={`${s.label} ${s.labelTight}`}>คนในครอบครัว</div>
+      <Card flat mt8>
+        <div className={s.rows}>
+          {h.people.map((p) => <PersonRow key={p.subject} p={p} current={p.subject === ctx.subject} onClick={() => switchTo(p.subject)} />)}
+          <AddFamilyRow onClick={() => ctx.push({ n: "familyAdd" })} />
+        </div>
+      </Card>
+      <div className={`${s.label} ${s.labelTight}`}>การตั้งค่า</div>
+      <Card flat mt8>
+        <div className={s.rows}>
+          <div className={s.setrow}><span><b>เตือนกินยาทาง LINE</b><span className={`${s.sm} ${s.muted}`}>ตามเวลาของยาแต่ละตัว</span></span><Switch on={h.prefs.reminders} label="เตือนกินยาทาง LINE" onChange={(v) => ctx.savePrefs({ reminders: v })} /></div>
+          <div className={s.setrow}><span><b>ขนาดตัวอักษร</b></span><div style={{ width: 170 }}><Seg items={[{ v: "normal", t: "ปกติ" }, { v: "large", t: "ใหญ่" }]} value={h.prefs.textSize} onChange={(v) => ctx.savePrefs({ textSize: v })} /></div></div>
+          <div style={{ padding: "10px 0 12px" }}><b style={{ display: "block", fontWeight: 600, marginBottom: 8 }}>โหมดหน้าจอ</b><Seg items={[{ v: "system", t: "ตามเครื่อง" }, { v: "light", t: "สว่าง" }, { v: "dark", t: "มืด" }]} value={h.prefs.theme} onChange={(v) => ctx.savePrefs({ theme: v })} /></div>
+        </div>
+      </Card>
+      <Card flat>
+        <div className={s.rows}>
+          <button type="button" className={s.rowlink} style={{ minHeight: 58 }} onClick={() => ctx.setSheet("profile")}><span className={s.grow}><b>ข้อมูลส่วนตัว</b><small>ชื่อ HN</small></span><Icon n="chev" color="var(--q)" /></button>
+          <a className={s.rowlink} style={{ minHeight: 58 }} href="/legal/privacy.html" target="_blank" rel="noreferrer"><span className={s.grow}><b>การยินยอมข้อมูล</b><small>นโยบายความเป็นส่วนตัว</small></span><Icon n="chev" color="var(--q)" /></a>
+        </div>
+      </Card>
+    </>
+  );
+}
+
+function FamilyAdd({ ctx }: { ctx: Ctx }) {
+  const [name, setName] = useState(""); const [rel, setRel] = useState<"child" | "parent" | "spouse" | "other">("child"); const [birth, setBirth] = useState("");
+  const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setErr(null); setBusy(true);
+    try { const { subject } = await ctx.api<{ subject: string }>("addPerson", { name, relation: rel, birthDate: birth || null }); await ctx.api("prefs", { activeSubject: subject }); await ctx.loadHome(subject); ctx.flash("เพิ่มแล้ว"); ctx.back(); }
+    catch (e) { setErr(e instanceof Error ? e.message : "เพิ่มไม่สำเร็จ"); setBusy(false); }
+  };
+  return (
+    <>
+      <Top title="เพิ่มคนในครอบครัว" onBack={ctx.back} />
+      <Card first>
+        <CHead n="steth" tone="clinic" title="เคยมาคลินิกแล้ว" />
+        <div style={{ fontSize: 16, lineHeight: 1.6, marginTop: 8 }}>ให้เจ้าหน้าที่ผูกให้ที่เคาน์เตอร์คลินิก<br />ลูก: นำสูติบัตรมาแสดง<br />ผู้ใหญ่: เจ้าตัวต้องยินยอม<br />ผูกแล้ว ข้อมูลจากคลินิกจะขึ้นในสมุดทันที</div>
+      </Card>
+      <Card>
+        <CHead n="user" tone="med" title="ยังไม่เคยมาคลินิก" />
+        <div className={s.form} style={{ marginTop: 12 }}>
+          <div className={s.field}><label htmlFor="fn">ชื่อ-นามสกุล</label><input id="fn" className={s.input} placeholder="เช่น ด.ญ.ใบเตย รักดี" value={name} onChange={(e) => setName(e.target.value)} /></div>
+          <div><span className={s.flabel}>ความสัมพันธ์</span><Seg items={[{ v: "child", t: "ลูก" }, { v: "parent", t: "พ่อแม่" }, { v: "spouse", t: "คู่สมรส" }, { v: "other", t: "อื่นๆ" }]} value={rel} onChange={setRel} /></div>
+          <DateField id="fd" label="วันเกิด" value={birth} onChange={setBirth} placeholder="วว/ดด/ปปปป" />
+          {err ? <div className={s.err}>{err}</div> : null}
+        </div>
+      </Card>
+      <div className={s.bottom}><div><Btn disabled={busy || !name.trim()} onClick={save}>เพิ่ม</Btn></div></div>
+    </>
+  );
+}

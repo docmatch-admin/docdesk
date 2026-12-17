@@ -1,0 +1,44 @@
+import { NextResponse } from "next/server";
+import {
+  HbError, addMed, addPerson, addVaccine, addVital, deleteVital, historyData, homeData, labData, lineUserFromToken, markDose, medsData,
+  startBook, updateMed, updatePrefs, vaccinesData, visitData, vitalsData,
+} from "@/lib/health-book-store";
+
+export const runtime = "nodejs";
+
+/**
+ * สมุดสุขภาพ (หน้า LIFF /health): POST { action, idToken, ...ค่าของ action }
+ * ทุก action ตรวจ LINE ID token ก่อน แล้วตรวจว่าคนที่ขอดูอยู่ในบัญชี LINE นี้ (ใน store)
+ */
+const ACTIONS: Record<string, (userId: string, b: Record<string, unknown>) => Promise<unknown>> = {
+  home: (u, b) => homeData(u, b.subject),
+  start: (u, b) => startBook(u, b.displayName),
+  prefs: (u, b) => updatePrefs(u, b),
+  addPerson: (u, b) => addPerson(u, b),
+  meds: (u, b) => medsData(u, b.subject),
+  addMed: (u, b) => addMed(u, b),
+  updateMed: (u, b) => updateMed(u, b),
+  dose: (u, b) => markDose(u, b),
+  vitals: (u, b) => vitalsData(u, b.subject, b.kind),
+  addVital: (u, b) => addVital(u, b),
+  deleteVital: (u, b) => deleteVital(u, b),
+  vaccines: (u, b) => vaccinesData(u, b.subject),
+  addVaccine: (u, b) => addVaccine(u, b),
+  history: (u, b) => historyData(u, b.subject, b.kind, b.before),
+  visit: (u, b) => visitData(u, b.subject, b.vn),
+  lab: (u, b) => labData(u, b.subject, b.id),
+};
+
+export async function POST(req: Request) {
+  const b = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const fn = b && typeof b.action === "string" ? ACTIONS[b.action] : undefined;
+  if (!b || !fn) return NextResponse.json({ error: "bad request" }, { status: 400 });
+  try {
+    const userId = await lineUserFromToken(b.idToken);
+    return NextResponse.json(await fn(userId, b), { headers: { "Cache-Control": "no-store" } });
+  } catch (e) {
+    if (e instanceof HbError) return NextResponse.json({ error: e.message }, { status: e.status });
+    console.error("health-book", b.action, e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง" }, { status: 500 });
+  }
+}

@@ -1,0 +1,104 @@
+/** ข้อมูลตัวอย่างของหน้า /health?demo=1 (ใช้ตอนพัฒนาเท่านั้น ไม่มีใน production) */
+import { bpLevel, daySlots, levelLabel, normalizeDrugName, sugarLevel, type LogLite, type MedLite } from "@/lib/health-book-rules";
+
+const TZ = "Asia/Bangkok";
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const clock = () => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
+const add = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
+const at = (d: string, t: string) => new Date(`${d}T${t}:00+07:00`).toISOString();
+
+const T = today();
+const people = [
+  { subject: "hn:000005077", name: "สมใจ รักดี", sub: "ฉัน HN 5077", hn: "000005077", initial: "ส", self: true, relation: "self" },
+  { subject: "hn:000005210", name: "ด.ช.ภูมิ รักดี", sub: "ครอบครัว HN 5210", hn: "000005210", initial: "ภ", self: false, relation: "other" },
+  { subject: "p:00000000-0000-0000-0000-000000000001", name: "ด.ญ.ใบเตย รักดี", sub: "ลูก บันทึกเอง", hn: null, initial: "บ", self: false, relation: "child" },
+];
+let prefs = { activeSubject: people[0].subject, homeCards: [{ id: "meds", on: true }, { id: "bp", on: true }, { id: "sugar", on: true }, { id: "vaccine", on: true }], textSize: "large", theme: "system", reminders: true };
+type M = MedLite & { source: "clinic" | "self"; remind: boolean; subject: string };
+const meds: M[] = [
+  { id: "m1", subject: people[0].subject, name: "METFORMIN 500 MG", dose: "1 เม็ด", times: ["08:00", "12:00", "18:00"], meal: "after", start_date: add(T, -30), end_date: null, active: true, source: "clinic", remind: true },
+  { id: "m2", subject: people[0].subject, name: "AMLODIPINE 5 MG", dose: "1 เม็ด", times: ["12:00"], meal: "after", start_date: add(T, -30), end_date: null, active: true, source: "clinic", remind: true },
+  { id: "m3", subject: people[0].subject, name: "วิตามินดี 1,000 IU", dose: "1 เม็ด", times: ["08:00"], meal: "after", start_date: add(T, -30), end_date: null, active: true, source: "self", remind: false },
+];
+const logs: LogLite[] = [
+  { med_id: "m1", slot: "08:00", taken_at: at(T, "08:06") }, { med_id: "m3", slot: "08:00", taken_at: at(T, "08:06") }, { med_id: "m1", slot: "12:00", taken_at: at(T, "12:04") },
+];
+type V = { id: string; subject: string; kind: "bp" | "sugar"; sys: number | null; dia: number | null; pulse: number | null; glucose: number | null; meal: "before" | "after" | null; measured_at: string; source: "self" | "clinic" };
+const vitals: V[] = [];
+[[132, 84], [138, 88], [129, 80], [141, 90], [127, 79], [130, 83], [128, 82]].forEach(([s, d], i) => vitals.push({ id: `b${i}`, subject: people[0].subject, kind: "bp", sys: s, dia: d, pulse: 76, glucose: null, meal: null, measured_at: at(add(T, i - 6), i === 6 ? "07:40" : "20:10"), source: "self" }));
+[104, 118, 98, 126, 109, 115, 112].forEach((g, i) => vitals.push({ id: `sb${i}`, subject: people[0].subject, kind: "sugar", sys: null, dia: null, pulse: null, glucose: g, meal: "before", measured_at: at(add(T, i - 6), "07:35"), source: "self" }));
+[142, 168, 151, 192, 158, 147, 165].forEach((g, i) => vitals.push({ id: `sa${i}`, subject: people[0].subject, kind: "sugar", sys: null, dia: null, pulse: null, glucose: g, meal: "after", measured_at: at(add(T, i - 7), "20:00"), source: "self" }));
+type Vx = { id: string; subject: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic" | "self" };
+const vax: Vx[] = [
+  { id: "v1", subject: people[0].subject, name: "พิษสุนัขบ้า (ป้องกันล่วงหน้า)", doseNo: 1, doseTotal: 3, givenOn: add(T, -106), nextDue: add(T, -99), place: "แฮปปี้เวลล์ คลินิก", source: "clinic" },
+  { id: "v2", subject: people[0].subject, name: "พิษสุนัขบ้า (ป้องกันล่วงหน้า)", doseNo: 2, doseTotal: 3, givenOn: add(T, -99), nextDue: add(T, 5), place: "แฮปปี้เวลล์ คลินิก", source: "clinic" },
+  { id: "v3", subject: people[0].subject, name: "ไข้หวัดใหญ่", doseNo: 1, doseTotal: 2, givenOn: add(T, -32), nextDue: null, place: "แฮปปี้เวลล์ คลินิก", source: "clinic" },
+  { id: "v4", subject: people[0].subject, name: "บาดทะยัก-คอตีบ", doseNo: 1, doseTotal: 1, givenOn: "2022-03-10", nextDue: null, place: "โรงพยาบาลใกล้บ้าน", source: "self" },
+];
+
+const view = (v: V) => {
+  const level = v.kind === "bp" ? bpLevel(v.sys!, v.dia!, v.source) : sugarLevel(v.glucose!, v.meal);
+  return { id: v.id, kind: v.kind, sys: v.sys, dia: v.dia, pulse: v.pulse, glucose: v.glucose, meal: v.meal, at: v.measured_at, source: v.source, level, label: levelLabel(v.kind, level), mine: true };
+};
+const medsOf = (sub: string) => meds.filter((m) => m.subject === sub && m.active);
+const slotsOf = (sub: string) => daySlots(medsOf(sub), logs.filter((l) => medsOf(sub).some((m) => m.id === l.med_id)), today(), clock());
+const thresholds = { bpHome: { highSys: 135, highDia: 85 }, sugar: { low: 70, beforeMax: 130, afterMax: 180 } };
+const medsData = (sub: string) => ({ subject: sub, today: today(), clock: clock(), slots: slotsOf(sub), meds: medsOf(sub).map((m) => ({ id: m.id, name: m.name, dose: m.dose, times: m.times, meal: m.meal, startDate: m.start_date, endDate: m.end_date, source: m.source, remind: m.remind, dueToday: true })) });
+const vitalsData = (sub: string, kind: "bp" | "sugar") => {
+  const all = vitals.filter((v) => v.subject === sub && v.kind === kind).sort((a, b) => a.measured_at.localeCompare(b.measured_at));
+  return { subject: sub, kind, thresholds, week: all.filter((v) => v.measured_at >= at(add(T, -7), "00:00")).map(view), recent: [...all].reverse().slice(0, 20).map(view) };
+};
+const vaxData = (sub: string) => {
+  const list = vax.filter((v) => v.subject === sub);
+  const g = new Map<string, typeof list>();
+  for (const v of list) (g.get(v.name) ?? g.set(v.name, []).get(v.name)!).push(v);
+  const nx = list.find((v) => v.nextDue && v.nextDue >= today());
+  return { subject: sub, today: today(), next: nx ? { name: nx.name.replace(/ \(.*\)/, ""), doseNo: nx.doseNo + 1, due: nx.nextDue! } : null, groups: [...g].map(([name, doses]) => ({ name, doses })) };
+};
+
+export async function demoApi(action: string, b: Record<string, unknown>): Promise<unknown> {
+  await new Promise((r) => setTimeout(r, 120));
+  const sub = (typeof b.subject === "string" ? b.subject : prefs.activeSubject) as string;
+  switch (action) {
+    case "home": {
+      const active = people.find((p) => p.subject === sub) ?? people[0];
+      const sl = slotsOf(active.subject);
+      const last = (k: "bp" | "sugar") => { const r = vitals.filter((v) => v.subject === active.subject && v.kind === k).sort((a, c) => c.measured_at.localeCompare(a.measured_at))[0]; return r ? view(r) : null; };
+      const vd = vaxData(active.subject);
+      return { people, prefs, active, isNew: false, today: today(), clock: clock(), slots: sl, takenCount: 0, doseCount: 0, hasMeds: medsOf(active.subject).length > 0, bp: last("bp"), sugar: last("sugar"), vaccine: vd.next };
+    }
+    case "prefs": prefs = { ...prefs, ...Object.fromEntries(Object.entries(b).filter(([k]) => ["homeCards", "textSize", "theme", "reminders", "activeSubject"].includes(k))) } as typeof prefs; return prefs;
+    case "meds": return medsData(sub);
+    case "dose": {
+      const i = logs.findIndex((l) => l.med_id === b.medId && l.slot === b.slot);
+      if (b.taken === false) { if (i >= 0) logs.splice(i, 1); } else if (i < 0) logs.push({ med_id: b.medId as string, slot: b.slot as string, taken_at: new Date().toISOString() });
+      return medsData(meds.find((m) => m.id === b.medId)!.subject);
+    }
+    case "updateMed": { const m = meds.find((x) => x.id === b.medId); if (m && typeof b.remind === "boolean") m.remind = b.remind; return { ok: true }; }
+    case "addMed": meds.push({ id: `m${meds.length + 1}`, subject: sub, name: normalizeDrugName(String(b.name)), dose: (b.dose as string) || null, times: b.times as string[], meal: b.meal as "after", start_date: b.startDate as string, end_date: (b.endDate as string) || null, active: true, source: "self", remind: !!b.remind }); return { id: "x" };
+    case "vitals": return vitalsData(sub, b.kind === "sugar" ? "sugar" : "bp");
+    case "addVital": {
+      const k = b.kind === "sugar" ? "sugar" : "bp";
+      vitals.push({ id: `n${vitals.length}`, subject: sub, kind: k, sys: k === "bp" ? Number(b.sys) : null, dia: k === "bp" ? Number(b.dia) : null, pulse: b.pulse ? Number(b.pulse) : null, glucose: k === "sugar" ? Number(b.glucose) : null, meal: k === "sugar" ? (b.meal as "before") : null, measured_at: (b.at as string) ?? new Date().toISOString(), source: "self" });
+      return vitalsData(sub, k);
+    }
+    case "vaccines": return vaxData(sub);
+    case "addVaccine": vax.push({ id: `v${vax.length + 1}`, subject: sub, name: String(b.name), doseNo: Number(b.doseNo) || 1, doseTotal: (b.doseTotal as number) ?? null, givenOn: String(b.givenOn), nextDue: (b.nextDue as string) ?? null, place: (b.place as string) || null, source: "self" }); return vaxData(sub);
+    case "history":
+      if (b.before) return { subject: sub, kind: "all", items: [], nextBefore: null, appointment: null };
+      return {
+        subject: sub, kind: b.kind ?? "all", nextBefore: null, appointment: { date: add(T, 9), time: "09:00", purpose: "ฟังผลเลือด" },
+        items: [
+          { kind: "lab", id: "lab1", date: add(T, -1), title: "ผลตรวจเลือด", sub: "Bangkok Medical Lab", flag: null },
+          { kind: "visit", id: "691215094200", date: add(T, -2), title: "ตรวจรักษา", sub: "นพ.วิทยา ใจดี ยา 2 รายการ", flag: null },
+          { kind: "vaccine", id: "v3", date: add(T, -32), title: "วัคซีนไข้หวัดใหญ่ เข็ม 1", sub: "แฮปปี้เวลล์ คลินิก", flag: null },
+          { kind: "visit", id: "691102090000", date: add(T, -45), title: "ตรวจรักษา", sub: "พญ.สุดา ยา 3 รายการ", flag: null },
+        ].filter((i) => b.kind === "all" || !b.kind || i.kind === b.kind),
+      };
+    case "visit": return { vn: b.vn, date: add(T, -2), time: "09:42", doctor: "นพ.วิทยา ใจดี", diagnosis: "คออักเสบ (Acute pharyngitis)", bp: "126/80", drugs: [{ id: "d1", name: "AMOXICILLIN 500 MG", usage: "1 เม็ด วันละ 3 ครั้ง หลังอาหาร" }, { id: "d2", name: "PARACETAMOL 500 MG", usage: "1 เม็ด เวลาปวดหรือมีไข้" }], labs: [{ id: "lab1", date: add(T, -2) }], appointment: { date: add(T, 9), time: "09:00", purpose: "ฟังผลเลือด" } };
+    case "lab": return { id: b.id, orderDate: add(T, -2), resultDate: add(T, -1), lab: "Bangkok Medical Lab", values: [{ name: "น้ำตาล (FBS)", value: 118, unit: "mg/dL", ref: "70–100", level: "high" }, { name: "LDL Cholesterol", value: 162, unit: "mg/dL", ref: "น้อยกว่า 130", level: "high" }, { name: "Creatinine", value: 0.9, unit: "mg/dL", ref: "0.6–1.2", level: "ok" }] };
+    case "addPerson": return { subject: people[2].subject };
+    case "start": return { subject: people[0].subject };
+  }
+  throw new Error("demo: " + action);
+}
