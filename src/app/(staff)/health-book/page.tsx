@@ -3,9 +3,9 @@ import { getStaffContext } from "@/lib/auth";
 import { HealthBookListClient } from "./list-client";
 
 /** สมุดสุขภาพ: ทุก role (ห้องยาบันทึกยาได้) */
-export default async function HealthBookPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+export default async function HealthBookPage({ searchParams }: { searchParams: Promise<{ tab?: string; page?: string; q?: string; sort?: string; dir?: string; date?: string }> }) {
   const me = await getStaffContext();
   if (!me) redirect("/login");
   const sp = await searchParams;
-  return <HealthBookListClient initialTab={sp.tab ?? null} canChat={me.role !== "pharmacy"} />;
+  return <HealthBookListClient initialTab={sp.tab ?? null} initial={{ page: sp.page, q: sp.q, sort: sp.sort, dir: sp.dir, date: sp.date }} canChat={me.role !== "pharmacy"} />;
 }

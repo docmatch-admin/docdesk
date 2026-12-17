@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "../../icons";
 import { shortHn, type Thresholds } from "@/lib/health-book-rules";
@@ -56,9 +57,9 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
   if (!book) {
     return (
       <div className="page hb-page">
-        <header className="m-page-head with-back hb-mhead"><Link href="/health-book" className="m-back" aria-label="กลับ"><Icon name="chevronLeft" size={22} /></Link><h1>สมุดสุขภาพ</h1></header>
+        <header className="m-page-head with-back hb-mhead"><BackLink className="m-back" label="กลับ"><Icon name="chevronLeft" size={22} /></BackLink><h1>สมุดสุขภาพ</h1></header>
         <div className="hb-wrap">
-          <Link href="/health-book" className="hb-back hb-dhead"><Icon name="chevronLeft" size={16} />สมุดสุขภาพ</Link>
+          <BackLink className="hb-back hb-dhead"><Icon name="chevronLeft" size={16} />สมุดสุขภาพ</BackLink>
           <p className={failed ? "error" : "muted"}>{failed ?? "กำลังโหลด…"}</p>
         </div>
       </div>
@@ -86,10 +87,10 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
 
   return (
     <div className="page hb-page" style={{ maxWidth: 1200 }}>
-      <header className="m-page-head with-back hb-mhead"><Link href="/health-book" className="m-back" aria-label="กลับ"><Icon name="chevronLeft" size={22} /></Link><h1>{book.name}</h1></header>
+      <header className="m-page-head with-back hb-mhead"><BackLink className="m-back" label="กลับ"><Icon name="chevronLeft" size={22} /></BackLink><h1>{book.name}</h1></header>
       <div className="hb-wrap">
         <div className="hb-dhead">
-          <Link href="/health-book" className="hb-back"><Icon name="chevronLeft" size={16} />สมุดสุขภาพ</Link>
+          <BackLink className="hb-back"><Icon name="chevronLeft" size={16} />สมุดสุขภาพ</BackLink>
           <div className="hb-head">
             <div style={{ flex: 1, minWidth: 0 }}>
               <h1>{book.name} <span className="muted">{subtitle}</span></h1>
@@ -566,4 +567,17 @@ function HeightEdit({ hn, body, onSaved }: { hn: string; body: PatientBook["body
       {err && <span className="small" style={{ color: "var(--danger-ink)" }} role="alert">{err}</span>}
     </form>
   );
+}
+
+/** กลับไปหน้าก่อนหน้าจริง ๆ (รายการที่มาจากแท็บ/หน้า/ค้นหา/เรียงอะไรก็ได้ตามเดิม) · เข้ามาตรง ๆ ไม่มีหน้าก่อนหน้า = ไปรายการสมุดสุขภาพ */
+function BackLink({ className, label, children }: { className: string; label?: string; children: React.ReactNode }) {
+  const router = useRouter();
+  const back = (e: React.MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    // รายการบันทึกไว้ว่าเปิดสมุดหน้านี้มาจากรายการ (document.referrer ไม่อัปเดตเมื่อเปลี่ยนหน้าในแอป จึงใช้ไม่ได้)
+    let fromList = false;
+    try { fromList = sessionStorage.getItem("hb-from-list") === location.pathname; } catch { /* ไม่มี storage */ }
+    if (fromList && window.history.length > 1) { e.preventDefault(); router.back(); }
+  };
+  return <Link href="/health-book" className={className} aria-label={label} onClick={back}>{children}</Link>;
 }

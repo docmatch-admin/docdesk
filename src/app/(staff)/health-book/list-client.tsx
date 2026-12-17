@@ -8,7 +8,7 @@ import { AvatarImg } from "../avatar-img";
 import { RELATION_OF, SelfDrawer } from "./self-drawer";
 import { LabPager } from "../lab-results/lab-results-client";
 import { bangkokToday } from "@/lib/appointment-rules";
-import { HB_PAGE_SIZE, HB_SORT_DEFAULT_DIR, HB_STAFF_TABS, rowsThatFit, type HbSort, parseHbTab, reviewClass, reviewLabel, thDateShort, whenShort, type HbStaffTab, type VisitReview } from "@/lib/health-book-staff-rules";
+import { HB_PAGE_SIZE, HB_SORT_DEFAULT_DIR, HB_STAFF_TABS, parseHbSort, rowsThatFit, type HbSort, parseHbTab, reviewClass, reviewLabel, thDateShort, whenShort, type HbStaffTab, type VisitReview } from "@/lib/health-book-staff-rules";
 import { shortHn } from "@/lib/health-book-rules";
 
 interface Summary { waitToday: number; vaccines7: number; users: number }
@@ -22,18 +22,29 @@ type Row = WaitRow | VaxRow | SelfRow | AllRow;
 const HEAD_H = 31, ROW_H = 37;
 const hhmm = (t: string | null) => (t ?? "").slice(0, 5);
 
-export function HealthBookListClient({ initialTab, canChat = true }: { initialTab: string | null; canChat?: boolean }) {
+/** สัดส่วนความกว้างคอลัมน์ต่อแท็บ (table-layout: fixed) ให้ช่องไม่ขยับเมื่อเปลี่ยนหน้า · #, ...คอลัมน์, ปุ่มทำรายการ */
+const COL_WIDTHS: Record<HbStaffTab, number[]> = {
+  wait: [4, 22, 11, 16, 22, 13, 12],
+  vaccine: [4, 28, 28, 15, 15, 10],
+  self: [4, 24, 16, 14, 17, 13, 12],
+  all: [4, 22, 10, 22, 10, 14, 10, 8],
+};
+export interface ListInitial { page?: string; q?: string; sort?: string; dir?: string; date?: string }
+
+export function HealthBookListClient({ initialTab, initial = {}, canChat = true }: { initialTab: string | null; initial?: ListInitial; canChat?: boolean }) {
   const router = useRouter();
   const today = bangkokToday();
   const [tab, setTab] = useState<HbStaffTab>(parseHbTab(initialTab));
-  const [q, setQ] = useState("");
-  const [qd, setQd] = useState("");
-  const [date, setDate] = useState(today);
+  // สถานะรายการอยู่ใน URL (tab/page/q/sort/dir/date) เพื่อกด "กลับ" จากสมุดรายคนแล้วได้หน้าเดิมจริง ๆ
+  const [q, setQ] = useState(initial.q ?? "");
+  const [qd, setQd] = useState(initial.q ?? "");
+  const [date, setDate] = useState(/^\d{4}-\d{2}-\d{2}$/.test(initial.date ?? "") && (initial.date as string) <= today ? (initial.date as string) : today);
   const [page, setPage] = useState(1);
+  const restorePage = useRef<number | null>(Number.isInteger(Number(initial.page)) && Number(initial.page) > 1 ? Number(initial.page) : null);
   const [rows, setRows] = useState<Row[]>([]);
   const [selfOpen, setSelfOpen] = useState<string | null>(null);
   // แท็บคนไข้ทั้งหมด: กดหัวคอลัมน์เรียง · กดซ้ำกลับทิศ
-  const [sort, setSort] = useState<{ by: HbSort; dir: "asc" | "desc" }>({ by: "active", dir: "desc" });
+  const [sort, setSort] = useState<{ by: HbSort; dir: "asc" | "desc" }>(() => { const by = parseHbSort(initial.sort); return { by, dir: initial.dir === "asc" || initial.dir === "desc" ? initial.dir : HB_SORT_DEFAULT_DIR[by] }; });
   const pickSort = (by: HbSort) => setSort((cur) => (cur.by === by ? { by, dir: cur.dir === "asc" ? "desc" : "asc" } : { by, dir: HB_SORT_DEFAULT_DIR[by] }));
   // แถวที่แสดงอยู่มาจากแท็บไหน (ระหว่างโหลดแท็บใหม่ แถวเดิมยังวาดด้วยรูปแบบของแท็บเดิม)
   const [rowsTab, setRowsTab] = useState<HbStaffTab>(tab);
@@ -64,7 +75,21 @@ export function HealthBookListClient({ initialTab, canChat = true }: { initialTa
   }, []);
 
   useEffect(() => { const t = setTimeout(() => setQd(q), 300); return () => clearTimeout(t); }, [q]);
-  useEffect(() => { setPage(1); }, [tab, qd, date, size, sort]);
+  useEffect(() => {
+    // เปิดจาก URL ที่มี page: คืนหน้านั้นครั้งเดียวหลังวัดจำนวนแถวเสร็จ ที่เหลือเปลี่ยนตัวกรอง/ขนาด = กลับหน้า 1
+    if (restorePage.current !== null) { if (size !== null) { setPage(restorePage.current); restorePage.current = null; } return; }
+    setPage(1);
+  }, [tab, qd, date, size, sort]);
+  useEffect(() => {
+    if (restorePage.current !== null) return;
+    const url = new URL(window.location.href);
+    const set = (k: string, v: string | null) => { if (v) url.searchParams.set(k, v); else url.searchParams.delete(k); };
+    set("tab", tab); set("page", page > 1 ? String(page) : null); set("q", qd || null);
+    set("sort", tab === "all" && sort.by !== "active" ? sort.by : null);
+    set("dir", tab === "all" && sort.dir !== HB_SORT_DEFAULT_DIR[sort.by] ? sort.dir : null);
+    set("date", tab === "wait" && date !== today ? date : null);
+    if (url.href !== window.location.href) window.history.replaceState(null, "", url);
+  }, [tab, page, qd, sort, date, today]);
 
   const load = useCallback(async () => {
     if (size === null) return;
@@ -97,7 +122,11 @@ export function HealthBookListClient({ initialTab, canChat = true }: { initialTa
     url.searchParams.set("tab", t);
     window.history.replaceState(null, "", url);
   };
-  const open = (hn: string, vn?: string) => router.push(`/health-book/${shortHn(hn)}${vn ? `?vn=${encodeURIComponent(vn)}` : ""}`);
+  const open = (hn: string, vn?: string) => {
+    const path = `/health-book/${shortHn(hn)}`;
+    try { sessionStorage.setItem("hb-from-list", path); } catch { /* ไม่มี storage */ }
+    router.push(`${path}${vn ? `?vn=${encodeURIComponent(vn)}` : ""}`);
+  };
   const pageSize = size ?? HB_PAGE_SIZE;
   const startNo = (page - 1) * pageSize;
   const empty = !loading && !rows.length;
@@ -160,7 +189,8 @@ export function HealthBookListClient({ initialTab, canChat = true }: { initialTa
         {empty && <div className="muted small">{emptyText}</div>}
         {rows.length > 0 && (
           <div className="report-table-wrap">
-            <table className="report-table lab-table">
+            <table className="report-table lab-table hb-fixed">
+              <colgroup>{COL_WIDTHS[rowsTab].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
               <thead><Head tab={rowsTab} sort={sort} onSort={pickSort} /></thead>
               <tbody>{rows.map((r, i) => <DeskRow key={"vn" in r ? r.vn : "id" in r ? r.id : r.hn} r={r} tab={rowsTab} no={startNo + i + 1} today={today} onOpen={open} onSelf={setSelfOpen} />)}</tbody>
             </table>

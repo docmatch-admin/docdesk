@@ -2806,3 +2806,11 @@ button.lab-card { cursor: pointer; }
 
 .hb-height { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .hb-height input { height: 36px; width: 110px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; background: var(--card); color: var(--ink); font: inherit; box-sizing: border-box; }
+
+/* สมุดสุขภาพ: ความกว้างคอลัมน์คงที่ ไม่ขยับเมื่อเปลี่ยนหน้า/แท็บ (ความกว้างกำหนดด้วย colgroup) */
+@media (min-width: 900px) {
+  .lab-table.hb-fixed { table-layout: fixed; width: 100%; }
+  .lab-table.hb-fixed th, .lab-table.hb-fixed td { overflow-wrap: anywhere; }
+  .lab-table.hb-fixed td.lab-no-col, .lab-table.hb-fixed th.lab-no-col { width: auto; white-space: nowrap; }
+  .lab-table.hb-fixed td.hb-drugs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+}
