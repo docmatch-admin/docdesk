@@ -2271,7 +2271,8 @@ button.lab-card { cursor: pointer; }
 .appt-card-btn.danger { color: var(--danger-ink); }
 @media (max-width: 899px) { .appt-card-btn { height: 44px; border-radius: 10px; font-size: 14px; } .appt-side-title, .appt-side-add.link-btn { font-size: 13px; } }
 .lab-latest { border: 1px solid var(--line); border-radius: 12px; padding: 8px 8px 8px 12px; min-height: 48px; display: flex; flex-direction: row; align-items: center; gap: 8px; color: var(--ink); }
-.lab-latest-label { font-size: 12px; font-weight: 600; color: var(--muted-strong); }
+.lab-latest-wrap { display: flex; flex-direction: column; gap: 6px; }
+.lab-latest-wrap > h3 { margin: 0; font-size: 13px; color: var(--muted-strong); }
 .lab-latest-date { font-size: 14px; font-weight: 600; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lab-latest-pdf { flex-shrink: 0; min-height: 32px; border-radius: 8px; padding: 0 12px; font-size: 13px; font-weight: 600; }
 .lab-latest-status { font-size: 12px; color: var(--muted-strong); }
@@ -2279,8 +2280,6 @@ button.lab-card { cursor: pointer; }
 .lab-latest-status.failed { color: var(--danger-ink); }
 @media (max-width: 899px) {
   .lab-latest { flex-direction: row; align-items: center; gap: 6px; border: 0; background: var(--bg); border-radius: 10px; padding: 8px 10px; font-size: 13px; }
-  .lab-latest-label { font-size: 13px; font-weight: 400; color: var(--muted); }
-  .lab-latest-label::after { content: " ·"; }
   .lab-latest-date { flex: 1; min-width: 0; }
   .lab-latest-status { font-size: 13px; }
 }
@@ -2325,7 +2324,7 @@ button.lab-card { cursor: pointer; }
 .note-compose input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; font-size: 13px; }
 .note-send { width: 40px; height: 40px; flex: none; border: 0; border-radius: 8px; background: var(--accent-solid); color: var(--on-accent); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .note-send:disabled { opacity: .5; cursor: default; }
-.lab-latest { cursor: pointer; }
+.lab-latest { cursor: default; }
 .side-lock { display: none; }
 .head-hn { font-weight: 400; color: var(--muted-strong); }
 .head-sub-m, .m-assignee-row, .m-task-banner { display: none; }
@@ -2822,7 +2821,8 @@ button.lab-card { cursor: pointer; }
 .link-pop { position: fixed; z-index: 60; width: min(360px, calc(100vw - 16px)); max-height: min(70vh, 560px); overflow-y: auto; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 32px rgba(15, 27, 61, .18); padding: 14px; }
 .link-pop-body { display: flex; flex-direction: column; gap: 12px; }
 .link-pop-add { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
-.visit-history .hb-sum { font-size: 13px; color: var(--muted-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visit-fold-title { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.visit-fold { width: 22px; height: 22px; min-height: 22px; margin-left: -4px; padding: 0; border: 0 !important; background: none !important; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; }
 
 /* ระดับค่า 4 ระดับ (ฝั่งเจ้าหน้าที่) ตรงกับสมุดของคนไข้: สูงมาก แดงพื้นทึบ · สูง/ผิดปกติ ส้ม · ปกติ เขียว · ต่ำ ฟ้า */
 :root { --lv-vh: #c81e1e; --lv-vh-on: #fff; --lv-hi: #c2410c; --lv-hi-soft: #ffedd5; --lv-lo: #1d4ed8; --lv-lo-soft: #dbeafe; }

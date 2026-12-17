@@ -49,7 +49,7 @@ function VisitDrugs({ drugs }: { drugs: VisitDrug[] }) {
 /** "ประวัติที่คลินิก · มา N ครั้ง": ครั้งล่าสุด 1 ครั้ง กด "ดูทั้งหมด" ขยาย · ไม่มีประวัติ = ไม่แสดงกล่อง */
 export function VisitHistoryBlock({ history, blurred }: { history: VisitHistory | null; blurred: boolean }) {
   const [all, setAll] = useState(false);
-  // พับเก็บได้ (จำในเบราว์เซอร์ของเจ้าหน้าที่)
+  // พับเก็บได้ทั้งกล่อง (เนื้อหาข้างในเหมือนเดิมทุกอย่าง) · จำในเบราว์เซอร์ของเจ้าหน้าที่
   const [folded, setFolded] = useState(false);
   useEffect(() => { try { setFolded(localStorage.getItem("dd-visit-fold") === "1"); } catch {} }, []);
   const fold = () => { const n = !folded; setFolded(n); try { localStorage.setItem("dd-visit-fold", n ? "1" : "0"); } catch {} };
@@ -59,15 +59,18 @@ export function VisitHistoryBlock({ history, blurred }: { history: VisitHistory 
   return (
     <section className={`side-block visit-history ${blurred ? "sensitive-blur" : ""}`}>
       <div className="visit-head">
-        <button type="button" className="hb-fold" aria-expanded={!folded} aria-label={`${folded ? "ขยาย" : "พับเก็บ"} ประวัติที่คลินิก`} onClick={fold}>
-          <Icon name={folded ? "chevronRight" : "chevronDown"} size={16} /><h3>ประวัติที่คลินิก · มา {history.total} ครั้ง</h3>
-        </button>
+        <span className="visit-fold-title">
+          <button type="button" className="icon-btn visit-fold" aria-expanded={!folded} aria-label={`${folded ? "ขยาย" : "พับเก็บ"} ประวัติที่คลินิก`} onClick={fold}>
+            <Icon name={folded ? "chevronRight" : "chevronDown"} size={16} />
+          </button>
+          <h3>ประวัติที่คลินิก · มา {history.total} ครั้ง</h3>
+        </span>
         {!folded && history.visits.length > 1 && (
           <button type="button" className="link-btn" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "ย่อ" : `ดูทั้งหมด (${history.total} ครั้ง)`}</button>
         )}
       </div>
-      {folded && <div className="hb-sum">ล่าสุด {thaiShortDate(history.visits[0].date)}{history.visits[0].diagnosis ? ` · ${history.visits[0].diagnosis}` : ""}</div>}
-      <ul className="visit-list" hidden={folded}>
+      <div hidden={folded}>
+      <ul className="visit-list">
         {shown.map((v) => (
           <li key={v.vn}>
             <div className="visit-row"><b>{thaiShortDate(v.date)}</b>{v.doctor && <span className="muted">{v.doctor}</span>}</div>
@@ -76,7 +79,8 @@ export function VisitHistoryBlock({ history, blurred }: { history: VisitHistory 
           </li>
         ))}
       </ul>
-      {!folded && all && history.total > history.visits.length && <div className="muted small">แสดง {history.visits.length} ครั้งล่าสุด (เก็บย้อนหลัง 1 ปี)</div>}
+      {all && history.total > history.visits.length && <div className="muted small">แสดง {history.visits.length} ครั้งล่าสุด (เก็บย้อนหลัง 1 ปี)</div>}
+      </div>
     </section>
   );
 }
