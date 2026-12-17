@@ -193,3 +193,48 @@ test("คนไข้: เห็นเฉพาะที่ done · ค่าค
   assert.deepEqual(await store.patientLabValues(RID, "000000790", null), []);
   assert.equal(await store.watchCount(RID), 0);
 });
+
+// ---------------------------------------------------------------------------
+// แนวโน้ม (กราฟ)
+// ---------------------------------------------------------------------------
+function trendDb() {
+  const res = (id, d) => ({ id, patient_id: "000000790", order_datetime: d, created_at: d, values_status: "done" });
+  const v = (rid, name, num, over = {}) => ({ id: `${rid}-${name}`, result_id: rid, page: 1, sort: 1, name, value_text: String(num), value_num: num, flag: null, ref_text: "70 - 100", unit: "mg/dL", ...over });
+  resetDb({
+    lab_results: [res("r1", "2026-06-01T08:00:00Z"), res("r2", "2026-09-01T08:00:00Z"), res("r3", "2026-12-01T08:00:00Z")],
+    lab_result_values: [
+      v("r1", "Glucose", 90), v("r2", "Glucose", 118, { flag: "H" }), v("r3", "Glucose", 131, { flag: "H" }),
+      v("r1", "Creatinine", 0.8, { ref_text: "0.6 - 1.2", unit: "mg/dL" }), v("r3", "Creatinine", 0.9, { ref_text: "0.6 - 1.2", unit: "mg/dL" }),
+      v("r3", "VDRL", 0, { flag: "R", ref_text: "Non reactive", unit: "" }), v("r1", "VDRL", 0, { unit: "" }),
+      v("r3", "Glucose", 5, { id: "u", unit: "mg/dL (urine)" }),
+    ],
+  });
+}
+
+test("labTrend: เรียงเวลา · ตัวเลขเท่านั้น · หน่วยตรงกัน · โรคติดเชื้อไม่มีกราฟ", async () => {
+  trendDb();
+  const t = await store.labTrend("000000790", "Glucose", "mg/dL");
+  assert.deepEqual(t.points.map((p) => p.value), [90, 118, 131]);
+  assert.deepEqual(t.points.map((p) => p.level), ["ok", "high", "high"]);
+  assert.equal(t.ref, "70 - 100");
+  await assert.rejects(() => store.labTrend("000000790", "VDRL", ""), /ไม่พบ/);
+  assert.equal((await store.labTrend("999", "Glucose", "mg/dL")).points.length, 0);
+});
+
+test("homeTrends: เฉพาะค่าผิดปกติที่มี ≥2 ครั้ง · ไม่เอาค่าปกติ/โรคติดเชื้อ · ไม่มีผล = ว่าง", async () => {
+  trendDb();
+  const h = await store.homeTrends("000000790");
+  assert.deepEqual(h.map((x) => x.name), ["Glucose"]);
+  assert.deepEqual(h[0].series, [90, 118, 131]);
+  resetDb({ lab_results: [], lab_result_values: [] });
+  assert.deepEqual(await store.homeTrends("000000790"), []);
+});
+
+test("abnormalValues: เฉพาะผิดปกติ ไม่รวมโรคติดเชื้อ · ต้องอ่านค่าเสร็จแล้ว", async () => {
+  trendDb();
+  const a = await store.abnormalValues("r3");
+  assert.deepEqual(a.map((x) => x.name), ["Glucose", "Glucose"].slice(0, a.length));
+  assert.ok(a.every((x) => x.name !== "VDRL" && x.level !== "ok"));
+  state.tables.lab_results.find((r) => r.id === "r3").values_status = "review";
+  assert.deepEqual(await store.abnormalValues("r3"), []);
+});

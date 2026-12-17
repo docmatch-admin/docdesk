@@ -24,17 +24,20 @@ export function LabResultsBlock({ conversationId, blurred }: { conversationId: s
   }, [conversationId]);
 
   if (!rows.length) return null;
-  // ตามแบบ: แสดงผลล่าสุดบรรทัดเดียว กดแล้วไปหน้าผลแล็บ (ดู PDF / จัดการอยู่ที่นั่น)
+  // บรรทัดเดียว: วันที่ + ปุ่มดู PDF (เปิดแท็บใหม่ ไม่ออกจากแชท) · ผูก LINE แล้วและส่งแล้ว = ไม่ต้องบอกสถานะ · แจ้งเตือนเฉพาะที่ยังไม่ได้ส่ง
   const r = rows[0];
   const day = r.order_datetime
     ? new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", timeZone: "Asia/Bangkok" }).format(new Date(r.order_datetime))
     : "–";
-  const status = r.notify_status === "sent" ? "ส่งทาง LINE แล้ว" : NOTIFY_LABEL[r.notify_status];
+  const warn = r.notify_status === "sent" || r.notify_status === "skipped" ? null : NOTIFY_LABEL[r.notify_status];
   return (
-    <a className={`lab-latest ${blurred ? "sensitive-blur" : ""}`} href={`/lab-results?id=${r.id}`} title={r.notify_error ?? "ดูผลแล็บ"}>
+    <div className={`lab-latest ${blurred ? "sensitive-blur" : ""}`}>
       <span className="lab-latest-label">ผลแล็บล่าสุด</span>
-      <span className="lab-latest-date">{day}{r.version_number > 1 ? " · ฉบับแก้ไข" : ""}{rows.length > 1 ? ` · ทั้งหมด ${rows.length}` : ""}</span>
-      <span className={`lab-latest-status ${r.notify_status}`}>{status}</span>
-    </a>
+      <span className="lab-latest-date">{day}{r.version_number > 1 ? " · ฉบับแก้ไข" : ""}</span>
+      {warn && <span className={`lab-latest-status ${r.notify_status}`} title={r.notify_error ?? undefined}>{warn}</span>}
+      {r.pdf_path
+        ? <a className="link-btn" href={`/api/lab-results/${r.id}/pdf`} target="_blank" rel="noopener noreferrer">ดู PDF</a>
+        : <span className="lab-latest-status">ยังไม่มีไฟล์</span>}
+    </div>
   );
 }

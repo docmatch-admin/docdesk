@@ -10,11 +10,12 @@ import { mealText, normalizeDrugName, shortHn, thLongDate, thMonthYear, thShortD
 // ---------------------------------------------------------------------------
 type Level = "ok" | "high" | "veryHigh" | "low";
 interface Person { subject: string; name: string; sub: string; hn: string | null; initial: string; self: boolean; relation: string }
-interface Prefs { activeSubject: string | null; homeCards: { id: "meds" | "lab" | "appt" | "bp" | "sugar" | "vaccine"; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean }
+interface Prefs { activeSubject: string | null; homeCards: { id: "meds" | "lab" | "appt" | "bp" | "sugar" | "vaccine" | "labtrend"; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean }
 interface DoseItem { medId: string; name: string; dose: string | null; taken: boolean; takenAt: string | null }
 interface Slot { time: string; label: string; meal: "before" | "after" | null; items: DoseItem[]; state: "done" | "now" | "next"; doneAt: string | null }
 interface Vital { id: string; kind: "bp" | "sugar"; sys: number | null; dia: number | null; pulse: number | null; glucose: number | null; meal: "before" | "after" | null; at: string; source: string; level: Level; label: string; mine: boolean }
 interface Home {
+  trends?: TrendRow[];
   people: Person[]; prefs: Prefs; active: Person | null; body?: { heightCm: number | null; estimate: number | null }; isNew: boolean; today?: string; clock?: string; slots?: Slot[]; takenCount?: number; doseCount?: number;
   hasMeds?: boolean; bp?: Vital | null; sugar?: Vital | null; vaccine?: { name: string; doseNo: number; due: string } | null;
   lab?: { id: string; date: string; isNew: boolean; watch: number } | null; appt?: { date: string; time: string; purpose: string } | null;
@@ -31,7 +32,9 @@ interface HItem { kind: "visit" | "lab" | "vaccine"; id: string; date: string; t
 interface Appt { date: string; time: string; purpose: string | null }
 interface HistData { subject: string; kind: string; items: HItem[]; nextBefore: string | null; appointment: Appt | null }
 interface VisitData { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; bp: string | null; weight: number | null; bmi: number | null; temp: number | null; drugs: { id: string; name: string; usage: string }[]; labs: { id: string; date: string }[]; appointment: Appt | null }
-interface LabData { id: string; orderDate: string | null; resultDate: string; lab: string; values: { name: string; text: string; unit: string; ref: string; level: "ok" | "high" | "low" | "abn"; section: string; std: boolean; prev: { date: string; text: string }[] }[] }
+interface LabData { id: string; orderDate: string | null; resultDate: string; lab: string; values: { name: string; text: string; unit: string; ref: string; level: "ok" | "high" | "low" | "abn"; section: string; std: boolean; prev: { date: string; text: string }[]; canTrend: boolean }[] }
+interface TrendRow { name: string; unit: string; text: string; level: "ok" | "high" | "low" | "abn"; series: number[] }
+interface TrendData { name: string; unit: string; ref: string; points: { date: string; text: string; value: number; level: "ok" | "high" | "low" | "abn" }[] }
 
 type Api = <T>(action: string, body?: Record<string, unknown>) => Promise<T>;
 
@@ -81,8 +84,8 @@ const fromLocalInput = (v: string) => new Date(`${v}:00+07:00`).toISOString();
 // ---------------------------------------------------------------------------
 type Screen =
   | { n: "home" } | { n: "homeEdit" } | { n: "meds" } | { n: "medAdd" } | { n: "vitals"; kind: "bp" | "sugar" } | { n: "history" }
-  | { n: "visit"; vn: string } | { n: "lab"; id: string } | { n: "vaccines" } | { n: "vaccineAdd" } | { n: "me" } | { n: "familyAdd" } | { n: "appts" } | { n: "labs" };
-const TAB_OF: Record<Screen["n"], NavTab | "none" | null> = { appts: "none", labs: "history", home: "home", homeEdit: null, meds: "meds", medAdd: null, vitals: "vitals", history: "history", visit: "history", lab: "history", vaccines: "history", vaccineAdd: null, me: "me", familyAdd: null };
+  | { n: "visit"; vn: string } | { n: "lab"; id: string } | { n: "vaccines" } | { n: "vaccineAdd" } | { n: "me" } | { n: "familyAdd" } | { n: "appts" } | { n: "labs" } | { n: "trend"; name: string; unit: string };
+const TAB_OF: Record<Screen["n"], NavTab | "none" | null> = { trend: "history", appts: "none", labs: "history", home: "home", homeEdit: null, meds: "meds", medAdd: null, vitals: "vitals", history: "history", visit: "history", lab: "history", vaccines: "history", vaccineAdd: null, me: "me", familyAdd: null };
 
 export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
   const liffRef = useRef<Liff | null>(null);
@@ -192,6 +195,7 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
     case "history": body = <HistoryScreen key={subject} ctx={ctx} />; break;
     case "visit": body = <VisitScreen ctx={ctx} vn={screen.vn} />; break;
     case "lab": body = <LabScreen ctx={ctx} id={screen.id} />; break;
+    case "trend": body = <TrendScreen ctx={ctx} name={screen.name} unit={screen.unit} />; break;
     case "vaccines": body = <VaccinesScreen key={subject} ctx={ctx} />; break;
     case "vaccineAdd": body = <VaccineAdd ctx={ctx} />; break;
     case "me": body = <MeScreen ctx={ctx} />; break;
@@ -462,7 +466,7 @@ function HomeScreen({ ctx }: { ctx: Ctx }) {
   }
 
   // การ์ดตามลำดับที่ตั้ง · ความดันกับน้ำตาลติดกันอยู่แถวเดียวกัน (เหลือใบเดียวเต็มแถว)
-  const cards = h.prefs.homeCards.filter((c) => c.on && (c.id !== "vaccine" || h.vaccine) && (c.id !== "lab" || h.lab) && (c.id !== "appt" || h.appt));
+  const cards = h.prefs.homeCards.filter((c) => c.on && (c.id !== "vaccine" || h.vaccine) && (c.id !== "lab" || h.lab) && (c.id !== "appt" || h.appt) && (c.id !== "labtrend" || !!h.trends?.length));
   const mini = (id: "lab" | "appt") => id === "lab"
     ? <MiniCard key="lab" n="flask" tone="lab" title="ผลแล็บ" line1={thShortDate(h.lab!.date, today)} line2={h.lab!.watch ? <Status label={`ต้องดู ${h.lab!.watch}`} color="var(--wa)" /> : h.lab!.isNew ? <NewPill t="ผลใหม่" /> : <span className={s.muted}>ผลตรวจเลือด</span>} onClick={() => ctx.push({ n: "lab", id: h.lab!.id })} />
     : <MiniCard key="appt" n="cal" tone="clinic" title="นัดครั้งต่อไป" line1={`${WD[weekdayOf(h.appt!.date)]} ${thShortDate(h.appt!.date, today)}`} line2={<span className={s.muted}>{h.appt!.time.split("–")[0]} {h.appt!.purpose}</span>} onClick={() => ctx.push({ n: "appts" })} />;
@@ -494,6 +498,21 @@ function HomeScreen({ ctx }: { ctx: Ctx }) {
         </div>,
       );
       if (pair) i++;
+    } else if (c.id === "labtrend" && h.trends?.length) {
+      blocks.push(
+        <Card key="labtrend">
+          <CHead n="flask" tone="lab" title="แนวโน้มค่าเลือด" right={<button type="button" className={s.pill} onClick={() => ctx.push({ n: "labs" })}>ดูทั้งหมด</button>} />
+          <div className={s.rows}>
+            {h.trends.map((t) => (
+              <button key={t.name + t.unit} type="button" className={s.rowlink} style={{ minHeight: 60 }} onClick={() => ctx.push({ n: "trend", name: t.name, unit: t.unit })}>
+                <span className={s.grow}><b>{t.name}</b><small className={`${s.sm} ${s.muted}`} style={{ display: "block" }}>ล่าสุด <b style={{ color: t.level === "ok" ? "inherit" : "var(--wa)" }}>{t.text}</b> {t.unit}</small></span>
+                <Spark values={t.series} color={t.level === "ok" ? "var(--ok)" : "var(--wa)"} />
+                <Icon n="chev" color="var(--q)" />
+              </button>
+            ))}
+          </div>
+        </Card>,
+      );
     }
   }
   return (
@@ -524,7 +543,7 @@ function FamChips({ ctx }: { ctx: Ctx }) {
 // ---------------------------------------------------------------------------
 // ปรับแต่งหน้าแรก: เปิดปิด + ลากเรียง
 // ---------------------------------------------------------------------------
-const CARD_INFO = { meds: ["pill", "med", "ยาวันนี้", "ยาแต่ละมื้อและปุ่มกดเมื่อกิน"], lab: ["flask", "lab", "ผลแล็บ", "ผลล่าสุด ขึ้นป้ายเมื่อมีผลใหม่"], appt: ["cal", "clinic", "นัดครั้งต่อไป", "แสดงเมื่อมีนัด"], bp: ["heart", "bp", "ความดัน", "ค่าล่าสุด"], sugar: ["drop", "sugar", "น้ำตาล", "ค่าล่าสุด"], vaccine: ["syringe", "vac", "วัคซีนเข็มถัดไป", "แสดงเมื่อใกล้ถึงกำหนด"] } as const;
+const CARD_INFO = { meds: ["pill", "med", "ยาวันนี้", "ยาแต่ละมื้อและปุ่มกดเมื่อกิน"], lab: ["flask", "lab", "ผลแล็บ", "ผลล่าสุด ขึ้นป้ายเมื่อมีผลใหม่"], appt: ["cal", "clinic", "นัดครั้งต่อไป", "แสดงเมื่อมีนัด"], bp: ["heart", "bp", "ความดัน", "ค่าล่าสุด"], sugar: ["drop", "sugar", "น้ำตาล", "ค่าล่าสุด"], vaccine: ["syringe", "vac", "วัคซีนเข็มถัดไป", "แสดงเมื่อใกล้ถึงกำหนด"], labtrend: ["flask", "lab", "แนวโน้มค่าเลือด", "แสดงเมื่อมีค่าผิดปกติที่เคยตรวจมาแล้ว"] } as const;
 function HomeEdit({ ctx }: { ctx: Ctx }) {
   const [cards, setCards] = useState(ctx.home.prefs.homeCards);
   const [busy, setBusy] = useState(false);
@@ -939,7 +958,7 @@ function LabScreen({ ctx, id }: { ctx: Ctx; id: string }) {
   const watch = d?.values.filter((v) => v.level !== "ok") ?? [];
   const normal = d?.values.filter((v) => v.level === "ok") ?? [];
   const row = (v: LabData["values"][number]) => (
-    <div key={v.name} className={s.labrow}>
+    <div key={v.name + v.section} className={s.labrow} {...(v.canTrend ? { role: "button", tabIndex: 0, style: { cursor: "pointer" }, onClick: () => ctx.push({ n: "trend", name: v.name, unit: v.unit }), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter") ctx.push({ n: "trend", name: v.name, unit: v.unit }); } } : {})}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}><span style={{ flex: 1, fontWeight: 600 }}>{v.name}</span><span className={s.num} style={{ fontSize: 20, fontWeight: 600 }}>{v.text}</span><span className={`${s.xs} ${s.muted}`} style={{ minWidth: 40 }}>{v.unit}</span></div>
       <div className={`${s.xs} ${s.muted}`} style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}><span>{v.ref ? `ค่าอ้างอิง ${v.ref}` : ""}</span><Status label={lv[v.level][1]} color={lv[v.level][0]} /></div>
       {v.prev.length ? <div className={`${s.xs} ${s.muted}`} style={{ marginTop: 4 }}>ครั้งก่อน {v.prev.map((p) => `${p.text} (${thShortDate(p.date, today)})`).join(" · ")}</div> : null}
@@ -1250,5 +1269,122 @@ function HeightField({ ctx, subject, body }: { ctx: Ctx; subject: string; body?:
       </div>
       {saved.heightCm == null && saved.estimate ? <div className={`${s.xs} ${s.muted}`} style={{ marginTop: 6 }}>ประมาณจากน้ำหนักและ BMI ที่คลินิกวัดล่าสุด กรอกค่าจริงเพื่อให้ตรงขึ้น</div> : null}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// แนวโน้มค่าเลือด (กราฟ)
+// ---------------------------------------------------------------------------
+/** เส้นเล็กในแถว/การ์ด: จุดสุดท้ายเป็นสีสถานะ */
+function Spark({ values, color }: { values: number[]; color: string }) {
+  const w = 84, h = 34, pad = 4, lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || 1;
+  const pts = values.map((v, i) => [pad + (i * (w - 2 * pad)) / Math.max(1, values.length - 1), h - pad - ((v - lo) / span) * (h - 2 * pad)] as const);
+  const [lx, ly] = pts[pts.length - 1];
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" style={{ flexShrink: 0 }}>
+      <polyline points={pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} fill="none" stroke="var(--m)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={lx} cy={ly} r={4} fill={color} />
+    </svg>
+  );
+}
+
+function refBand(ref: string): { lo: number | null; hi: number | null } {
+  const t = ref.replace(/,/g, "").trim();
+  let m = t.match(/^(-?\d+(?:\.\d+)?)\s*[-–]\s*(-?\d+(?:\.\d+)?)$/);
+  if (m) return { lo: Number(m[1]), hi: Number(m[2]) };
+  m = t.match(/^(?:<|≤|<=)\s*(-?\d+(?:\.\d+)?)$/);
+  if (m) return { lo: null, hi: Number(m[1]) };
+  m = t.match(/^(?:>|≥|>=)\s*(-?\d+(?:\.\d+)?)$/);
+  if (m) return { lo: Number(m[1]), hi: null };
+  return { lo: null, hi: null };
+}
+
+function TrendChart({ points, refText, today }: { points: TrendData["points"]; refText: string; today: string }) {
+  const W = 342, H = 210, x0 = 40, x1 = W - 14, y0 = 18, y1 = H - 30;
+  const band = refBand(refText);
+  const vals = points.map((p) => p.value);
+  let lo = Math.min(...vals, ...(band.lo != null ? [band.lo] : [])), hi = Math.max(...vals, ...(band.hi != null ? [band.hi] : []));
+  const padv = (hi - lo || Math.abs(hi) * 0.1 || 1) * 0.15;
+  lo -= padv; hi += padv * 1.4;
+  const X = (i: number) => (points.length === 1 ? (x0 + x1) / 2 : x0 + (i * (x1 - x0)) / (points.length - 1));
+  const Y = (v: number) => y1 - ((v - lo) / (hi - lo)) * (y1 - y0);
+  const fmt = (v: number) => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10));
+  const bTop = band.hi != null ? Math.max(y0, Y(band.hi)) : y0, bBot = band.lo != null ? Math.min(y1, Y(band.lo)) : y1;
+  const hasBand = band.lo != null || band.hi != null;
+  const ticks = [0, 1, 2].map((k) => lo + ((hi - lo) * (k + 0.5)) / 3);
+  const last = points.length - 1;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`กราฟ ${points.length} ครั้งล่าสุด ค่าล่าสุด ${points[last].text}`} style={{ display: "block", maxWidth: 480, margin: "0 auto" }}>
+      {hasBand ? <rect x={x0} y={bTop} width={x1 - x0} height={Math.max(0, bBot - bTop)} fill="var(--labBand)" opacity={0.55} /> : null}
+      {ticks.map((v) => <g key={v}><line x1={x0} x2={x1} y1={Y(v)} y2={Y(v)} stroke="var(--l)" /><text x={x0 - 6} y={Y(v) + 4} textAnchor="end" fontSize={11} fill="var(--q)">{fmt(v)}</text></g>)}
+      <polyline points={points.map((p, i) => `${X(i).toFixed(1)},${Y(p.value).toFixed(1)}`).join(" ")} fill="none" stroke="var(--m)" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
+      {points.map((p, i) => {
+        const col = p.level === "ok" ? "var(--ok)" : "var(--wa)";
+        const end = i === last;
+        return (
+          <g key={p.date + i}>
+            <circle cx={X(i)} cy={Y(p.value)} r={end ? 6 : 4} fill={end ? col : "var(--c)"} stroke={col} strokeWidth={2} />
+            <text x={X(i)} y={Y(p.value) - 11} textAnchor="middle" fontSize={12} fontWeight={600} fill={end ? "var(--n)" : "var(--m)"}>{p.text}</text>
+            <text x={X(i)} y={H - 10} textAnchor={end && points.length > 1 ? "end" : "middle"} fontSize={11} fill="var(--q)">{thShortDate(p.date, today)}</text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function TrendScreen({ ctx, name, unit }: { ctx: Ctx; name: string; unit: string }) {
+  const today = ctx.home.today!;
+  const [d, , err] = useLoad(() => ctx.api<TrendData>("trend", { subject: ctx.subject, name, unit }), [ctx.subject, name, unit]);
+  const [range, setRange] = useState<"6m" | "1y" | "all" | null>(null);
+  const lv = { ok: ["var(--ok)", "ปกติ"], high: ["var(--wa)", "สูง"], low: ["var(--wa)", "ต่ำ"], abn: ["var(--wa)", "ผิดปกติ"] } as const;
+  const days = (a: string) => Math.round((Date.parse(today) - Date.parse(a)) / 86400_000);
+  const pts = d?.points ?? [];
+  const within = (n: number) => pts.filter((p) => days(p.date) <= n);
+  // เริ่มที่ 1 ปีถ้าในช่วงนั้นมีอย่างน้อย 2 ครั้ง ไม่งั้นแสดงทั้งหมด
+  const eff = range ?? (within(365).length >= 2 ? "1y" : "all");
+  const shown = eff === "6m" ? within(183) : eff === "1y" ? within(365) : pts;
+  const latest = pts[pts.length - 1];
+  const first = shown[0];
+  return (
+    <>
+      <Top title="แนวโน้ม" onBack={ctx.back} />
+      {!d ? <Loading err={err} /> : !latest ? <Card first><div className={s.sm}>ยังไม่มีผลที่ใช้ดูแนวโน้มได้</div></Card> : (
+        <>
+          <Card first>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+              <div style={{ flex: 1 }}>
+                <div className={`${s.sm} ${s.muted}`}>{d.name}</div>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}><span className={s.num} style={{ fontSize: 36, fontWeight: 600, color: latest.level === "ok" ? "var(--n)" : "var(--wa)" }}>{latest.text}</span><span className={s.muted}>{d.unit}</span></div>
+                <div className={`${s.sm} ${s.muted}`}>{thShortDate(latest.date, today)}{d.ref ? ` · ค่าอ้างอิง ${d.ref}` : ""}</div>
+              </div>
+              <Status label={lv[latest.level][1]} color={lv[latest.level][0]} />
+            </div>
+          </Card>
+          <Card flat mt8>
+            <div role="tablist" style={{ display: "flex", background: "var(--s)", borderRadius: 12, padding: 3, marginBottom: 10 }}>
+              {([["6m", "6 เดือน"], ["1y", "1 ปี"], ["all", "ทั้งหมด"]] as const).map(([k, t]) => (
+                <button key={k} type="button" role="tab" aria-selected={eff === k} onClick={() => setRange(k)} style={{ flex: 1, border: 0, borderRadius: 10, padding: "8px 0", fontFamily: "inherit", fontSize: 15, fontWeight: 600, cursor: "pointer", background: eff === k ? "var(--segOn)" : "transparent", color: eff === k ? "var(--n)" : "var(--m)", boxShadow: eff === k ? "0 1px 3px var(--sh)" : "none" }}>{t}</button>
+              ))}
+            </div>
+            {shown.length >= 2 ? <TrendChart points={shown} refText={d.ref} today={today} /> : <div className={`${s.sm} ${s.muted}`} style={{ padding: "24px 0", textAlign: "center" }}>ช่วงนี้มีผลครั้งเดียว ลองเลือกช่วงที่กว้างขึ้น</div>}
+            {first && shown.length >= 2 ? <div className={`${s.xs} ${s.muted}`} style={{ marginTop: 6 }}>{shown.length} ครั้ง ตั้งแต่ {thShortDate(first.date, today)}</div> : null}
+          </Card>
+          <div className={s.label}>ผลย้อนหลัง</div>
+          <Card flat mt8>
+            <div className={s.rows}>
+              {[...pts].reverse().map((p, i) => (
+                <div key={p.date + i} className={s.labrow} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0" }}>
+                  <span className={s.muted} style={{ flex: 1 }}>{thShortDate(p.date, today)}</span>
+                  <b className={s.num}>{p.text}</b><span className={`${s.xs} ${s.muted}`}>{d.unit}</span>
+                  <Status label={lv[p.level][1]} color={lv[p.level][0]} />
+                </div>
+              ))}
+            </div>
+          </Card>
+          <div className={`${s.xs} ${s.muted}`} style={{ padding: "12px 4px" }}>ค่าอ้างอิงเป็นของห้องแล็บ ใช้ดูแนวโน้มเท่านั้น ปรึกษาแพทย์เมื่อต้องการแปลผล</div>
+        </>
+      )}
+    </>
   );
 }

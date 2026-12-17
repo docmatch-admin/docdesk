@@ -2,6 +2,7 @@ import { supabaseAdmin } from "./supabase/admin";
 import { hnVariants, normalizeHn } from "./patient-link-store";
 import { bangkokClock, bangkokToday } from "./appointment-rules";
 import { bodyOf, thresholds } from "./health-book-store";
+import { abnormalValues } from "./lab-values-store";
 import {
   bpLevel, cleanHisText, isDate, parseHeight, isTime, levelLabel, mergeThresholds, normalizeDrugName, shortHn, subjectOfHn, sugarLevel,
   type MedLite, type Thresholds, type VitalLevel,
@@ -634,7 +635,7 @@ export interface PanelData {
   sugar: { value: string; label: string; level: VitalLevel; at: string; meal: Meal } | null;
   adherence: Adherence;
   vaccine: { name: string; doseNo: number; due: string } | null;
-  lab: { date: string | null; sentAt: string | null; viewedAt: string | null } | null;
+  lab: { date: string | null; sentAt: string | null; viewedAt: string | null; abnormal: { name: string; text: string; unit: string; level: "high" | "low" | "abn" | "ok" }[] } | null;
   meds: { name: string; usage: string; source: "clinic" | "self"; remind: boolean; prn: boolean }[];
 }
 
@@ -687,7 +688,7 @@ export async function panelData(staffId: string, conversationId: string, now = D
     sugar: sug ? { value: String(sug.glucose), label: sug.label, level: sug.level, at: sug.at, meal: sug.meal } : null,
     adherence: b.adherence,
     vaccine: nextVax ? { name: nextVax.name, doseNo: nextVax.doseNo + 1, due: nextVax.nextDue! } : null,
-    lab: b.labs[0] ? { date: b.labs[0].date, sentAt: b.labs[0].notifiedAt, viewedAt: b.labs[0].viewedAt } : null,
+    lab: b.labs[0] ? { date: b.labs[0].date, sentAt: b.labs[0].notifiedAt, viewedAt: b.labs[0].viewedAt, abnormal: await abnormalValues(b.labs[0].id).catch(() => []) } : null,
     meds: b.meds.map((m) => ({ name: m.name, usage: m.usage, source: m.source, remind: m.remind, prn: m.prn })),
   };
 }

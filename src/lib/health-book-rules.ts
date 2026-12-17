@@ -154,8 +154,8 @@ export function parseSubject(s: unknown): { kind: "hn"; hn: string } | { kind: "
   return p ? { kind: "p", id: p[1].toLowerCase() } : null;
 }
 
-export type HomeCardId = "meds" | "lab" | "appt" | "bp" | "sugar" | "vaccine";
-export const HOME_CARDS: HomeCardId[] = ["meds", "lab", "appt", "bp", "sugar", "vaccine"];
+export type HomeCardId = "meds" | "lab" | "appt" | "bp" | "sugar" | "vaccine" | "labtrend";
+export const HOME_CARDS: HomeCardId[] = ["meds", "lab", "appt", "bp", "sugar", "vaccine", "labtrend"];
 /** ลำดับ/เปิดปิดการ์ดหน้าแรกที่คนไข้ตั้ง (ค่าแปลก ๆ ตัดทิ้ง) · การ์ดที่ยังไม่มีในค่าเดิม (เช่นการ์ดใหม่) แทรกตามตำแหน่งมาตรฐานแบบเปิด */
 export function normalizeHomeCards(v: unknown): { id: HomeCardId; on: boolean }[] {
   const out: { id: HomeCardId; on: boolean }[] = [];

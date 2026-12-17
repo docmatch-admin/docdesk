@@ -81,9 +81,9 @@ test("subject: hn 9 หลัก หรือ p:uuid เท่านั้น", 
 });
 
 test("การ์ดหน้าแรก: ตัดค่าแปลก เติมการ์ดที่ขาด", () => {
-  assert.deepEqual(R.normalizeHomeCards([{ id: "sugar", on: false }, { id: "zzz" }, { id: "sugar" }]).map((c) => `${c.id}:${c.on}`), ["meds:true", "lab:true", "appt:true", "bp:true", "sugar:false", "vaccine:true"]);
+  assert.deepEqual(R.normalizeHomeCards([{ id: "sugar", on: false }, { id: "zzz" }, { id: "sugar" }]).map((c) => `${c.id}:${c.on}`), ["meds:true", "lab:true", "appt:true", "bp:true", "sugar:false", "vaccine:true", "labtrend:true"]);
   // ค่าเดิม 4 การ์ด (ก่อนมีผลแล็บ/นัด): การ์ดใหม่แทรกหลังยา
-  assert.deepEqual(R.normalizeHomeCards([{ id: "bp" }, { id: "meds" }, { id: "sugar" }, { id: "vaccine", on: false }]).map((c) => c.id), ["bp", "meds", "lab", "appt", "sugar", "vaccine"]);
+  assert.deepEqual(R.normalizeHomeCards([{ id: "bp" }, { id: "meds" }, { id: "sugar" }, { id: "vaccine", on: false }]).map((c) => c.id), ["bp", "meds", "lab", "appt", "sugar", "vaccine", "labtrend"]);
 });
 
 test("คนในสมุด: HN ที่ผูกกับแชท LINE ของบัญชีนี้เท่านั้น คนไข้เองก่อนญาติ + คนที่เพิ่มเอง", async () => {

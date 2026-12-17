@@ -225,7 +225,7 @@ export async function hideLabValues(resultId: string) {
 // ---------------------------------------------------------------------------
 // คนไข้ (LIFF)
 // ---------------------------------------------------------------------------
-export interface PatientLabValue { name: string; text: string; unit: string; ref: string; level: LabLevel; section: string; std: boolean; prev: { date: string; text: string }[] }
+export interface PatientLabValue { name: string; text: string; unit: string; ref: string; level: LabLevel; section: string; std: boolean; prev: { date: string; text: string }[]; canTrend: boolean }
 
 /** ค่าของผลนี้ (เฉพาะที่ขึ้นสมุดแล้ว) + ค่าครั้งก่อนของตัวเลขที่ดูแนวโน้มได้ (ไม่รวมโรคติดเชื้อ) */
 export async function patientLabValues(resultId: string, hn: string, orderDate: string | null) {
@@ -251,7 +251,10 @@ export async function patientLabValues(resultId: string, hn: string, orderDate: 
       for (const list of prev.values()) list.sort((a, z) => z.date.localeCompare(a.date));
     }
   }
-  return rows.map((v): PatientLabValue => ({ name: v.name, text: v.value_text, unit: v.unit ?? "", ref: v.ref_text ?? "", level: levelOf(v), section: v.section ?? "", std: isStdTest(v.name), prev: (prev.get(v.name) ?? []).slice(0, 4) }));
+  return rows.map((v): PatientLabValue => {
+    const p = (prev.get(v.name) ?? []).slice(0, 4);
+    return { name: v.name, text: v.value_text, unit: v.unit ?? "", ref: v.ref_text ?? "", level: levelOf(v), section: v.section ?? "", std: isStdTest(v.name), prev: p, canTrend: trendable(v) && p.length > 0 };
+  });
 }
 
 /** จำนวนค่าที่ต้องดูในผลล่าสุด (ใช้เป็นตัวเลขในการ์ดหน้าแรก) · ไม่นับกลุ่มโรคติดเชื้อ */
@@ -263,3 +266,65 @@ export async function watchCount(resultId: string): Promise<number> {
 }
 
 export { sectionsOf };
+
+// ---------------------------------------------------------------------------
+// แนวโน้มค่าเดียวข้ามหลายครั้ง (กราฟ) · เฉพาะตัวเลข ไม่ใช่กลุ่มโรคติดเชื้อ ไม่เกิน 24 ครั้งล่าสุด
+// ---------------------------------------------------------------------------
+export interface TrendPoint { date: string; text: string; value: number; level: LabLevel }
+const sameUnit = (a: string | null, b: string) => (a ?? "").trim().toLowerCase() === b.trim().toLowerCase();
+
+async function doneResults(hn: string, limit: number): Promise<{ id: string; date: string }[]> {
+  const { data } = await supabaseAdmin().from("lab_results").select("id, order_datetime, created_at").eq("patient_id", hn).eq("values_status", "done").order("order_datetime", { ascending: false }).limit(limit);
+  return ((data ?? []) as { id: string; order_datetime: string | null; created_at: string }[]).map((r) => ({ id: r.id, date: (r.order_datetime ?? r.created_at).slice(0, 10) }));
+}
+type SeriesRow = { result_id: string; name: string; value_text: string; value_num: number | null; flag: LabFlag | null; ref_text: string | null; unit: string | null };
+
+export async function labTrend(hn: string, rawName: unknown, rawUnit: unknown) {
+  const name = typeof rawName === "string" ? rawName.trim().slice(0, 80) : "";
+  const unit = typeof rawUnit === "string" ? rawUnit.trim().slice(0, 24) : "";
+  if (!name || isStdTest(name)) throw new LabValuesError("ไม่พบรายการนี้", 404);
+  const results = await doneResults(hn, 24);
+  if (!results.length) return { name, unit, ref: "", points: [] as TrendPoint[] };
+  const { data } = await supabaseAdmin().from("lab_result_values").select("result_id, name, value_text, value_num, flag, ref_text, unit").in("result_id", results.map((r) => r.id)).eq("name", name);
+  const dateOf = new Map(results.map((r) => [r.id, r.date]));
+  const rows = ((data ?? []) as SeriesRow[]).filter((x) => x.value_num != null && sameUnit(x.unit, unit));
+  const points = rows.map((x): TrendPoint => ({ date: dateOf.get(x.result_id)!, text: x.value_text, value: Number(x.value_num), level: levelOf({ value_text: x.value_text, value_num: x.value_num, flag: x.flag, ref_text: x.ref_text }) }))
+    .sort((a, z) => a.date.localeCompare(z.date));
+  const latest = [...rows].sort((a, z) => dateOf.get(z.result_id)!.localeCompare(dateOf.get(a.result_id)!))[0];
+  return { name, unit, ref: latest?.ref_text ?? "", points };
+}
+
+/** การ์ดหน้าแรก: ค่าผิดปกติ (ตัวเลข ไม่ใช่โรคติดเชื้อ) ในผลล่าสุดที่มีผลอย่างน้อย 2 ครั้ง · ไม่เกิน 3 รายการ ไม่มี = ไม่แสดงการ์ด */
+export async function homeTrends(hn: string): Promise<{ name: string; unit: string; text: string; level: LabLevel; series: number[] }[]> {
+  const results = await doneResults(hn, 8);
+  if (results.length < 2) return [];
+  const db = supabaseAdmin();
+  const { data: latest } = await db.from("lab_result_values").select("result_id, name, value_text, value_num, flag, ref_text, unit").eq("result_id", results[0].id).order("page").order("sort");
+  const cand = ((latest ?? []) as SeriesRow[]).filter((v) => trendable(v) && levelOf({ value_text: v.value_text, value_num: v.value_num, flag: v.flag, ref_text: v.ref_text }) !== "ok");
+  if (!cand.length) return [];
+  const names = [...new Set(cand.map((v) => v.name))];
+  const { data: all } = await db.from("lab_result_values").select("result_id, name, value_num, unit").in("result_id", results.map((r) => r.id)).in("name", names);
+  const dateOf = new Map(results.map((r) => [r.id, r.date]));
+  const out: { name: string; unit: string; text: string; level: LabLevel; series: number[] }[] = [];
+  for (const v of cand) {
+    const series = ((all ?? []) as { result_id: string; name: string; value_num: number | null; unit: string | null }[])
+      .filter((x) => x.name === v.name && x.value_num != null && sameUnit(x.unit, v.unit ?? ""))
+      .sort((a, z) => dateOf.get(a.result_id)!.localeCompare(dateOf.get(z.result_id)!)).map((x) => Number(x.value_num)).slice(-6);
+    if (series.length < 2) continue;
+    out.push({ name: v.name, unit: v.unit ?? "", text: v.value_text, level: levelOf({ value_text: v.value_text, value_num: v.value_num, flag: v.flag, ref_text: v.ref_text }), series });
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+/** ค่าผิดปกติของผลล่าสุดสำหรับแผงแชท (ไม่รวมโรคติดเชื้อ) · เฉพาะผลที่อ่านค่าเสร็จแล้ว · ไม่เกิน 8 รายการ */
+export async function abnormalValues(resultId: string): Promise<{ name: string; text: string; unit: string; level: LabLevel }[]> {
+  const db = supabaseAdmin();
+  const { data: head } = await db.from("lab_results").select("values_status").eq("id", resultId).maybeSingle();
+  if ((head as { values_status: string | null } | null)?.values_status !== "done") return [];
+  const { data } = await db.from("lab_result_values").select(VALUE_COLS).eq("result_id", resultId).order("page").order("sort");
+  return ((data ?? []) as ValueDb[])
+    .filter((v) => !isStdTest(v.name))
+    .map((v) => ({ name: v.name, text: v.value_text, unit: v.unit ?? "", level: levelOf(v) }))
+    .filter((v) => v.level !== "ok").slice(0, 8);
+}

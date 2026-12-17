@@ -4,7 +4,7 @@ import { hnVariants, normalizeHn } from "./patient-link-store";
 import { bangkokClock, bangkokToday } from "./appointment-rules";
 import { LabError, verifyLineIdToken } from "./lab-results-store";
 import { usageText } from "./health-book-staff-rules";
-import { patientLabValues, watchCount } from "./lab-values-store";
+import { homeTrends, labTrend, patientLabValues, watchCount } from "./lab-values-store";
 import { LiffAppointmentError, liffConfirmAppointment, liffRequestReschedule, liffRescheduleOptions } from "./appointment-store";
 import {
   bmiFrom, bpLevel, checkBp, checkSugar, daySlots, medActiveOn, isDate, isTime, levelLabel, mealText, mergeThresholds, normalizeDrugName, normalizeHomeCards, parseSubject,
@@ -195,6 +195,13 @@ function nextDose(list: VaccineView[], today: string) {
   return best;
 }
 
+/** กราฟแนวโน้มค่าเดียวของคนนี้ (เฉพาะ HN ที่มีผลแล็บ) */
+export async function trendData(userId: string, subject: unknown, name: unknown, unit: unknown) {
+  const p = await personFor(userId, subject);
+  if (!p.hn) throw new HbError("ไม่พบข้อมูล", 404);
+  try { return await labTrend(p.hn, name, unit); } catch (e) { if (e instanceof Error && e.name === "LabValuesError") throw new HbError(e.message, (e as { status?: number }).status ?? 400); throw e; }
+}
+
 /** ส่วนสูงของสมุดนี้: ค่าที่กรอก (heightCm) หรือประมาณจากน้ำหนัก/BMI ล่าสุดของคลินิก (estimate) */
 export async function bodyOf(subject: string, hn: string | null): Promise<{ heightCm: number | null; estimate: number | null }> {
   const db = supabaseAdmin();
@@ -245,7 +252,7 @@ export async function homeData(userId: string, subject?: unknown, now = Date.now
   const slots = daySlots(meds, logs, day, clock);
   const vaccines = ((vax ?? []) as Parameters<typeof viewVax>[0][]).map(viewVax);
   return {
-    people, prefs, active: want, isNew: false, today: day, clock, body: await bodyOf(want.subject, want.hn),
+    people, prefs, active: want, isNew: false, today: day, clock, body: await bodyOf(want.subject, want.hn), trends: want.hn ? await homeTrends(want.hn).catch(() => []) : [],
     slots, takenCount: slots.reduce((n, s) => n + s.items.filter((i) => i.taken).length, 0), doseCount: slots.reduce((n, s) => n + s.items.length, 0),
     hasMeds: (everMeds ?? 0) > 0,
     bp: (bp ?? [])[0] ? viewVital((bp as VitalRow[])[0], t) : null,
