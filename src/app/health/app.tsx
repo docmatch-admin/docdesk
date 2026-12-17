@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import s from "./health.module.css";
-import { Btn, CHead, Card, Chart, Icon, LEVEL_COLOR, Logo, Nav, Seg, Status, Switch, Tile, Top, type NavTab, type Tone } from "./ui";
+import { Btn, CHead, Card, Chart, Icon, Level, LEVEL_COLOR, Logo, Nav, Seg, Status, Switch, Tile, Top, type NavTab, type Tone } from "./ui";
 import { mealText, normalizeDrugName, shortHn, thLongDate, thMonthYear, thShortDate, SLOT_PRESETS } from "@/lib/health-book-rules";
 
 // ---------------------------------------------------------------------------
 // ชนิดข้อมูลจาก /api/health-book
 // ---------------------------------------------------------------------------
 type Level = "ok" | "high" | "veryHigh" | "low";
+type LabLevel = "ok" | "high" | "veryHigh" | "low" | "abn";
 interface Person { subject: string; name: string; sub: string; hn: string | null; initial: string; self: boolean; relation: string }
 interface Prefs { activeSubject: string | null; homeCards: { id: "meds" | "lab" | "appt" | "bp" | "sugar" | "vaccine" | "labtrend"; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean }
 interface DoseItem { medId: string; name: string; dose: string | null; taken: boolean; takenAt: string | null }
@@ -18,7 +19,7 @@ interface Home {
   trends?: TrendRow[];
   people: Person[]; prefs: Prefs; active: Person | null; body?: { heightCm: number | null; estimate: number | null }; isNew: boolean; today?: string; clock?: string; slots?: Slot[]; takenCount?: number; doseCount?: number;
   hasMeds?: boolean; bp?: Vital | null; sugar?: Vital | null; vaccine?: { name: string; doseNo: number; due: string } | null;
-  lab?: { id: string; date: string; isNew: boolean; watch: number } | null; appt?: { date: string; time: string; purpose: string } | null;
+  lab?: { id: string; date: string; isNew: boolean; watch: number; watchLevel?: LabLevel } | null; appt?: { date: string; time: string; purpose: string } | null;
 }
 interface ApptView { id: string; who: string; hn: string | null; purpose: string; date: string; time: string; instructions: string | null; status: "scheduled" | "confirmed" | "reschedule_requested"; request: { date: string; time: string } | null }
 interface ApptData { today: string; appointments: ApptView[]; multi: boolean }
@@ -32,9 +33,9 @@ interface HItem { kind: "visit" | "lab" | "vaccine"; id: string; date: string; t
 interface Appt { date: string; time: string; purpose: string | null }
 interface HistData { subject: string; kind: string; items: HItem[]; nextBefore: string | null; appointment: Appt | null }
 interface VisitData { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; bp: string | null; weight: number | null; bmi: number | null; temp: number | null; drugs: { id: string; name: string; usage: string }[]; labs: { id: string; date: string }[]; appointment: Appt | null }
-interface LabData { id: string; orderDate: string | null; resultDate: string; lab: string; values: { name: string; text: string; unit: string; ref: string; level: "ok" | "high" | "low" | "abn"; section: string; std: boolean; prev: { date: string; text: string }[]; canTrend: boolean }[] }
-interface TrendRow { name: string; unit: string; text: string; level: "ok" | "high" | "low" | "abn"; series: number[] }
-interface TrendData { name: string; unit: string; ref: string; points: { date: string; text: string; value: number; level: "ok" | "high" | "low" | "abn" }[] }
+interface LabData { id: string; orderDate: string | null; resultDate: string; lab: string; values: { name: string; text: string; unit: string; ref: string; level: LabLevel; section: string; std: boolean; prev: { date: string; text: string }[]; canTrend: boolean }[] }
+interface TrendRow { name: string; unit: string; text: string; level: LabLevel; series: number[] }
+interface TrendData { name: string; unit: string; ref: string; points: { date: string; text: string; value: number; level: LabLevel }[] }
 
 type Api = <T>(action: string, body?: Record<string, unknown>) => Promise<T>;
 
@@ -414,7 +415,7 @@ function StatCard({ kind, v, onClick }: { kind: "bp" | "sugar"; v: Vital | null 
       {v ? (
         <>
           <div className={s.val}><b>{bp ? `${v.sys}/${v.dia}` : v.glucose}</b><span>{bp ? "mmHg" : "mg/dL"}</span></div>
-          <div className={s.st}><Status label={v.label} color={LEVEL_COLOR[v.level]} time={clockOf(v.at)} /></div>
+          <div className={s.st}><Level level={v.level} label={v.label} time={clockOf(v.at)} /></div>
         </>
       ) : <div className={s.statEmpty}>ยังไม่มีค่า กดเพื่อบันทึก</div>}
     </button>
@@ -468,7 +469,7 @@ function HomeScreen({ ctx }: { ctx: Ctx }) {
   // การ์ดตามลำดับที่ตั้ง · ความดันกับน้ำตาลติดกันอยู่แถวเดียวกัน (เหลือใบเดียวเต็มแถว)
   const cards = h.prefs.homeCards.filter((c) => c.on && (c.id !== "vaccine" || h.vaccine) && (c.id !== "lab" || h.lab) && (c.id !== "appt" || h.appt) && (c.id !== "labtrend" || !!h.trends?.length));
   const mini = (id: "lab" | "appt") => id === "lab"
-    ? <MiniCard key="lab" n="flask" tone="lab" title="ผลแล็บ" line1={thShortDate(h.lab!.date, today)} line2={h.lab!.watch ? <Status label={`ต้องดู ${h.lab!.watch}`} color="var(--wa)" /> : h.lab!.isNew ? <NewPill t="ผลใหม่" /> : <span className={s.muted}>ผลตรวจเลือด</span>} onClick={() => ctx.push({ n: "lab", id: h.lab!.id })} />
+    ? <MiniCard key="lab" n="flask" tone="lab" title="ผลแล็บ" line1={thShortDate(h.lab!.date, today)} line2={h.lab!.watch ? <Level level={h.lab!.watchLevel ?? "high"} label={`ต้องดู ${h.lab!.watch}`} /> : h.lab!.isNew ? <NewPill t="ผลใหม่" /> : <span className={s.muted}>ผลตรวจเลือด</span>} onClick={() => ctx.push({ n: "lab", id: h.lab!.id })} />
     : <MiniCard key="appt" n="cal" tone="clinic" title="นัดครั้งต่อไป" line1={`${WD[weekdayOf(h.appt!.date)]} ${thShortDate(h.appt!.date, today)}`} line2={<span className={s.muted}>{h.appt!.time.split("–")[0]} {h.appt!.purpose}</span>} onClick={() => ctx.push({ n: "appts" })} />;
   const blocks: ReactNode[] = [];
   for (let i = 0; i < cards.length; i++) {
@@ -505,8 +506,8 @@ function HomeScreen({ ctx }: { ctx: Ctx }) {
           <div className={s.rows}>
             {h.trends.map((t) => (
               <button key={t.name + t.unit} type="button" className={s.rowlink} style={{ minHeight: 60 }} onClick={() => ctx.push({ n: "trend", name: t.name, unit: t.unit })}>
-                <span className={s.grow}><b>{t.name}</b><small className={`${s.sm} ${s.muted}`} style={{ display: "block" }}>ล่าสุด <b style={{ color: t.level === "ok" ? "inherit" : "var(--wa)" }}>{t.text}</b> {t.unit}</small></span>
-                <Spark values={t.series} color={t.level === "ok" ? "var(--ok)" : "var(--wa)"} />
+                <span className={s.grow}><b>{t.name}</b><small className={`${s.sm} ${s.muted}`} style={{ display: "block" }}>ล่าสุด <b style={{ color: t.level === "ok" ? "inherit" : LEVEL_COLOR[t.level] }}>{t.text}</b> {t.unit}</small></span>
+                <Spark values={t.series} color={LEVEL_COLOR[t.level]} />
                 <Icon n="chev" color="var(--q)" />
               </button>
             ))}
@@ -817,7 +818,7 @@ function VitalsScreen({ ctx, kind, setKind }: { ctx: Ctx; kind: "bp" | "sugar"; 
                 {d.recent.slice(0, 10).map((v) => (
                   <div key={v.id} className={s.hrow}>
                     <span><b>{bp ? `${v.sys}/${v.dia}` : v.glucose}</b> <span className={`${s.sm} ${s.muted}`}>{bp ? (v.pulse ? `ชีพจร ${v.pulse}` : "") : v.meal === "after" ? "หลังอาหาร" : "ก่อนอาหาร"}{v.source === "clinic" ? " วัดที่คลินิก" : ""}</span><span className={`${s.xs} ${s.muted}`} style={{ display: "block" }}>{whenText(v.at, today)}</span></span>
-                    <Status label={v.label} color={LEVEL_COLOR[v.level]} />
+                    <Level level={v.level} label={v.label} />
                   </div>
                 ))}
               </div>
@@ -954,13 +955,12 @@ function LabScreen({ ctx, id }: { ctx: Ctx; id: string }) {
     } catch (e) { ctx.fail(e); }
     setOpening(false);
   };
-  const lv = { ok: ["var(--ok)", "ปกติ"], high: ["var(--wa)", "สูง"], low: ["var(--wa)", "ต่ำ"], abn: ["var(--wa)", "ผิดปกติ"] } as const;
   const watch = d?.values.filter((v) => v.level !== "ok") ?? [];
   const normal = d?.values.filter((v) => v.level === "ok") ?? [];
   const row = (v: LabData["values"][number]) => (
     <div key={v.name + v.section} className={s.labrow} {...(v.canTrend ? { role: "button", tabIndex: 0, style: { cursor: "pointer" }, onClick: () => ctx.push({ n: "trend", name: v.name, unit: v.unit }), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter") ctx.push({ n: "trend", name: v.name, unit: v.unit }); } } : {})}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}><span style={{ flex: 1, fontWeight: 600 }}>{v.name}</span><span className={s.num} style={{ fontSize: 20, fontWeight: 600 }}>{v.text}</span><span className={`${s.xs} ${s.muted}`} style={{ minWidth: 40 }}>{v.unit}</span></div>
-      <div className={`${s.xs} ${s.muted}`} style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}><span>{v.ref ? `ค่าอ้างอิง ${v.ref}` : ""}</span><Status label={lv[v.level][1]} color={lv[v.level][0]} /></div>
+      <div className={`${s.xs} ${s.muted}`} style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}><span>{v.ref ? `ค่าอ้างอิง ${v.ref}` : ""}</span><Level level={v.level} /></div>
       {v.prev.length ? <div className={`${s.xs} ${s.muted}`} style={{ marginTop: 4 }}>ครั้งก่อน {v.prev.map((p) => `${p.text} (${thShortDate(p.date, today)})`).join(" · ")}</div> : null}
     </div>
   );
@@ -1319,7 +1319,7 @@ function TrendChart({ points, refText, today }: { points: TrendData["points"]; r
       {ticks.map((v) => <g key={v}><line x1={x0} x2={x1} y1={Y(v)} y2={Y(v)} stroke="var(--l)" /><text x={x0 - 6} y={Y(v) + 4} textAnchor="end" fontSize={11} fill="var(--q)">{fmt(v)}</text></g>)}
       <polyline points={points.map((p, i) => `${X(i).toFixed(1)},${Y(p.value).toFixed(1)}`).join(" ")} fill="none" stroke="var(--m)" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
       {points.map((p, i) => {
-        const col = p.level === "ok" ? "var(--ok)" : "var(--wa)";
+        const col = LEVEL_COLOR[p.level];
         const end = i === last;
         return (
           <g key={p.date + i}>
@@ -1337,7 +1337,6 @@ function TrendScreen({ ctx, name, unit }: { ctx: Ctx; name: string; unit: string
   const today = ctx.home.today!;
   const [d, , err] = useLoad(() => ctx.api<TrendData>("trend", { subject: ctx.subject, name, unit }), [ctx.subject, name, unit]);
   const [range, setRange] = useState<"6m" | "1y" | "all" | null>(null);
-  const lv = { ok: ["var(--ok)", "ปกติ"], high: ["var(--wa)", "สูง"], low: ["var(--wa)", "ต่ำ"], abn: ["var(--wa)", "ผิดปกติ"] } as const;
   const days = (a: string) => Math.round((Date.parse(today) - Date.parse(a)) / 86400_000);
   const pts = d?.points ?? [];
   const within = (n: number) => pts.filter((p) => days(p.date) <= n);
@@ -1355,10 +1354,10 @@ function TrendScreen({ ctx, name, unit }: { ctx: Ctx; name: string; unit: string
             <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
               <div style={{ flex: 1 }}>
                 <div className={`${s.sm} ${s.muted}`}>{d.name}</div>
-                <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}><span className={s.num} style={{ fontSize: 36, fontWeight: 600, color: latest.level === "ok" ? "var(--n)" : "var(--wa)" }}>{latest.text}</span><span className={s.muted}>{d.unit}</span></div>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}><span className={s.num} style={{ fontSize: 36, fontWeight: 600, color: latest.level === "ok" ? "var(--n)" : LEVEL_COLOR[latest.level] }}>{latest.text}</span><span className={s.muted}>{d.unit}</span></div>
                 <div className={`${s.sm} ${s.muted}`}>{thShortDate(latest.date, today)}{d.ref ? ` · ค่าอ้างอิง ${d.ref}` : ""}</div>
               </div>
-              <Status label={lv[latest.level][1]} color={lv[latest.level][0]} />
+              <Level level={latest.level} />
             </div>
           </Card>
           <Card flat mt8>
@@ -1377,7 +1376,7 @@ function TrendScreen({ ctx, name, unit }: { ctx: Ctx; name: string; unit: string
                 <div key={p.date + i} className={s.labrow} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0" }}>
                   <span className={s.muted} style={{ flex: 1 }}>{thShortDate(p.date, today)}</span>
                   <b className={s.num}>{p.text}</b><span className={`${s.xs} ${s.muted}`}>{d.unit}</span>
-                  <Status label={lv[p.level][1]} color={lv[p.level][0]} />
+                  <Level level={p.level} />
                 </div>
               ))}
             </div>

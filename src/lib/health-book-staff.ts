@@ -54,9 +54,10 @@ export async function saveHbSettings(b: Record<string, unknown>) {
 }
 function checkThresholds(t: Thresholds): string | null {
   const { bpHome: h, bpClinic: c, sugar: s } = t;
-  const all = [h.highSys, h.highDia, h.veryHighSys, h.veryHighDia, c.highSys, c.highDia, s.low, s.beforeMax, s.afterMax, s.veryHigh];
+  const all = [h.highSys, h.highDia, h.veryHighSys, h.veryHighDia, h.lowSys, h.lowDia, c.highSys, c.highDia, s.low, s.beforeMax, s.afterMax, s.veryHigh];
   if (all.some((n) => !Number.isFinite(n) || n <= 0 || n > 600)) return "เกณฑ์ต้องเป็นตัวเลข 1–600";
   if (h.veryHighSys <= h.highSys || h.veryHighDia <= h.highDia) return "เกณฑ์ความดันสูงมาก ต้องมากกว่าเกณฑ์สูง";
+  if (h.lowSys >= Math.min(h.highSys, c.highSys) || h.lowDia >= Math.min(h.highDia, c.highDia)) return "เกณฑ์ความดันต่ำ ต้องน้อยกว่าเกณฑ์สูง";
   if (!(s.low < s.beforeMax && s.beforeMax <= s.afterMax && s.afterMax < s.veryHigh)) return "เกณฑ์น้ำตาลต้องเรียง ต่ำ < ก่อนอาหาร ≤ หลังอาหาร < สูงมาก";
   return null;
 }
@@ -635,7 +636,7 @@ export interface PanelData {
   sugar: { value: string; label: string; level: VitalLevel; at: string; meal: Meal } | null;
   adherence: Adherence;
   vaccine: { name: string; doseNo: number; due: string } | null;
-  lab: { date: string | null; sentAt: string | null; viewedAt: string | null; abnormal: { name: string; text: string; unit: string; level: "high" | "low" | "abn" | "ok" }[] } | null;
+  lab: { date: string | null; sentAt: string | null; viewedAt: string | null; abnormal: { name: string; text: string; unit: string; level: "high" | "veryHigh" | "low" | "abn" | "ok" }[] } | null;
   meds: { name: string; usage: string; source: "clinic" | "self"; remind: boolean; prn: boolean }[];
 }
 

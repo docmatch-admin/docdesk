@@ -6,7 +6,7 @@
   --a: #1e3a8a; --at: #fff; --al: #e8edfa; --lk: #1e40af; --navOn: #1e3a8a;
   --med: #6b4fd8; --medT: #efebfc; --bp: #1769d1; --bpT: #e6effb; --sug: #b0388a; --sugT: #f8e9f3;
   --vac: #0e8a82; --vacT: #e2f3f1; --lab: #4a56c8; --labT: #ecedfa; --dia: #12a19c; --band: #e5f4ea; --labBand: #e5f4ea;
-  --ok: #15803d; --wa: #b45309; --da: #b91c1c; --sw: #c9ced8; --sh: rgba(15, 27, 61, .10); --ov: rgba(15, 27, 61, .45); --segOn: #fff;
+  --ok: #15803d; --wa: #b45309; --da: #b91c1c; --hi: #c2410c; --hiT: #ffedd5; --lo: #1d4ed8; --loT: #dbeafe; --okT: #dcfce7; --vh: #c81e1e; --vhOn: #fff; --sw: #c9ced8; --sh: rgba(15, 27, 61, .10); --ov: rgba(15, 27, 61, .45); --segOn: #fff;
   --happi: #2f5fd0; --well: #e0393e;
   min-height: 100dvh; background: var(--bg); color: var(--n);
   font-family: var(--font-plex), "IBM Plex Sans Thai", sans-serif; font-size: 17px; line-height: 1.45;
@@ -17,7 +17,7 @@
   --a: #4f6bef; --at: #fff; --al: #1d2750; --lk: #9aaeff; --navOn: #9aaeff;
   --med: #a894ff; --medT: #272150; --bp: #62a8ff; --bpT: #142847; --sug: #f07cc8; --sugT: #3a1c34;
   --vac: #40d0c3; --vacT: #103431; --lab: #9da6ff; --labT: #222750; --dia: #4fd6cf; --band: #123020; --labBand: #1f5a35;
-  --ok: #4ade80; --wa: #fbbf24; --da: #f87171; --sw: #3a4560; --sh: rgba(0, 0, 0, .5); --ov: rgba(0, 0, 0, .6); --segOn: #2e3958;
+  --ok: #4ade80; --wa: #fbbf24; --da: #f87171; --hi: #fb923c; --hiT: #43230f; --lo: #60a5fa; --loT: #15274a; --okT: #12301f; --vh: #dc2626; --vhOn: #fff; --sw: #3a4560; --sh: rgba(0, 0, 0, .5); --ov: rgba(0, 0, 0, .6); --segOn: #2e3958;
   --happi: #93a6ff; --well: #ff8a8a;
   color-scheme: dark;
 }
@@ -27,7 +27,7 @@
     --a: #4f6bef; --at: #fff; --al: #1d2750; --lk: #9aaeff; --navOn: #9aaeff;
     --med: #a894ff; --medT: #272150; --bp: #62a8ff; --bpT: #142847; --sug: #f07cc8; --sugT: #3a1c34;
     --vac: #40d0c3; --vacT: #103431; --lab: #9da6ff; --labT: #222750; --dia: #4fd6cf; --band: #123020; --labBand: #1f5a35;
-    --ok: #4ade80; --wa: #fbbf24; --da: #f87171; --sw: #3a4560; --sh: rgba(0, 0, 0, .5); --ov: rgba(0, 0, 0, .6); --segOn: #2e3958;
+    --ok: #4ade80; --wa: #fbbf24; --da: #f87171; --hi: #fb923c; --hiT: #43230f; --lo: #60a5fa; --loT: #15274a; --okT: #12301f; --vh: #dc2626; --vhOn: #fff; --sw: #3a4560; --sh: rgba(0, 0, 0, .5); --ov: rgba(0, 0, 0, .6); --segOn: #2e3958;
     --happi: #93a6ff; --well: #ff8a8a;
     color-scheme: dark;
   }
@@ -223,3 +223,11 @@
 .dateField input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
 .dateField .input { display: flex; align-items: center; justify-content: space-between; }
 .ph { color: var(--q); }
+
+/* ระดับค่า 4 ระดับ: สูงมาก พื้นแดงทึบ · สูง ส้ม · ปกติ เขียว · ต่ำ ฟ้า (ใช้ทุกที่) */
+.lv { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 14px; font-weight: 600; white-space: nowrap; flex: none; }
+.lv.vhi { background: var(--vh); color: var(--vhOn); }
+.lv.hi { background: var(--hiT); color: var(--hi); }
+.lv.lo { background: var(--loT); color: var(--lo); }
+.lv.ok { background: var(--okT); color: var(--ok); }
+.lvTime { margin-left: 6px; }

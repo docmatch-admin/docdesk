@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "../../icons";
-import { shortHn, type Thresholds } from "@/lib/health-book-rules";
+import { levelArrow, levelTone, shortHn, splitLevelLabel, type Thresholds } from "@/lib/health-book-rules";
 import {
   addDays, autoDays, daysNote, decodeUsageCode, endDateOf, guessPlan, joinMethod, MEAL_OPTIONS, METHODS, reviewClass, reviewLabel, splitMethod,
   thDateFull, thDateShort, TIME_PRESETS, usageText, whenShort, type Plan as RxPlan,
@@ -456,7 +456,7 @@ function VitalsCard({ vitals, t, today, adherencePct, missed }: { vitals: BookVi
         <div className="hb-stat">
           <span className="muted small">{latest ? `ล่าสุด ${whenShort(latest.at, today).replace(/^วันนี้ /, "")}` : "ล่าสุด"}</span>
           <b>{latest ? (kind === "bp" ? `${latest.sys}/${latest.dia}` : latest.glucose) : "–"}</b>
-          {latest ? <span className={`lab-chip ${latest.level === "ok" ? "ok" : latest.level === "veryHigh" ? "bad" : "wait"}`}>{latest.label}</span> : <span className="muted small">ยังไม่มีค่า</span>}
+          {latest ? <><span className={`lab-chip ${levelTone(latest.level)}`}>{levelArrow(latest.level) ? `${levelArrow(latest.level)} ` : ""}{splitLevelLabel(latest.label)[0]}</span>{splitLevelLabel(latest.label)[1] ? <span className="lv-advice">{splitLevelLabel(latest.label)[1]}</span> : null}</> : <span className="muted small">ยังไม่มีค่า</span>}
         </div>
         <div className="hb-stat">
           <span className="muted small">{kind === "bp" ? `เฉลี่ย ${range} วัน` : `เฉลี่ยก่อนอาหาร ${range} วัน`}</span>
@@ -486,7 +486,7 @@ function VitalsCard({ vitals, t, today, adherencePct, missed }: { vitals: BookVi
           <b>{kind === "bp" ? `${picked.sys}/${picked.dia}` : `${picked.glucose} mg/dL`}</b>
           <span>{thDateShort(bkkDay(picked.at), today)} {clockBkk(picked.at)} น.</span>
           <span>{picked.source === "clinic" ? "วัดที่คลินิก" : picked.source === "cgm" ? "เครื่องวัดต่อเนื่อง" : "คนไข้วัดเอง"}{kind === "sugar" ? ` · ${picked.meal === "after" ? "หลังอาหาร" : "ก่อนอาหาร"}` : ""}</span>
-          <span className={`lab-chip ${picked.level === "ok" ? "ok" : picked.level === "veryHigh" ? "bad" : "wait"}`}>{picked.label}</span>
+          <span className={`lab-chip ${levelTone(picked.level)}`}>{levelArrow(picked.level) ? `${levelArrow(picked.level)} ` : ""}{splitLevelLabel(picked.label)[0]}</span>{splitLevelLabel(picked.label)[1] ? <span className="lv-advice">{splitLevelLabel(picked.label)[1]}</span> : null}
         </div>
       ) : list.length ? <div className="muted small hb-hint">กดที่จุดในกราฟเพื่อดูรายละเอียดและแหล่งที่วัด</div> : null}
     </section>

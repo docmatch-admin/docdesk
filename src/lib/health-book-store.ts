@@ -258,7 +258,7 @@ export async function homeData(userId: string, subject?: unknown, now = Date.now
     bp: (bp ?? [])[0] ? viewVital((bp as VitalRow[])[0], t) : null,
     sugar: (sugar ?? [])[0] ? viewVital((sugar as VitalRow[])[0], t) : null,
     vaccine: nextDose(vaccines, day),
-    lab: lastLab ? { id: lastLab.id, date: (lastLab.notified_at ?? lastLab.order_datetime ?? "").slice(0, 10), isNew: !lastLab.first_viewed_at, watch: await watchCount(lastLab.id) } : null,
+    lab: lastLab ? { id: lastLab.id, date: (lastLab.notified_at ?? lastLab.order_datetime ?? "").slice(0, 10), isNew: !lastLab.first_viewed_at, ...(await watchCount(lastLab.id).then((w) => ({ watch: w.n, watchLevel: w.worst }))) } : null,
     appt: nextAppt ? { date: nextAppt.date, time: nextAppt.time, purpose: nextAppt.purpose } : null,
   };
 }

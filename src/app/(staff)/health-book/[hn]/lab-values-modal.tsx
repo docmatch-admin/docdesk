@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { sectionsOf } from "@/lib/lab-values-rules";
+import { levelTone } from "@/lib/health-book-rules";
 import type { StaffLabValue } from "@/lib/lab-values-store";
 
 interface Data { id: string; status: "done" | "review" | "failed" | null; error: string | null; values: StaffLabValue[] }
 interface Draft { name: string; value: string; flag: string; ref: string; unit: string }
 const FLAGS = ["", "H", "L", "HH", "LL", "A"];
 const empty: Draft = { name: "", value: "", flag: "", ref: "", unit: "" };
-const levelClass = (l: StaffLabValue["level"]) => (l === "ok" ? "" : l === "low" ? "lv-low" : "lv-high");
+const levelClass = (l: StaffLabValue["level"]) => (l === "ok" ? "" : `lv-${levelTone(l)}`);
 
 /** ดู/แก้ค่าผลแล็บที่อ่านจาก PDF · ค่าขึ้นสมุดคนไข้ทันทีเมื่อ HN/ชื่อตรง · แก้แล้วคนไข้เห็นค่าที่แก้ */
 export function LabValuesModal({ id, onClose }: { id: string; onClose: () => void }) {

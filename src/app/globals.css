@@ -2823,3 +2823,18 @@ button.lab-card { cursor: pointer; }
 .link-pop-body { display: flex; flex-direction: column; gap: 12px; }
 .link-pop-add { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
 .visit-history .hb-sum { font-size: 13px; color: var(--muted-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ระดับค่า 4 ระดับ (ฝั่งเจ้าหน้าที่) ตรงกับสมุดของคนไข้: สูงมาก แดงพื้นทึบ · สูง/ผิดปกติ ส้ม · ปกติ เขียว · ต่ำ ฟ้า */
+:root { --lv-vh: #c81e1e; --lv-vh-on: #fff; --lv-hi: #c2410c; --lv-hi-soft: #ffedd5; --lv-lo: #1d4ed8; --lv-lo-soft: #dbeafe; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --lv-vh: #dc2626; --lv-hi: #fb923c; --lv-hi-soft: #43230f; --lv-lo: #60a5fa; --lv-lo-soft: #15274a; } }
+:root[data-theme="dark"] { --lv-vh: #dc2626; --lv-hi: #fb923c; --lv-hi-soft: #43230f; --lv-lo: #60a5fa; --lv-lo-soft: #15274a; }
+.lab-chip.vhi { background: var(--lv-vh); color: var(--lv-vh-on); font-weight: 600; }
+.lab-chip.hi { background: var(--lv-hi-soft); color: var(--lv-hi); font-weight: 600; }
+.lab-chip.lo { background: var(--lv-lo-soft); color: var(--lv-lo); font-weight: 600; }
+.hb-alert.vhi { background: var(--lv-vh); color: var(--lv-vh-on); }
+.hb-alert.hi { background: var(--lv-hi-soft); color: var(--lv-hi); }
+.hb-alert.lo { background: var(--lv-lo-soft); color: var(--lv-lo); }
+.lab-vals-row .r.lv-vhi { color: var(--lv-vh); }
+.lab-vals-row .r.lv-hi { color: var(--lv-hi); }
+.lab-vals-row .r.lv-lo { color: var(--lv-lo); }
+.lv-advice { font-size: 12px; font-weight: 600; color: var(--lv-vh); margin-left: 4px; }

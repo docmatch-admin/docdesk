@@ -4,12 +4,12 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Icon } from "../icons";
 import { AvatarImg } from "../avatar-img";
-import { shortHn } from "@/lib/health-book-rules";
+import { levelArrow, levelTone, shortHn, splitLevelLabel, type AnyLevel } from "@/lib/health-book-rules";
 import { thDateShort, whenShort } from "@/lib/health-book-staff-rules";
 import type { SelfPersonDetail } from "@/lib/health-book-staff";
 
 export const RELATION_OF: Record<string, string> = { self: "เจ้าของบัญชี", child: "ลูก", parent: "พ่อแม่", spouse: "คู่สมรส", other: "ครอบครัว" };
-const chip = (level: string) => (level === "ok" ? "ok" : level === "veryHigh" ? "bad" : "wait");
+const chip = (level: string) => levelTone(level as AnyLevel);
 
 /** แผงรายละเอียดของคนที่บันทึกเอง (ไม่มี HN): ตัวตน LINE · ทุกคนในบัญชี · ยา ค่าล่าสุด วัคซีน · เปิดแชทเพื่อผูก HN */
 export function SelfDrawer({ id, canChat, onClose }: { id: string; canChat: boolean; onClose: () => void }) {
@@ -71,8 +71,8 @@ export function SelfDrawer({ id, canChat, onClose }: { id: string; canChat: bool
                 <h3>ค่าล่าสุด</h3>
                 {!d.bp && !d.sugar ? <div className="muted small">ยังไม่มีค่าที่บันทึก</div> : (
                   <dl className="hb-kv">
-                    {d.bp && <><dt>ความดัน</dt><dd><b>{d.bp.sys}/{d.bp.dia}</b> <span className={`lab-chip ${chip(d.bp.level)}`}>{d.bp.label}</span> <span className="muted">{whenShort(d.bp.at, d.today)}</span></dd></>}
-                    {d.sugar && <><dt>น้ำตาล</dt><dd><b>{d.sugar.glucose}</b> <span className={`lab-chip ${chip(d.sugar.level)}`}>{d.sugar.label}</span> <span className="muted">{whenShort(d.sugar.at, d.today)}</span></dd></>}
+                    {d.bp && <><dt>ความดัน</dt><dd><b>{d.bp.sys}/{d.bp.dia}</b> <span className={`lab-chip ${chip(d.bp.level)}`}>{levelArrow(d.bp.level) ? `${levelArrow(d.bp.level)} ` : ""}{splitLevelLabel(d.bp.label)[0]}</span>{splitLevelLabel(d.bp.label)[1] ? <span className="lv-advice">{splitLevelLabel(d.bp.label)[1]}</span> : null} <span className="muted">{whenShort(d.bp.at, d.today)}</span></dd></>}
+                    {d.sugar && <><dt>น้ำตาล</dt><dd><b>{d.sugar.glucose}</b> <span className={`lab-chip ${chip(d.sugar.level)}`}>{levelArrow(d.sugar.level) ? `${levelArrow(d.sugar.level)} ` : ""}{splitLevelLabel(d.sugar.label)[0]}</span>{splitLevelLabel(d.sugar.label)[1] ? <span className="lv-advice">{splitLevelLabel(d.sugar.label)[1]}</span> : null} <span className="muted">{whenShort(d.sugar.at, d.today)}</span></dd></>}
                   </dl>
                 )}
               </section>

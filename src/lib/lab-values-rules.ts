@@ -3,7 +3,7 @@
 import { normalizePersonName } from "./appointment-rules";
 
 export type LabFlag = "H" | "L" | "HH" | "LL" | "R" | "A";
-export type LabLevel = "ok" | "high" | "low" | "abn";
+export type LabLevel = "ok" | "high" | "veryHigh" | "low" | "abn";
 
 export interface LabValueRow {
   page: number; sort: number;
@@ -54,13 +54,41 @@ export const trendable = (v: Pick<LabValueRow, "name" | "value_num">) => v.value
 
 const squash = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[\s.]+/g, "");
 
-/** ระดับของค่า: ใช้ป้าย H/L ของแล็บ · ค่าข้อความที่ต่างจากค่าอ้างอิง (เช่น Leucocytes 3+ กับ Negative) = abn · ไม่มีค่าอ้างอิง = ok */
+/** ช่วงค่าอ้างอิงตัวเลขจากข้อความแล็บ: "4.0 - 10.0", "< 200", "> 60" · อ่านไม่ได้ = ไม่มีทั้งสองด้าน */
+export function refRange(ref: string | null | undefined): { lo: number | null; hi: number | null } {
+  const t = (ref ?? "").replace(/,/g, "").trim();
+  let m = t.match(/^(-?\d+(?:\.\d+)?)\s*[-–]\s*(-?\d+(?:\.\d+)?)$/);
+  if (m) return { lo: Number(m[1]), hi: Number(m[2]) };
+  m = t.match(/^(?:<|≤|<=)\s*(-?\d+(?:\.\d+)?)$/);
+  if (m) return { lo: null, hi: Number(m[1]) };
+  m = t.match(/^(?:>|≥|>=)\s*(-?\d+(?:\.\d+)?)$/);
+  if (m) return { lo: Number(m[1]), hi: null };
+  return { lo: null, hi: null };
+}
+/** เกินค่าบนของค่าอ้างอิงตั้งแต่ 1.5 เท่า = สูงมาก */
+export const VERY_HIGH_FACTOR = 1.5;
+
+/**
+ * ระดับของค่า 4 ระดับ (+ abn สำหรับค่าข้อความ):
+ * - HH หรือสูงและถึง 1.5 เท่าของค่าบน = สูงมาก · H = สูง · L/LL = ต่ำ · A/R = ผิดปกติ
+ * - ไม่มีป้ายแต่เป็นตัวเลขและมีช่วงอ้างอิง: เทียบช่วงเอง
+ * - ค่าข้อความที่ต่างจากค่าอ้างอิงที่เป็นข้อความ (เช่น Leucocytes 3+ กับ Negative) = abn · ไม่มีค่าอ้างอิง = ok
+ */
 export function levelOf(v: Pick<LabValueRow, "value_text" | "value_num" | "flag" | "ref_text">): LabLevel {
-  if (v.flag === "H" || v.flag === "HH") return "high";
+  const { lo, hi } = refRange(v.ref_text);
+  const veryHigh = v.value_num != null && hi != null && hi > 0 && v.value_num >= hi * VERY_HIGH_FACTOR;
+  if (v.flag === "HH") return "veryHigh";
+  if (v.flag === "H") return veryHigh ? "veryHigh" : "high";
   if (v.flag === "L" || v.flag === "LL") return "low";
   if (v.flag === "A" || v.flag === "R") return "abn";
+  if (v.value_num != null) {
+    if (veryHigh) return "veryHigh";
+    if (hi != null && v.value_num > hi) return "high";
+    if (lo != null && v.value_num < lo) return "low";
+    return "ok";
+  }
   // ค่าอ้างอิงที่เป็นแค่ขีด "-" = ไม่มีเกณฑ์ ไม่ใช่เกณฑ์ที่ต้องตรง
-  if (v.value_num == null && v.ref_text && !/^[\s\-–—]+$/.test(v.ref_text) && squash(v.value_text) !== squash(v.ref_text) && !/\d/.test(v.ref_text)) return "abn";
+  if (v.ref_text && !/^[\s\-–—]+$/.test(v.ref_text) && squash(v.value_text) !== squash(v.ref_text) && !/\d/.test(v.ref_text)) return "abn";
   return "ok";
 }
 

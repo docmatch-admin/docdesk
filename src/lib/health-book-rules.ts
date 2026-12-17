@@ -6,12 +6,12 @@
  */
 
 export interface Thresholds {
-  bpHome: { highSys: number; highDia: number; veryHighSys: number; veryHighDia: number };
+  bpHome: { highSys: number; highDia: number; veryHighSys: number; veryHighDia: number; lowSys: number; lowDia: number };
   bpClinic: { highSys: number; highDia: number };
   sugar: { low: number; beforeMax: number; afterMax: number; veryHigh: number };
 }
 export const DEFAULT_THRESHOLDS: Thresholds = {
-  bpHome: { highSys: 135, highDia: 85, veryHighSys: 180, veryHighDia: 110 },
+  bpHome: { highSys: 135, highDia: 85, veryHighSys: 180, veryHighDia: 110, lowSys: 90, lowDia: 60 },
   bpClinic: { highSys: 140, highDia: 90 },
   sugar: { low: 70, beforeMax: 130, afterMax: 180, veryHigh: 250 },
 };
@@ -30,7 +30,7 @@ export function mergeThresholds(v: unknown): Thresholds {
   return { bpHome: pick(DEFAULT_THRESHOLDS.bpHome, src.bpHome), bpClinic: pick(DEFAULT_THRESHOLDS.bpClinic, src.bpClinic), sugar: pick(DEFAULT_THRESHOLDS.sugar, src.sugar) };
 }
 
-/** ok = ปกติ/ในเกณฑ์ · high = สูง · veryHigh = สูงมาก ควรพบแพทย์ · low = ต่ำ */
+/** ok = ปกติ/ในเกณฑ์ · high = สูง · veryHigh = สูงมาก ควรพบแพทย์ · low = ต่ำ (ทุกที่ใช้ 4 ระดับนี้ สีตาม levelTone) */
 export type VitalLevel = "ok" | "high" | "veryHigh" | "low";
 
 /** ความดัน: วัดที่บ้านใช้เกณฑ์บ้าน · วัดที่คลินิกใช้เกณฑ์คลินิก (สูงมากใช้เกณฑ์เดียวกับบ้าน) */
@@ -38,6 +38,8 @@ export function bpLevel(sys: number, dia: number, source: "self" | "clinic" | "c
   if (sys >= t.bpHome.veryHighSys || dia >= t.bpHome.veryHighDia) return "veryHigh";
   const hi = source === "clinic" ? t.bpClinic : t.bpHome;
   if (sys >= hi.highSys || dia >= hi.highDia) return "high";
+  // ต่ำ: ตัวบนต่ำกว่าเกณฑ์ หรือตัวล่างต่ำกว่าเกณฑ์ (ใช้เกณฑ์เดียวทั้งบ้านและคลินิก)
+  if (sys < t.bpHome.lowSys || dia < t.bpHome.lowDia) return "low";
   return "ok";
 }
 
@@ -209,3 +211,18 @@ export function bmiFrom(weightKg: number | null | undefined, heightCm: number | 
   const b = weightKg / (heightCm / 100) ** 2;
   return b >= 5 && b <= 100 ? Math.round(b * 10) / 10 : null;
 }
+
+/**
+ * ระดับของค่า 4 ระดับ ใช้เหมือนกันทุกที่ (ความดัน น้ำตาล ผลแล็บ แผงแชท หน้าสมุดเจ้าหน้าที่)
+ * vhi = สูงมาก (แดง พื้นทึบ) · hi = สูง/ผิดปกติ (ส้ม) · ok = ปกติ (เขียว) · lo = ต่ำ (ฟ้า)
+ */
+export type AnyLevel = VitalLevel | "abn";
+export const levelTone = (l: AnyLevel): "vhi" | "hi" | "ok" | "lo" => (l === "veryHigh" ? "vhi" : l === "high" || l === "abn" ? "hi" : l === "low" ? "lo" : "ok");
+export const levelArrow = (l: AnyLevel) => (l === "veryHigh" ? "↑↑" : l === "high" ? "↑" : l === "low" ? "↓" : "");
+/** ลำดับความรุนแรงไว้เลือกค่าที่แย่ที่สุด */
+export const levelRank = (l: AnyLevel) => (l === "veryHigh" ? 4 : l === "high" ? 3 : l === "abn" ? 2 : l === "low" ? 2 : 0);
+/** ป้ายสั้นในชิป + คำแนะนำแยก ("สูงมาก ควรพบแพทย์" → ["สูงมาก", "ควรพบแพทย์"]) ไม่ให้ชิปยาวจนล้นแถว */
+export const splitLevelLabel = (label: string): [string, string] => {
+  const m = label.match(/^(.*?)\s+(ควร.+)$/);
+  return m ? [m[1], m[2]] : [label, ""];
+};

@@ -1,6 +1,7 @@
 // อ่านค่าผลแล็บจากภาพ PDF → lab_result_values · ขึ้นสมุดสุขภาพทันทีเมื่อ HN/ชื่อตรง · เจ้าหน้าที่แก้ไขได้
 // ส่งให้ AI เฉพาะภาพตารางค่า (ปิดกรอบชื่อ/HN ด้วย sharp ก่อน) · ค่าใช้จ่ายบันทึกใน llm usage
 import sharp from "sharp";
+import { levelRank } from "./health-book-rules";
 import { openai } from "./ai";
 import { modelFor } from "./ai-models";
 import { adjustForUnsupported, chatParams, parseJsonReply, unsupportedParam } from "./ai-params";
@@ -258,11 +259,15 @@ export async function patientLabValues(resultId: string, hn: string, orderDate: 
 }
 
 /** จำนวนค่าที่ต้องดูในผลล่าสุด (ใช้เป็นตัวเลขในการ์ดหน้าแรก) · ไม่นับกลุ่มโรคติดเชื้อ */
-export async function watchCount(resultId: string): Promise<number> {
+/** จำนวนค่าที่ต้องดู (ไม่รวมโรคติดเชื้อ) + ระดับที่แย่ที่สุด ใช้สีของคำเตือน */
+export async function watchCount(resultId: string): Promise<{ n: number; worst: LabLevel }> {
+  const none = { n: 0, worst: "ok" as LabLevel };
   const { data: head } = await supabaseAdmin().from("lab_results").select("values_status").eq("id", resultId).maybeSingle();
-  if ((head as { values_status: string | null } | null)?.values_status !== "done") return 0;
+  if ((head as { values_status: string | null } | null)?.values_status !== "done") return none;
   const { data } = await supabaseAdmin().from("lab_result_values").select(VALUE_COLS).eq("result_id", resultId);
-  return ((data ?? []) as ValueDb[]).filter((v) => !isStdTest(v.name) && levelOf(v) !== "ok").length;
+  const levels = ((data ?? []) as ValueDb[]).filter((v) => !isStdTest(v.name)).map(levelOf).filter((l) => l !== "ok");
+  if (!levels.length) return none;
+  return { n: levels.length, worst: levels.reduce((a, l) => (levelRank(l) > levelRank(a) ? l : a), levels[0]) };
 }
 
 export { sectionsOf };
@@ -326,5 +331,5 @@ export async function abnormalValues(resultId: string): Promise<{ name: string; 
   return ((data ?? []) as ValueDb[])
     .filter((v) => !isStdTest(v.name))
     .map((v) => ({ name: v.name, text: v.value_text, unit: v.unit ?? "", level: levelOf(v) }))
-    .filter((v) => v.level !== "ok").slice(0, 8);
+    .filter((v) => v.level !== "ok").sort((a, z) => levelRank(z.level) - levelRank(a.level)).slice(0, 8);
 }

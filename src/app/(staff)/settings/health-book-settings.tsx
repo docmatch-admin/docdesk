@@ -55,6 +55,7 @@ export function HealthBookSettings() {
       <SetGroup title="เกณฑ์ความดัน" area="hbThresholds" dirty={dirty} info="ใช้กับสมุดของคนไข้ทาง LINE และหน้าสมุดสุขภาพของเจ้าหน้าที่ · ค่าที่ถึงเกณฑ์ขึ้นสถานะ สูง / สูงมาก ควรพบแพทย์">
         <div className="hb-two">{field("วัดที่บ้าน สูงเมื่อตัวบนถึง", t.bpHome.highSys, bh("highSys"))}{field("หรือตัวล่างถึง", t.bpHome.highDia, bh("highDia"))}</div>
         <div className="hb-two">{field("สูงมาก ควรพบแพทย์ ตัวบนถึง", t.bpHome.veryHighSys, bh("veryHighSys"))}{field("หรือตัวล่างถึง", t.bpHome.veryHighDia, bh("veryHighDia"))}</div>
+        <div className="hb-two">{field("ต่ำเมื่อตัวบนน้อยกว่า", t.bpHome.lowSys, bh("lowSys"))}{field("หรือตัวล่างน้อยกว่า", t.bpHome.lowDia, bh("lowDia"))}</div>
         <div className="hb-two">{field("วัดที่คลินิก สูงเมื่อตัวบนถึง", t.bpClinic.highSys, bc("highSys"))}{field("หรือตัวล่างถึง", t.bpClinic.highDia, bc("highDia"))}</div>
       </SetGroup>
       <SetGroup title="เกณฑ์น้ำตาล (mg/dL)" area="hbThresholds">

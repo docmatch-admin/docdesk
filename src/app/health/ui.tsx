@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import s from "./health.module.css";
+import { splitLevelLabel } from "@/lib/health-book-rules";
 
 /** ไอคอนเส้น 24px ชุดเดียวกับแบบ */
 const ICON: Record<string, ReactNode> = {
@@ -59,7 +60,23 @@ export function Card({ children, flat, first, mt8, style }: { children: ReactNod
   return <section className={[s.card, flat && s.cardFlat, first && s.first, mt8 && s.mt8].filter(Boolean).join(" ")} style={style}>{children}</section>;
 }
 
-export const LEVEL_COLOR = { ok: "var(--ok)", high: "var(--wa)", veryHigh: "var(--da)", low: "var(--da)" } as const;
+/** สีตัวเลข/จุดในกราฟตามระดับ (สูงมาก แดง · สูง/ผิดปกติ ส้ม · ปกติ เขียว · ต่ำ ฟ้า) */
+export const LEVEL_COLOR = { ok: "var(--ok)", high: "var(--hi)", abn: "var(--hi)", veryHigh: "var(--vh)", low: "var(--lo)" } as const;
+export type AnyLevel = keyof typeof LEVEL_COLOR;
+const LV_TONE = { ok: "ok", high: "hi", abn: "hi", veryHigh: "vhi", low: "lo" } as const;
+const ARROW = { ok: "", high: "↑ ", abn: "", veryHigh: "↑↑ ", low: "↓ " } as const;
+export const LEVEL_TEXT = { ok: "ปกติ", high: "สูง", abn: "ผิดปกติ", veryHigh: "สูงมาก", low: "ต่ำ" } as const;
+/** ป้ายระดับ 4 ระดับ ใช้ทุกที่ในสมุด · สูงมากพื้นทึบให้สะดุดตา */
+export function Level({ level, label, time }: { level: AnyLevel; label?: string; time?: string | null }) {
+  const [chip, advice] = splitLevelLabel(label ?? LEVEL_TEXT[level]);
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", flexWrap: "wrap", rowGap: 4 }}>
+      <span className={`${s.lv} ${s[LV_TONE[level]]}`}>{ARROW[level]}{chip}</span>
+      {advice ? <b className={s.lvTime} style={{ color: LEVEL_COLOR[level], fontSize: 14 }}>{advice}</b> : null}
+      {time ? <span className={`${s.muted} ${s.lvTime}`}>{time}</span> : null}
+    </span>
+  );
+}
 export function Status({ label, color, time }: { label: string; color: string; time?: string | null }) {
   return (
     <span className={s.status}>

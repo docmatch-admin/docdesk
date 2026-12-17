@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Icon } from "../icons";
-import { shortHn } from "@/lib/health-book-rules";
+import { levelArrow, levelTone, shortHn, splitLevelLabel, type AnyLevel } from "@/lib/health-book-rules";
 import { thDateShort, whenShort } from "@/lib/health-book-staff-rules";
 import type { PanelData } from "@/lib/health-book-staff";
 import { bangkokToday } from "@/lib/appointment-rules";
 
-const chipOf = (level: string) => (level === "ok" ? "ok" : level === "veryHigh" ? "bad" : "wait");
+const chipOf = (level: string) => levelTone(level as AnyLevel);
 const bkkDay = (iso: string) => new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(0, 10);
 const slotText = (day: string, slot: string, today: string) => `${whenShort(`${day}T${slot}:00+07:00`, today)}`;
 
@@ -58,21 +58,21 @@ export function HealthBookBlock({ conversationId, blurred }: { conversationId: s
       {collapsed && <div className="hb-sum">{summary || (empty ? "ยังไม่มีข้อมูลในสมุด" : "")}</div>}
       <div className="hb-body" id={`hb-body-${conversationId}`} hidden={collapsed}>
         {d.alert && (
-          <div className={`hb-alert ${d.alert.level === "veryHigh" ? "bad" : ""}`}>
+          <div className={`hb-alert ${levelTone(d.alert.level)}`}>
             <span className="lab-chip">{d.alert.kind === "bp" ? "ความดัน" : "น้ำตาล"}{d.alert.label}</span>
             <span className="small">{d.alert.value} {whenShort(d.alert.at, today)}{d.alert.count7 > 1 ? ` · ${d.alert.label} ${d.alert.count7} ครั้งใน 7 วัน` : ""}</span>
           </div>
         )}
         {empty ? <div className="muted small">ยังไม่มีข้อมูลในสมุด</div> : (
           <dl className="hb-kv">
-            {d.bp && <><dt>ความดัน</dt><dd><b>{d.bp.value}</b> <span className={`lab-chip ${chipOf(d.bp.level)}`}>{d.bp.label}</span> <span className="muted">{whenShort(d.bp.at, today)}{d.bp.avg7 ? ` · เฉลี่ย 7 วัน ${d.bp.avg7}` : ""}</span></dd></>}
-            {d.sugar && <><dt>น้ำตาล</dt><dd><b>{d.sugar.value}</b> <span className={`lab-chip ${chipOf(d.sugar.level)}`}>{d.sugar.label}</span> <span className="muted">{d.sugar.meal === "before" ? "ก่อนอาหาร " : d.sugar.meal === "after" ? "หลังอาหาร " : ""}{whenShort(d.sugar.at, today)}</span></dd></>}
+            {d.bp && <><dt>ความดัน</dt><dd><b>{d.bp.value}</b> <span className={`lab-chip ${chipOf(d.bp.level)}`}>{levelArrow(d.bp.level) ? `${levelArrow(d.bp.level)} ` : ""}{splitLevelLabel(d.bp.label)[0]}</span>{splitLevelLabel(d.bp.label)[1] ? <span className="lv-advice">{splitLevelLabel(d.bp.label)[1]}</span> : null} <span className="muted">{whenShort(d.bp.at, today)}{d.bp.avg7 ? ` · เฉลี่ย 7 วัน ${d.bp.avg7}` : ""}</span></dd></>}
+            {d.sugar && <><dt>น้ำตาล</dt><dd><b>{d.sugar.value}</b> <span className={`lab-chip ${chipOf(d.sugar.level)}`}>{levelArrow(d.sugar.level) ? `${levelArrow(d.sugar.level)} ` : ""}{splitLevelLabel(d.sugar.label)[0]}</span>{splitLevelLabel(d.sugar.label)[1] ? <span className="lv-advice">{splitLevelLabel(d.sugar.label)[1]}</span> : null} <span className="muted">{d.sugar.meal === "before" ? "ก่อนอาหาร " : d.sugar.meal === "after" ? "หลังอาหาร " : ""}{whenShort(d.sugar.at, today)}</span></dd></>}
             {a.pct != null && <><dt>ใช้ยาครบ</dt><dd><b>{a.pct}%</b> <span className="muted">7 วัน{a.missed ? ` · ขาด ${a.missed} มื้อ` : " · ไม่ขาดมื้อ"}{a.lastMissed ? ` (ล่าสุด ${slotText(a.lastMissed.day, a.lastMissed.slot, today)})` : ""}</span></dd></>}
             {d.vaccine && <><dt>วัคซีน</dt><dd>{d.vaccine.name} เข็ม {d.vaccine.doseNo} <span className="muted">นัด {thDateShort(d.vaccine.due, today)}</span></dd></>}
             {d.lab && <><dt>ผลแล็บ</dt><dd>{d.lab.date ? thDateShort(bkkDay(d.lab.date), today) : "–"} <span className="muted">{d.lab.sentAt ? "ส่งแล้ว" : "อยู่ในสมุด"} · {d.lab.viewedAt ? `คนไข้เปิดดู ${whenShort(d.lab.viewedAt, today)}` : "คนไข้ยังไม่เปิด"}</span>
               {d.lab.abnormal.length > 0 && (
                 <span className="hb-abn">
-                  {d.lab.abnormal.map((v) => <span key={v.name} className="lab-chip wait" title={`${v.name} ${v.text} ${v.unit}`}>{v.name} {v.text}{v.level === "high" ? " ↑" : v.level === "low" ? " ↓" : ""}</span>)}
+                  {d.lab.abnormal.map((v) => <span key={v.name} className={`lab-chip ${levelTone(v.level)}`} title={`${v.name} ${v.text} ${v.unit}`}>{v.name} {v.text}{levelArrow(v.level) ? ` ${levelArrow(v.level)}` : ""}</span>)}
                 </span>
               )}</dd></>}
           </dl>

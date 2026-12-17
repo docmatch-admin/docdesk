@@ -166,3 +166,12 @@ test("นัดหมาย: เห็นนัดของ HN ที่ผู�
   assert.equal(state.tables.appointments[0].status, "reschedule_requested");
   assert.equal(state.tables.chat_tasks.length, 1);
 });
+
+test("ความดัน 4 ระดับ: ต่ำเมื่อตัวบน < 90 หรือตัวล่าง < 60 · สีตามระดับ", () => {
+  assert.equal(R.bpLevel(85, 70), "low");
+  assert.equal(R.bpLevel(110, 55), "low");
+  assert.equal(R.bpLevel(120, 80), "ok");
+  assert.equal(R.bpLevel(140, 80), "high");
+  assert.equal(R.bpLevel(185, 80), "veryHigh");
+  assert.deepEqual(["veryHigh", "high", "abn", "ok", "low"].map(R.levelTone), ["vhi", "hi", "hi", "ok", "lo"]);
+});

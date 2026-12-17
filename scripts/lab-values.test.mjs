@@ -188,10 +188,10 @@ test("คนไข้: เห็นเฉพาะที่ done · ค่าค
   assert.equal(v.length, 2);
   assert.deepEqual(v[0].prev, [{ date: "2026-06-01", text: "7.0" }]);
   assert.deepEqual([v[1].level, v[1].std, v[1].prev.length], ["abn", true, 0]);
-  assert.equal(await store.watchCount(RID), 1, "VDRL ไม่นับในหน้าแรก");
+  assert.equal((await store.watchCount(RID)).n, 1, "VDRL ไม่นับในหน้าแรก");
   state.tables.lab_results[0].values_status = "review";
   assert.deepEqual(await store.patientLabValues(RID, "000000790", null), []);
-  assert.equal(await store.watchCount(RID), 0);
+  assert.equal((await store.watchCount(RID)).n, 0);
 });
 
 // ---------------------------------------------------------------------------
@@ -237,4 +237,17 @@ test("abnormalValues: เฉพาะผิดปกติ ไม่รวมโ
   assert.ok(a.every((x) => x.name !== "VDRL" && x.level !== "ok"));
   state.tables.lab_results.find((r) => r.id === "r3").values_status = "review";
   assert.deepEqual(await store.abnormalValues("r3"), []);
+});
+
+test("4 ระดับ: สูงมาก (HH หรือ ≥1.5 เท่าค่าบน) · สูง · ต่ำ · ไม่มีป้ายเทียบช่วงเอง", () => {
+  const L = (value_num, flag, ref_text = "70 - 100") => rules.levelOf({ value_text: String(value_num), value_num, flag, ref_text });
+  assert.equal(L(120, "H"), "high");
+  assert.equal(L(150, "H"), "veryHigh");
+  assert.equal(L(101, "HH"), "veryHigh");
+  assert.equal(L(60, "L"), "low");
+  assert.equal(L(160, null), "veryHigh");
+  assert.equal(L(110, null), "high");
+  assert.equal(L(65, null), "low");
+  assert.equal(L(80, null), "ok");
+  assert.equal(L(250, null, "< 200"), "high");
 });
