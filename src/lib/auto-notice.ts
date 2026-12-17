@@ -31,8 +31,10 @@ export function decidesLanguage(text: string, language: string): boolean {
 }
 
 /** ภาษาของลูกค้ายึดภาษาแรกที่พิมพ์มา: ล็อกแล้วไม่เปลี่ยน · ยังไม่ล็อกและข้อความตัดสินได้ = ยึดภาษานี้ */
-export function contactLanguageAfter(current: { language: string | null; locked: boolean }, text: string, detected: string) {
+export function contactLanguageAfter(current: { language: string | null; locked: boolean }, text: string, detected: string, opts: { webForm?: boolean } = {}) {
   if (current.locked) return { language: current.language || "th", lock: false };
+  // ฟอร์มจองจากเว็บ: ภาษาตามหน้าเว็บ ไม่ใช่ภาษาที่ลูกค้าพิมพ์ → คงภาษาเดิม (ยังไม่มี = ไทย) รอข้อความที่ลูกค้าพิมพ์เองค่อยตัดสิน
+  if (opts.webForm) return { language: current.language || "th", lock: false };
   if (decidesLanguage(text, detected)) return { language: detected, lock: true };
   // ข้อความสั้นหรือไม่มีตัวอักษร ("??", "OK", อีโมจิ) ตรวจภาษาไม่ได้ → คงภาษาเดิม ไม่ให้แชทต่างชาติกลายเป็นไทย
   return { language: current.language || detected, lock: false };

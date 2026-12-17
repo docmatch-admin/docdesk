@@ -31,3 +31,14 @@ test("ภาษาของลูกค้ายึดภาษาแรก: พ
   assert.deepEqual(n.contactLanguageAfter({ language: null, locked: false }, "OK", "en"), { language: "en", lock: false });
   assert.deepEqual(n.contactLanguageAfter({ language: "th", locked: false }, "สวัสดีค่ะ", "th"), { language: "th", lock: true });
 });
+
+test("ฟอร์มจองจากเว็บภาษาอังกฤษไม่ตัดสินภาษาลูกค้า (เคส Halima 17 ธ.ค.: คนไทยเปิดเว็บเป็นอังกฤษ)", async () => {
+  const { isWebBookingForm } = await import("../src/lib/web-booking.ts");
+  const en = "I would like to book an appointment\nService: Ceftriaxone (Cef-3) antibiotic injection (ฉีดยาปฏิชีวนะ Ceftriaxone (Cef-3))\nPrice: ฿150\nFull name:\nPhone:\nPreferred date:\nPreferred time:";
+  assert.equal(isWebBookingForm(en), true);
+  assert.equal(isWebBookingForm("ข้อความทั่วไป ไม่ใช่ฟอร์ม", null), false);
+  assert.equal(isWebBookingForm("Can I book an appointment tomorrow?"), false);
+  assert.deepEqual(n.contactLanguageAfter({ language: null, locked: false }, en, "en", { webForm: true }), { language: "th", lock: false });
+  // ต่างชาติจริงพิมพ์เองทีหลัง ยังล็อกเป็นภาษาเขาได้
+  assert.deepEqual(n.contactLanguageAfter({ language: "th", locked: false }, "Hello, is the clinic open on Sunday?", "en"), { language: "en", lock: true });
+});

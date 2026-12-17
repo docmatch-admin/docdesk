@@ -27,6 +27,7 @@ import { AUTO_SEND_MIN_CONFIDENCE, generateSuggestions, pendingCustomerText } fr
 import { supabaseAdmin } from "./supabase/admin";
 import { fromThai, toThai } from "./translate";
 import { contactLanguageAfter, AUTO_NOTICE_SETTING_KEY, DEFAULT_AUTO_NOTICES, foreignEnough, NOTICE_FIXED, NOTICE_TH, normalizeAutoNotices, noticeSender, sentKinds, type NoticeKind } from "./auto-notice";
+import { isWebBookingForm } from "./web-booking";
 import type { AiMode, ChannelType, SuggestionOption } from "./types";
 import { isStoredAvatar } from "./avatar-store";
 import { attachFailed, logSend, sendErrorText } from "./send-log";
@@ -171,7 +172,7 @@ export async function storeIncoming(input: IncomingInput) {
   // ภาษาของลูกค้ายึดภาษาแรกที่พิมพ์มา (หรือที่เจ้าหน้าที่เลือก): ต่างชาติที่พิมพ์ไทยผ่านแอปแปล ยังได้ข้อความเป็นภาษาเขา
   const contactLang = input.skipAi || imageOnly
     ? { language: contact.language as string, lock: false }
-    : contactLanguageAfter({ language: contact.language as string | null, locked: !!contact.language_locked }, input.text, language);
+    : contactLanguageAfter({ language: contact.language as string | null, locked: !!contact.language_locked }, input.text, language, { webForm: isWebBookingForm(input.text, th) });
   await Promise.all([
     db.from("contacts").update({ language: contactLang.language }).eq("id", contact.id),
     contactLang.lock
@@ -292,13 +293,15 @@ export const aiTiming = { debounceMs: 8_000 };
 
 async function sendAutoNotice(conversationId: string, messageId: string, sensitive: boolean, replyToken?: string) {
   const db = supabaseAdmin();
-  const { data: m } = await db.from("messages").select("body, language").eq("id", messageId).maybeSingle();
+  const { data: m } = await db.from("messages").select("body, body_th, language").eq("id", messageId).maybeSingle();
   if (!m) return;
+  // ฟอร์มจองจากเว็บภาษาอังกฤษ: ภาษาของหน้าเว็บ ไม่ใช่ของลูกค้า → ไม่แจ้งเรื่องภาษา (รอข้อความที่ลูกค้าพิมพ์เอง)
+  const webForm = isWebBookingForm(m.body as string | null, m.body_th as string | null);
   const language = ((m.language as string | null) || "th").toLowerCase();
   const settings = normalizeAutoNotices(await getSetting(AUTO_NOTICE_SETTING_KEY, DEFAULT_AUTO_NOTICES));
   const due: NoticeKind[] = [];
   if (settings.sensitive && sensitive) due.push("sensitive");
-  if (settings.language && foreignEnough((m.body as string | null) ?? "", language)) due.push("language");
+  if (settings.language && !webForm && foreignEnough((m.body as string | null) ?? "", language)) due.push("language");
   if (!due.length) return;
 
   const { data: sentRows } = await db.from("messages").select("imported_sender_name")

@@ -57,3 +57,12 @@ export function parseWebBookingRequest(text: string | null | undefined): WebBook
     time: t && Number(t[1]) <= 23 && Number(t[2]) <= 59 ? `${t[1].padStart(2, "0")}:${t[2]}` : null,
   };
 }
+
+/**
+ * ข้อความจากฟอร์มจองบนเว็บ (ไทยหรืออังกฤษ ตามภาษาที่หน้าเว็บแสดง) ไม่ใช่ภาษาที่ลูกค้าพิมพ์เอง
+ * คนไทยที่เปิดเว็บเป็นภาษาอังกฤษก็ส่งฟอร์มอังกฤษมา จึงห้ามใช้ตัดสินภาษาของลูกค้า (เคส Halima 17 ธ.ค.)
+ */
+export function isWebBookingForm(text: string | null | undefined, th?: string | null): boolean {
+  if (parseWebBookingRequest(text) || parseWebBookingRequest(th)) return true;
+  return !!text && /book an appointment|make a booking|booking request/i.test(text) && /^\s*(service|program|package)\s*[:：]/im.test(text);
+}
