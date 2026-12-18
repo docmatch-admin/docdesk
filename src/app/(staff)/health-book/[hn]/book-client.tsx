@@ -132,11 +132,11 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
                   {book.vaccines.map((v) => (
                     <div key={v.id}>
                       <span className="grow">
-                        <b>{v.name}</b> <span className="muted small">เข็ม {v.doseNo}{v.doseTotal ? ` จาก ${v.doseTotal}` : ""}</span>
+                        <b>{v.fullName ?? v.name}</b>{v.fullName && v.fullName !== v.name ? <span className="muted small"> · {v.name}</span> : null} <span className="muted small">เข็ม {v.doseNo}{v.doseTotal ? ` จาก ${v.doseTotal}` : ""}</span>
                         <div className="muted small">{thDateShort(v.givenOn, today)}{v.nextDue && v.nextDue >= today ? ` · เข็ม ${v.doseNo + 1} นัด ${thDateShort(v.nextDue, today)}` : ""} · {v.fromAppt ? "จากนัดวัคซีน" : v.source === "clinic" ? "คลินิกบันทึก" : "คนไข้บันทึกเอง"}</div>
                       </span>
                       {v.source === "clinic" && !v.fromAppt
-                        ? <button type="button" className="icon-btn" aria-label={`แก้ ${v.name}`} onClick={() => { setErr(null); setModal({ kind: "vaccine", v, name: v.name, doseNo: String(v.doseNo), doseTotal: v.doseTotal ? String(v.doseTotal) : "", givenOn: v.givenOn, nextDue: v.nextDue ?? "" }); }}><Icon name="pencil" size={16} /></button>
+                        ? <button type="button" className="icon-btn" aria-label={`แก้ ${v.name}`} onClick={() => { setErr(null); setModal({ kind: "vaccine", v, name: v.fullName ?? v.name, doseNo: String(v.doseNo), doseTotal: v.doseTotal ? String(v.doseTotal) : "", givenOn: v.givenOn, nextDue: v.nextDue ?? "" }); }}><Icon name="pencil" size={16} /></button>
                         : null}
                     </div>
                   ))}

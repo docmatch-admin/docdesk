@@ -393,3 +393,14 @@ test("หน้ายาคนไข้: ยาจาก visit ล่าสุ�
   await S.closeAsk(STAFF, "5077", ask.id);
   assert.equal(state.tables.hb_med_requests.find((r) => r.id === ask.id).status, "dismissed");
 });
+
+test("ชื่อวัคซีน: ชุดนัดชื่อกว้าง ๆ ใช้ยาที่จ่ายจริง · คนไข้เห็นชื่อไทย เจ้าหน้าที่เห็นชื่อยาเต็ม", async () => {
+  state.tables.appointment_series = [{ id: "s2", hn: "000005077", title: "ฉีดยา-วัคซีน" }];
+  state.tables.appointment_series_templates = [];
+  state.tables.appointments.push({ id: "e1", hn: "000005077", series_id: "s2", series_seq: 1, series_label: "เข็ม 1", appoint_date: "2026-12-16", status: "attended", series_done: true, purpose_text: "ฉีดยา-วัคซีน" });
+  const b = await S.patientBook("5077", NOW);
+  const d1 = b.vaccines.find((v) => v.givenOn === "2026-12-16");
+  assert.deepEqual([d1.name, d1.fullName], ["พิษสุนัขบ้า", "RABIES VACCINE"]);
+  const v = await P.vaccinesData("U1", "hn:000005077", NOW);
+  assert.ok(v.groups.every((g) => g.name === "พิษสุนัขบ้า"), "คนไข้เห็นชื่อไทยกลุ่มเดียว");
+});

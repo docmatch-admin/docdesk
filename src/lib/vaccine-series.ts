@@ -9,9 +9,10 @@ const OPEN = new Set(["scheduled", "confirmed", "reschedule_requested"]);
 const VACCINE_WORD = /วัคซีน|vaccin/i;
 
 export interface SeriesDose { apptId: string; seq: number; label: string; date: string; given: boolean; open: boolean }
-export interface VaccineSeries { seriesId: string; name: string; total: number; doses: SeriesDose[]; next: SeriesDose | null }
+/** name = ชื่อที่คนไข้เข้าใจ (ภาษาไทย เช่น พิษสุนัขบ้า) · fullName = ชื่อยาเต็มใน iService สำหรับเจ้าหน้าที่ */
+export interface VaccineSeries { seriesId: string; name: string; fullName: string | null; total: number; doses: SeriesDose[]; next: SeriesDose | null }
 /** แถวในรูปแบบวัคซีนของสมุด (เข็มที่ฉีดแล้ว) · id ขึ้นต้น appt: = มาจากนัด แก้ที่หน้านัดหมาย */
-export interface SeriesVaxRow { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic"; fromAppt: true; fromHis?: boolean }
+export interface SeriesVaxRow { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic"; fromAppt: true; fromHis?: boolean; fullName: string | null }
 
 type ApptRow = { id: string; hn: string | null; series_id: string; series_seq: number | null; series_label: string | null; appoint_date: string; status: string; series_done: boolean | null; purpose_text: string | null };
 
@@ -31,6 +32,8 @@ export async function vaccineSeriesOf(hns: string[]): Promise<Map<string, Vaccin
     db.from("appointment_series_templates").select("name, vaccine, code").not("vaccine", "is", null),
   ]);
   const title = new Map(((ser ?? []) as { id: string; title: string | null }[]).map((s) => [s.id, s.title?.trim() ?? ""]));
+  // ชนิดวัคซีนจริงของชุด: ยาวัคซีนที่จ่ายใน iService วันที่ฉีดเข็มในชุด (ชื่อชุดมักเป็นเหตุผลนัดกว้าง ๆ เช่น "ฉีดยา-วัคซีน")
+  const drugOn = await vaccineDrugsOn(vars, [...new Set(rows.filter((r) => r.series_done || r.status === "attended").map((r) => r.appoint_date))]);
   const tplOf = new Map(((tpl ?? []) as { name: string; vaccine: string; code: string | null }[]).map((t) => [t.name.trim(), t]));
   const bySeries = new Map<string, ApptRow[]>();
   for (const r of rows) (bySeries.get(r.series_id) ?? bySeries.set(r.series_id, []).get(r.series_id)!).push(r);
@@ -38,7 +41,9 @@ export async function vaccineSeriesOf(hns: string[]): Promise<Map<string, Vaccin
     const t = title.get(sid) ?? "";
     const tp = tplOf.get(t);
     if (!tp && !VACCINE_WORD.test(t) && !list.some((r) => VACCINE_WORD.test(r.purpose_text ?? ""))) continue;
-    const name = tp ? tp.vaccine : t.replace(/^วัคซีน\s*/, "").trim() || "วัคซีน";
+    const drug = list.map((r) => drugOn.get(`${(r.hn ?? "").replace(/^0+/, "")}:${r.appoint_date}`)).find(Boolean) ?? null;
+    const plain = tp ? tp.vaccine : GENERIC_TITLE.test(t) ? "" : t.replace(/^วัคซีน\s*/, "").trim();
+    const name = drug ? vaccineGroupOf(drug, plain || drug) : plain || "วัคซีน";
     const doses = list.map((r, i): SeriesDose => ({
       apptId: r.id, seq: r.series_seq ?? i + 1, label: r.series_label?.trim() || `เข็ม ${r.series_seq ?? i + 1}`, date: r.appoint_date,
       given: !!r.series_done || r.status === "attended", open: OPEN.has(r.status),
@@ -46,7 +51,7 @@ export async function vaccineSeriesOf(hns: string[]): Promise<Map<string, Vaccin
     const next = doses.find((d) => !d.given && d.open) ?? null;
     const hn = list[0].hn ?? "";
     const key = hn.replace(/^0+/, "");
-    (out.get(key) ?? out.set(key, []).get(key)!).push({ seriesId: sid, name, total: doses.length, doses, next });
+    (out.get(key) ?? out.set(key, []).get(key)!).push({ seriesId: sid, name, fullName: drug, total: doses.length, doses, next });
   }
   return out;
 }
@@ -58,7 +63,7 @@ export function seriesRows(series: VaccineSeries[]): SeriesVaxRow[] {
     const last = given.at(-1);
     return given.map((d) => ({
       id: `appt:${d.apptId}`, name: s.name, doseNo: d.seq, doseTotal: s.total, givenOn: d.date,
-      nextDue: d === last && s.next ? s.next.date : null, place: CLINIC_PLACE, source: "clinic" as const, fromAppt: true as const,
+      nextDue: d === last && s.next ? s.next.date : null, place: CLINIC_PLACE, source: "clinic" as const, fromAppt: true as const, fullName: s.fullName,
     }));
   });
 }
@@ -91,10 +96,36 @@ export async function givenDoseDays(hns: string[]): Promise<Map<string, Set<stri
 // ---------------------------------------------------------------------------
 // วัคซีนจากประวัติการจ่ายยาใน iService (ทุก visit ที่ DocDesk เก็บไว้) · ใช้ให้ประวัติวัคซีนครบแม้ไม่ได้ทำนัดชุด
 // ---------------------------------------------------------------------------
+const GENERIC_TITLE = /^(ฉีดยา|ฉีด|นัดฉีด)?\s*-?\s*วัคซีน\s*$|^ฉีดยา/;
+/** ยาวัคซีนที่จ่ายใน iService ของ HN ในวันที่ระบุ: "HN:วันที่" → ชื่อยา */
+async function vaccineDrugsOn(hnVars: string[], dates: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!hnVars.length || !dates.length) return out;
+  const db = supabaseAdmin();
+  const [{ data: vs }, { data: st }] = await Promise.all([
+    db.from("his_visit_cache").select("vn, hn, visit_date").in("hn", hnVars).in("visit_date", dates.slice(0, 200)),
+    db.from("settings").select("value").eq("key", "health_book_vaccine_codes").maybeSingle(),
+  ]);
+  const visits = (vs ?? []) as { vn: string; hn: string; visit_date: string }[];
+  if (!visits.length) return out;
+  const codes = normalizeVaccineCodes((st as { value?: unknown } | null)?.value);
+  const { data: ls } = await db.from("his_visit_drug_cache").select("vn, icode, drug_name").in("vn", visits.map((v) => v.vn));
+  const visit = new Map(visits.map((v) => [v.vn, v]));
+  for (const l of (ls ?? []) as { vn: string; icode: string; drug_name: string }[]) {
+    if (!isVaccineLine(l.icode, l.drug_name, codes)) continue;
+    const v = visit.get(l.vn)!;
+    const k = `${v.hn.replace(/^0+/, "")}:${v.visit_date}`;
+    if (!out.has(k)) out.set(k, l.drug_name.trim());
+  }
+  return out;
+}
+
 const GROUPS: [RegExp, string][] = [
   [/hepatitis\s*b|\bhbv?\b|engerix|euvax|heberbiovac/i, "ตับอักเสบบี"], [/hepatitis\s*a|havrix|avaxim/i, "ตับอักเสบเอ"],
   [/rabies|verorab|speeda|rabipur|abhayrab/i, "พิษสุนัขบ้า"], [/hpv|gardasil|cervarix/i, "HPV"], [/influenza|\bflu\b|vaxigrip|fluarix|influvac/i, "ไข้หวัดใหญ่"],
-  [/tetanus|\btdap?\b|boostrix|adacel|\btt\b/i, "บาดทะยัก"], [/dengue|qdenga/i, "ไข้เลือดออก"], [/pneumo|prevnar|pneumovax/i, "ปอดอักเสบ"], [/zoster|shingrix/i, "งูสวัด"],
+  [/tetanus|\btdap?\b|\bdt\b|boostrix|adacel|\btt\b/i, "บาดทะยัก"], [/dengue|qdenga/i, "ไข้เลือดออก"], [/pneumo|prevnar|pneumovax|vaxneuvance/i, "ปอดอักเสบ"], [/zoster|shingrix/i, "งูสวัด"],
+  [/varicella|varivax|varilrix/i, "อีสุกอีใส"], [/\bmmr\b|measles|priorix/i, "หัด คางทูม หัดเยอรมัน"], [/japanese|\bje\b|imojev/i, "ไข้สมองอักเสบ (JE)"],
+  [/typhoid|typhim/i, "ไทฟอยด์"], [/mening|menactra|nimenrix/i, "ไข้กาฬหลังแอ่น"], [/\brsv\b|arexvy|abrysvo/i, "RSV"], [/covid|comirnaty|spikevax/i, "โควิด-19"], [/rota/i, "โรต้า"],
 ];
 export const vaccineGroupOf = (drugName: string, fallback: string) => GROUPS.find(([re]) => re.test(drugName))?.[1] ?? fallback;
 
@@ -112,7 +143,7 @@ export async function hisVaccineRows(hn: string): Promise<SeriesVaxRow[]> {
   const lines = ((ls ?? []) as { vn: string; icode: string; drug_name: string }[]).filter((l) => isVaccineLine(l.icode, l.drug_name, codes));
   const rows = lines.map((l) => {
     const name = vaccineGroupOf(l.drug_name, vaccineNameFor(l.icode, l.drug_name.trim(), codes));
-    return { id: `his:${l.vn}:${l.icode}`, name, doseNo: 0, doseTotal: null, givenOn: dateOf.get(l.vn)!, nextDue: null, place: CLINIC_PLACE, source: "clinic" as const, fromAppt: true as const, fromHis: true };
+    return { id: `his:${l.vn}:${l.icode}`, name, fullName: l.drug_name.trim(), doseNo: 0, doseTotal: null, givenOn: dateOf.get(l.vn)!, nextDue: null, place: CLINIC_PLACE, source: "clinic" as const, fromAppt: true as const, fromHis: true };
   }).sort((a, b) => a.givenOn.localeCompare(b.givenOn));
   return rows;
 }

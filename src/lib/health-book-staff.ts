@@ -4,7 +4,7 @@ import { bangkokClock, bangkokToday } from "./appointment-rules";
 import { bodyOf, thresholds } from "./health-book-store";
 import { abnormalValues } from "./lab-values-store";
 import { visitHistoryOfHn, type VisitHistory } from "./visit-history";
-import { clinicVaccineRows, givenDoseDays, mergeVaccines, numberDoses, seriesRows, vaccineSeriesOf, type VaccineSeries } from "./vaccine-series";
+import { clinicVaccineRows, vaccineGroupOf, givenDoseDays, mergeVaccines, numberDoses, seriesRows, vaccineSeriesOf, type VaccineSeries } from "./vaccine-series";
 import {
   bpLevel, cleanHisText, isDate, parseHeight, isTime, levelLabel, mergeThresholds, normalizeDrugName, shortHn, subjectOfHn, sugarLevel,
   type MedLite, type Thresholds, type VitalLevel,
@@ -528,7 +528,7 @@ const viewVital = (v: VitalDb, t: Thresholds): BookVital => {
   const level = v.kind === "bp" ? bpLevel(v.sys ?? 0, v.dia ?? 0, v.source, t) : sugarLevel(v.glucose ?? 0, v.meal, t);
   return { id: v.id, kind: v.kind, sys: v.sys, dia: v.dia, glucose: v.glucose, meal: v.meal, at: v.measured_at, source: v.source, level, label: levelLabel(v.kind, level) };
 };
-export interface BookVaccine { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic" | "self"; fromAppt?: boolean }
+export interface BookVaccine { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic" | "self"; fromAppt?: boolean; fullName?: string | null }
 /** ค่าที่คลินิกวัดใน visit เป็นข้อความเดียว เช่น "ความดัน 147/71 · น้ำหนัก 74 กก. · BMI 28.9" */
 export function clinicVitalsText(v: { bps?: number | null; bpd?: number | null; temp?: number | null; bw?: number | null; bmi?: number | null }): string | null {
   const parts = [
@@ -635,7 +635,7 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
     adherence: adherence(lite, logs, today, clock),
     // วัคซีนในสมุด + เข็มจากนัดชุดวัคซีน (ระบบนัด) · ใหม่สุดก่อน
     vaccines: numberDoses(mergeVaccines(((vax ?? []) as { id: string; name: string; dose_no: number; dose_total: number | null; given_on: string; next_due: string | null; place: string | null; source: "clinic" | "self" }[])
-      .map((v): BookVaccine => ({ id: v.id, name: v.name, doseNo: v.dose_no, doseTotal: v.dose_total, givenOn: v.given_on, nextDue: v.next_due, place: v.place, source: v.source })), await clinicVaccineRows(hn).catch(() => seriesRows(apptSeries))) as BookVaccine[])
+      .map((v): BookVaccine => ({ id: v.id, name: v.source === "clinic" ? vaccineGroupOf(v.name, v.name) : v.name, fullName: v.name, doseNo: v.dose_no, doseTotal: v.dose_total, givenOn: v.given_on, nextDue: v.next_due, place: v.place, source: v.source })), await clinicVaccineRows(hn).catch(() => seriesRows(apptSeries))) as BookVaccine[])
       .sort((a, b) => b.givenOn.localeCompare(a.givenOn) || b.doseNo - a.doseNo),
     labs: ((labs ?? []) as { id: string; order_datetime: string | null; notified_at: string | null; first_viewed_at: string | null; pdf_path: string | null; values_status: "done" | "review" | "failed" | null }[])
       .map((l) => ({ id: l.id, date: l.order_datetime, notifiedAt: l.notified_at, viewedAt: l.first_viewed_at, hasPdf: !!l.pdf_path, values: l.values_status })),

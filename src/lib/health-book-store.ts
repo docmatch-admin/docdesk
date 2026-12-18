@@ -7,7 +7,7 @@ import {
   autoDays, COMPLETE_COURSE_NOTE, confidentPlan, DEFAULT_COMPLETE_COURSE, endDateOf, isCompleteCourse, isVaccineLine, normalizeCourseList, normalizePlan,
   normalizeVaccineCodes, usageText, type Plan,
 } from "./health-book-staff-rules";
-import { clinicVaccineRows, mergeVaccines, numberDoses } from "./vaccine-series";
+import { clinicVaccineRows, mergeVaccines, numberDoses, vaccineGroupOf } from "./vaccine-series";
 import { homeTrends, labTrend, patientLabValues, watchCount } from "./lab-values-store";
 import { LiffAppointmentError, liffConfirmAppointment, liffRequestReschedule, liffRescheduleOptions } from "./appointment-store";
 import {
@@ -183,7 +183,7 @@ async function todayMeds(subject: string, day: string) {
 export interface VaccineView { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic" | "self"; fromAppt?: boolean }
 const VAX_COLS = "id, name, dose_no, dose_total, given_on, next_due, place, source";
 const viewVax = (v: { id: string; name: string; dose_no: number; dose_total: number | null; given_on: string; next_due: string | null; place: string | null; source: "clinic" | "self" }): VaccineView =>
-  ({ id: v.id, name: v.name, doseNo: v.dose_no, doseTotal: v.dose_total, givenOn: v.given_on, nextDue: v.next_due, place: v.place, source: v.source });
+  ({ id: v.id, name: v.source === "clinic" ? vaccineGroupOf(v.name, v.name) : v.name, doseNo: v.dose_no, doseTotal: v.dose_total, givenOn: v.given_on, nextDue: v.next_due, place: v.place, source: v.source });
 
 /** วัคซีนในสมุด + เข็มที่ฉีดแล้วจากนัดชุดวัคซีนของ HN (ระบบนัด) */
 async function withSeries(list: VaccineView[], hn: string | null): Promise<VaccineView[]> {
@@ -621,6 +621,7 @@ export async function historyData(userId: string, subject: unknown, kind: unknow
   const bookVax = (vaxBook ?? []) as { id: string; name: string; dose_no: number; given_on: string; place: string | null }[];
   const apptVax = want("vaccine") && p.hn ? numberDoses(await clinicVaccineRows(p.hn).catch(() => []))
     .filter((a) => (!cut || a.givenOn < cut) && !bookVax.some((b) => b.given_on === a.givenOn)) : [];
+  for (const b of bookVax) b.name = vaccineGroupOf(b.name, b.name);
   const vax = [...bookVax, ...apptVax.map((a) => ({ id: a.id, name: a.name, dose_no: a.doseNo, given_on: a.givenOn, place: a.place }))];
   const vrows = (visits ?? []) as { vn: string; visit_date: string; doctor_name: string | null; diagnosis: string | null }[];
   // จำนวนยาต่อ VN = ยาที่เจ้าหน้าที่ติ๊กเข้าสมุดแล้วเท่านั้น (ยาใน iService บางรายการไม่ได้จ่ายจริง เช่น ใบรับรองแพทย์) · query เดียว
