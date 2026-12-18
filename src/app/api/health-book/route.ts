@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   HbError, addMed, appointmentsData, confirmAppointment, requestReschedule, rescheduleOptions, addPerson, addVaccine, addVital, deleteVital, historyData, homeData, labData, lineUserFromToken, markDose, medsData, usePrn,
-  setHeight, startBook, trendData, updateMed, updatePrefs, vaccinesData, visitData, vitalsData,
+  setHeight, startBook, trendData, startClinicMed, requestMed, updateMed, updatePrefs, vaccinesData, visitData, vitalsData,
 } from "@/lib/health-book-store";
 
 export const runtime = "nodejs";
@@ -18,6 +18,8 @@ const ACTIONS: Record<string, (userId: string, b: Record<string, unknown>) => Pr
   meds: (u, b) => medsData(u, b.subject),
   addMed: (u, b) => addMed(u, b),
   updateMed: (u, b) => updateMed(u, b),
+  startClinicMed: (u, b) => startClinicMed(u, b),
+  requestMed: (u, b) => requestMed(u, b),
   dose: (u, b) => markDose(u, b),
   usePrn: (u, b) => usePrn(u, b),
   vitals: (u, b) => vitalsData(u, b.subject, b.kind),

@@ -117,7 +117,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
                   onReopenVax={() => post({ action: "reopenVaccines", vn: v.vn })} />
               ))}
             </section>
-            <MedsCard meds={book.meds} today={today}
+            <MedsCard meds={book.meds} today={today} onCloseAsk={(id) => post({ action: "closeAsk", id }).then((ok) => ok && flash("ปิดคำขอแล้ว"))}
               onAdd={() => { setErr(null); setModal({ kind: "med", med: null, name: "", start: today, plan: { dose: "1 เม็ด", method: "รับประทาน", meal: "after", times: [], prn: false, altDay: false, note: "", days: "", auto: false, code: "", from: null } }); }}
               onEdit={(m) => { setErr(null); setModal({ kind: "med", med: m, name: m.name, start: m.start, plan: { dose: m.dose ?? "", method: m.method ?? "รับประทาน", meal: m.meal, times: m.times, prn: m.prn, altDay: m.altDay, note: m.note ?? "", days: m.end ? String(daysBetween(m.start, m.end)) : "", auto: false, code: "", from: null } }); }} />
           </div>
@@ -213,7 +213,7 @@ const planBody = (p: Plan) => ({ dose: p.dose, method: p.method, meal: p.meal, t
 function planFor(l: VisitDrugLine, preset?: RxPlan): Plan {
   const base = preset ?? guessPlan(l.usage, l.unit);
   const days = autoDays(l.qty, l.unit, base.dose, base.times.length, base);
-  return { ...base, days: days ? String(days) : "", auto: true, code: "", from: preset ? "preset" : l.usage ? "iservice" : null };
+  return { ...base, note: base.note || (l.course ? "รับประทานจนหมด" : ""), days: days ? String(days) : "", auto: true, code: "", from: preset ? "preset" : l.usage ? "iservice" : null };
 }
 
 // ---------------------------------------------------------------------------
@@ -243,7 +243,7 @@ function VisitBox({ v, today, focused, picked, busy, onToggle, onStart, onNone, 
             <label key={l.icode} className={`hb-drug ${l.recorded ? "off" : ""}`}>
               <input type="checkbox" disabled={l.recorded || busy} checked={l.recorded || picked.has(l.icode)} onChange={() => onToggle(l.icode)} />
               <span className="one" title={l.name}>{l.name}</span>
-              <span className="muted small">{l.recorded ? "บันทึกแล้ว" : qtyText(l)}</span>
+              <span className="muted small">{l.asked ? <span className="lab-chip wait">คนไข้ขอเตือน</span> : null} {l.recorded ? "บันทึกแล้ว" : qtyText(l)}</span>
             </label>
           ))}
           <div className="hb-visit-foot">
@@ -279,7 +279,7 @@ function VisitBox({ v, today, focused, picked, busy, onToggle, onStart, onNone, 
 }
 
 // ---------------------------------------------------------------------------
-function MedsCard({ meds, today, onAdd, onEdit }: { meds: BookMed[]; today: string; onAdd: () => void; onEdit: (m: BookMed) => void }) {
+function MedsCard({ meds, today, onAdd, onEdit, onCloseAsk }: { meds: BookMed[]; today: string; onAdd: () => void; onEdit: (m: BookMed) => void; onCloseAsk: (id: string) => void }) {
   return (
     <section className="card hb-card">
       <header><h3>ยาในสมุด</h3><button type="button" className="link-btn" onClick={onAdd}>+ เพิ่มยาเอง</button></header>
@@ -289,7 +289,13 @@ function MedsCard({ meds, today, onAdd, onEdit }: { meds: BookMed[]; today: stri
           <tbody>
             {meds.map((m) => (
               <tr key={m.id}>
-                <td><div className="drug">{m.name}</div><div className="muted small">{m.usage}{m.note ? ` · ${m.note}` : ""}</div></td>
+                <td><div className="drug">{m.name}</div><div className="muted small">{m.usage}{m.note ? ` · ${m.note}` : ""}</div>
+                  {m.patientTimes ? <div className="muted small">คนไข้ย้ายเวลาเตือนเอง</div> : null}
+                  {m.asks.map((a) => (
+                    <div key={a.id} className="hb-ask"><span className="lab-chip wait">คนไข้ขอแก้</span> <span className="small">{a.note}</span>
+                      <button type="button" className="link-btn small" onClick={() => onEdit(m)}>แก้วิธีกิน</button>
+                      <button type="button" className="link-btn small" onClick={() => onCloseAsk(a.id)}>ปิดคำขอ</button></div>
+                  ))}</td>
                 <td className="nowrap">{m.end ? thDateShort(m.end, today) : m.prn ? "เมื่อมีอาการ" : "ใช้ต่อเนื่อง"}</td>
                 <td><span className={`lab-chip ${m.source === "clinic" ? "ok" : ""}`}>{m.source === "clinic" ? "คลินิกสั่ง" : "บันทึกเอง"}</span></td>
                 <td className="muted nowrap hb-m-hide">{m.remind ? "เปิด" : "ปิด"}</td>

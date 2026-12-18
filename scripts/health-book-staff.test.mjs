@@ -33,7 +33,7 @@ beforeEach(() => {
       { vn: "V3", icode: "VX", drug_name: "RABIES VACCINE", qty: 1, unit: "VIAL", usage_text: null, visit_date: "2026-12-16" },
     ],
     settings: [{ key: "health_book_vaccine_codes", value: [{ icode: "VX", name: "พิษสุนัขบ้า" }] }],
-    hb_people: [], hb_meds: [], hb_med_logs: [], hb_vitals: [], hb_vaccines: [], hb_prefs: [], hb_visit_reviews: [], hb_vaccine_reviews: [], hb_drug_presets: [],
+    hb_people: [], hb_meds: [], hb_med_logs: [], hb_vitals: [], hb_vaccines: [], hb_prefs: [], hb_visit_reviews: [], hb_vaccine_reviews: [], hb_drug_presets: [], hb_med_requests: [],
     his_patient_cache: [], patients: [], lab_results: [], appointments: [], user_preferences: [],
   });
 });
@@ -350,4 +350,42 @@ test("วัคซีนเชื่อมกับนัดชุดวัค�
   // สมุดคนไข้ (LINE)
   const home = await P.homeData("U1", "hn:000005077", NOW);
   assert.deepEqual(home.vaccine, { name: "พิษสุนัขบ้า", doseNo: 2, due: "2026-12-19" });
+});
+
+test("หน้ายาคนไข้: ยาจาก visit ล่าสุด · รู้วิธีกิน (iService) เปิดเตือนได้เลย · ยาฆ่าเชื้อขึ้น รับประทานจนหมด · ไม่รู้ = ขอเจ้าหน้าที่", async () => {
+  state.tables.hb_prefs.push({ line_user_id: "U1", updated_at: "2026-12-10T00:00:00Z" });
+  let d = await P.medsData("U1", "hn:000005077", NOW);
+  const amox = d.clinic.find((c) => c.icode === "A1"), para = d.clinic.find((c) => c.icode === "P1");
+  assert.deepEqual([amox.known, amox.course, amox.note, amox.endDate], [true, true, "รับประทานจนหมด", "2026-12-23"]);
+  assert.equal(para.known, false, "ไม่มีวิธีใช้ใน iService");
+  assert.ok(!d.clinic.some((c) => c.icode === "VX"), "วัคซีนไม่ขึ้นในหน้ายา");
+  // เปิดเตือนเอง
+  d = await P.startClinicMed("U1", { subject: "hn:000005077", vn: "V1", icode: "A1" }, NOW);
+  const med = state.tables.hb_meds.find((m) => m.icode === "A1");
+  assert.deepEqual([med.source, med.remind, med.note, med.end_date, med.times.length], ["clinic", true, "รับประทานจนหมด", "2026-12-23", 3]);
+  assert.ok(!d.clinic.some((c) => c.icode === "A1"));
+  // ย้ายเวลาเตือน: จำนวนเท่าเดิมเท่านั้น
+  await assert.rejects(P.updateMed("U1", { medId: med.id, times: ["09:00"] }), /ครบ 3 เวลา/);
+  await P.updateMed("U1", { medId: med.id, times: ["07:00", "13:00", "19:00"] });
+  assert.equal(state.tables.hb_meds.find((m) => m.id === med.id).patient_times, true);
+  // ขอให้เจ้าหน้าที่ใส่วิธีกิน PARACETAMOL → งานในรอบันทึกยา → เจ้าหน้าที่บันทึกแล้วเปิดเตือนให้
+  d = await P.requestMed("U1", { subject: "hn:000005077", kind: "setup", vn: "V1", icode: "P1" }, NOW);
+  assert.equal(d.clinic.find((c) => c.icode === "P1").requested, true);
+  await S.markNoMeds(STAFF, "5077", "V1");
+  let w = await S.listBook({ tab: "wait" }, NOW);
+  assert.equal(w.rows[0].asked, 1);
+  assert.equal(w.summary.waitMeds, 1, "ปิดงาน visit แล้วแต่ยังมีคำขอ = ยังเป็นงาน");
+  const b = await S.patientBook("5077", NOW);
+  await S.recordVisitMed(STAFF, "5077", { vn: "V1", icode: "P1", dose: "1 เม็ด", meal: "after", times: ["08:00"], days: 3, last: true });
+  assert.equal(state.tables.hb_med_requests[0].status, "done");
+  assert.equal(state.tables.hb_meds.find((m) => m.icode === "P1").remind, true, "คนไข้ขอไว้ = เปิดเตือนให้");
+  w = await S.listBook({ tab: "wait" }, NOW);
+  assert.equal(w.rows[0].asked, 0);
+  // ขอแก้วิธีกิน (ยาฆ่าเชื้อก็ขอได้จากเจ้าหน้าที่ แต่หน้าคนไข้ซ่อนปุ่ม) → เจ้าหน้าที่ปิดคำขอ
+  await P.requestMed("U1", { kind: "change", medId: med.id, note: "แพทย์ให้กินวันละ 2 ครั้ง" }, NOW);
+  const bk = await S.patientBook("5077", NOW);
+  const ask = bk.meds.find((m) => m.id === med.id).asks[0];
+  assert.equal(ask.note, "แพทย์ให้กินวันละ 2 ครั้ง");
+  await S.closeAsk(STAFF, "5077", ask.id);
+  assert.equal(state.tables.hb_med_requests.find((r) => r.id === ask.id).status, "dismissed");
 });

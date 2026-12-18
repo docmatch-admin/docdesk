@@ -2840,3 +2840,4 @@ button.lab-card { cursor: pointer; }
 .hb-vax-row .one { flex: 1; min-width: 0; }
 .hb-vax-row { cursor: default; padding-left: 44px; padding-right: 12px; }
 .hb-books { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.hb-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }

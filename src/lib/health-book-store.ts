@@ -3,7 +3,10 @@ import { supabaseAdmin } from "./supabase/admin";
 import { hnVariants, normalizeHn } from "./patient-link-store";
 import { bangkokClock, bangkokToday } from "./appointment-rules";
 import { LabError, verifyLineIdToken } from "./lab-results-store";
-import { usageText } from "./health-book-staff-rules";
+import {
+  autoDays, COMPLETE_COURSE_NOTE, confidentPlan, DEFAULT_COMPLETE_COURSE, endDateOf, isCompleteCourse, isVaccineLine, normalizeCourseList, normalizePlan,
+  normalizeVaccineCodes, usageText, type Plan,
+} from "./health-book-staff-rules";
 import { mergeVaccines, seriesRows, vaccineSeriesOf } from "./vaccine-series";
 import { homeTrends, labTrend, patientLabValues, watchCount } from "./lab-values-store";
 import { LiffAppointmentError, liffConfirmAppointment, liffRequestReschedule, liffRescheduleOptions } from "./appointment-store";
@@ -304,12 +307,18 @@ export async function medsData(userId: string, subject: unknown, now = Date.now(
   // ยาใช้เมื่อมีอาการ: ครั้งที่ใช้วันนี้ (เวลา)
   const uses = new Map<string, string[]>();
   for (const l of logs) if (meds.some((m) => m.prn && m.id === l.med_id)) (uses.get(l.med_id) ?? uses.set(l.med_id, []).get(l.med_id)!).push(l.slot);
+  const clinic = p.hn ? await clinicDrugs(p.subject, p.hn, day, meds).catch(() => []) : [];
+  const { data: reqs } = await supabaseAdmin().from("hb_med_requests").select("med_id").eq("subject", p.subject).eq("kind", "change").eq("status", "open");
+  const changeAsked = new Set(((reqs ?? []) as { med_id: string | null }[]).map((r) => r.med_id));
+  const course = await courseList();
   return {
-    subject: p.subject, today: day, clock, slots,
+    subject: p.subject, today: day, clock, slots, clinic,
     meds: meds.filter((m) => medActiveOn(m, day) || !m.end_date || m.end_date >= day).map((m) => ({
       id: m.id, name: m.name, dose: m.dose, times: [...m.times].sort(), meal: m.meal, startDate: m.start_date, endDate: m.end_date, source: m.source, remind: m.remind,
       dueToday: slots.some((s) => s.items.some((i) => i.medId === m.id)),
       method: m.method, note: m.note, prn: !!m.prn, altDay: !!m.alt_day, usage: usageText(m), how: usageText({ ...m, times: [] }), usedToday: (uses.get(m.id) ?? []).sort(),
+      // ยาที่คลินิกสั่ง: คนไข้ย้ายเวลาเตือนได้ (จำนวนครั้งเท่าเดิม) · ขนาด/จำนวนครั้งต้องขอเจ้าหน้าที่ · ยาที่ต้องกินจนหมดย้ายเวลาได้อย่างเดียว
+      course: m.source === "clinic" && isCompleteCourse(m.name, course), changeAsked: changeAsked.has(m.id),
     })),
   };
 }
@@ -349,6 +358,16 @@ export async function updateMed(userId: string, b: Record<string, unknown>) {
   const m = await ownedMed(userId, b.medId);
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (typeof b.remind === "boolean") patch.remind = b.remind;
+  if (Array.isArray(b.times)) {
+    // ย้ายเวลาเตือนของยาที่คลินิกสั่ง: จำนวนครั้งต่อวันต้องเท่าเดิม
+    const { data: cur } = await supabaseAdmin().from("hb_meds").select("times, prn").eq("id", m.id).maybeSingle();
+    const c = cur as { times: string[]; prn: boolean } | null;
+    const times = [...new Set(b.times.filter(isTime))].sort();
+    if (!c || c.prn) throw new HbError("ยานี้ไม่มีเวลาเตือน");
+    if (times.length !== (c.times ?? []).length) throw new HbError(`เลือกให้ครบ ${(c.times ?? []).length} เวลา ถ้าต้องการเปลี่ยนจำนวนครั้ง กดขอแก้วิธีกิน`);
+    patch.times = times;
+    if (m.source === "clinic") patch.patient_times = true;
+  }
   if (b.fields && typeof b.fields === "object") {
     if (m.source !== "self") throw new HbError("ยาที่คลินิกสั่ง แก้ได้ที่คลินิก", 403);
     Object.assign(patch, medInput(b.fields as Record<string, unknown>));
@@ -356,6 +375,116 @@ export async function updateMed(userId: string, b: Record<string, unknown>) {
   if (b.stop === true) patch.active = false;
   await supabaseAdmin().from("hb_meds").update(patch).eq("id", m.id);
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// ยาจาก visit ที่ยังไม่อยู่ในสมุด: ยาของ visit ล่าสุด + ยาที่คาดว่ายังเหลือ ณ วันนี้
+// วิธีกินที่รู้แล้ว (ที่เจ้าหน้าที่เคยบันทึก → วิธีใช้ใน iService ที่อ่านได้ครบ) = คนไข้กดเปิดเตือนได้เลย · ไม่รู้ = กดขอให้เจ้าหน้าที่ใส่
+// ---------------------------------------------------------------------------
+export interface ClinicDrug { vn: string; icode: string; name: string; visitDate: string; endDate: string | null; usage: string | null; note: string | null; known: boolean; requested: boolean; course: boolean }
+const CLINIC_LOOKBACK_DAYS = 180;
+async function courseList(): Promise<string[]> {
+  const { data } = await supabaseAdmin().from("settings").select("value").eq("key", "health_book_complete_course").maybeSingle();
+  const v = (data as { value?: unknown } | null)?.value;
+  return Array.isArray(v) ? normalizeCourseList(v) : DEFAULT_COMPLETE_COURSE;
+}
+async function knownPlan(icode: string, usage: string | null, unit: string | null, preset: Map<string, Plan>): Promise<Plan | null> {
+  return preset.get(icode) ?? confidentPlan(usage, unit);
+}
+async function clinicDrugs(subject: string, hn: string, day: string, inBook: { name: string; vn?: string | null; icode?: string | null; active?: boolean }[]): Promise<ClinicDrug[]> {
+  const db = supabaseAdmin();
+  const since = new Date(Date.parse(`${day}T12:00:00Z`) - CLINIC_LOOKBACK_DAYS * 86400_000).toISOString().slice(0, 10);
+  const { data: vs } = await db.from("his_visit_cache").select("vn, visit_date").in("hn", hnVariants(hn)).gte("visit_date", since).order("visit_date", { ascending: false }).limit(60);
+  const visits = (vs ?? []) as { vn: string; visit_date: string }[];
+  if (!visits.length) return [];
+  const [{ data: lines }, { data: codes }, { data: booked }, { data: reqs }, course] = await Promise.all([
+    db.from("his_visit_drug_cache").select("vn, icode, drug_name, qty, unit, usage_text").in("vn", visits.map((v) => v.vn)).limit(1000),
+    db.from("settings").select("value").eq("key", "health_book_vaccine_codes").maybeSingle(),
+    db.from("hb_meds").select("vn, icode, name, active").eq("subject", subject),
+    db.from("hb_med_requests").select("vn, icode").eq("subject", subject).eq("kind", "setup").eq("status", "open"),
+    courseList(),
+  ]);
+  const vax = normalizeVaccineCodes((codes as { value?: unknown } | null)?.value);
+  const all = ((lines ?? []) as { vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }[])
+    .filter((l) => !isVaccineLine(l.icode, l.drug_name, vax));
+  const dateOf = new Map(visits.map((v) => [v.vn, v.visit_date]));
+  const latestVn = visits.find((v) => all.some((l) => l.vn === v.vn))?.vn;
+  const bookRows = [...((booked ?? []) as { vn: string | null; icode: string | null; name: string; active: boolean }[]), ...inBook];
+  const inBookKey = new Set(bookRows.filter((m) => m.vn && m.icode).map((m) => `${m.vn}:${m.icode}`));
+  const activeNames = new Set(bookRows.filter((m) => m.active !== false).map((m) => m.name.toUpperCase()));
+  const asked = new Set(((reqs ?? []) as { vn: string; icode: string }[]).map((r) => `${r.vn}:${r.icode}`));
+  const { data: pr } = all.length ? await db.from("hb_drug_presets").select("icode, plan").in("icode", [...new Set(all.map((l) => l.icode))]) : { data: [] };
+  const preset = new Map<string, Plan>();
+  for (const r of (pr ?? []) as { icode: string; plan: unknown }[]) { const pl = normalizePlan(r.plan); if (pl) preset.set(r.icode, pl); }
+  const out: ClinicDrug[] = [];
+  const seen = new Set<string>();
+  for (const l of all.sort((a, b) => dateOf.get(b.vn)!.localeCompare(dateOf.get(a.vn)!))) {
+    const name = normalizeDrugName(l.drug_name);
+    // ยาตัวเดียวกันเอาครั้งล่าสุด · อยู่ในสมุดแล้วไม่ต้องขึ้น
+    if (seen.has(name) || inBookKey.has(`${l.vn}:${l.icode}`) || activeNames.has(name)) { seen.add(name); continue; }
+    seen.add(name);
+    const visitDate = dateOf.get(l.vn)!;
+    const plan = await knownPlan(l.icode, l.usage_text, l.unit, preset);
+    const qty = l.qty == null ? null : Number(l.qty);
+    const days = plan ? autoDays(qty, l.unit, plan.dose, plan.times.length, plan) : null;
+    const endDate = endDateOf(visitDate, days);
+    // แสดง: visit ล่าสุดทุกตัว · visit ก่อนหน้าเฉพาะที่คำนวณได้ว่ายังเหลือถึงวันนี้
+    if (l.vn !== latestVn && !(endDate && endDate >= day)) continue;
+    if (endDate && endDate < day) continue;
+    const isCourse = isCompleteCourse(name, course);
+    const p = plan ? { ...plan, note: plan.note || (isCourse ? COMPLETE_COURSE_NOTE : "") } : null;
+    out.push({ vn: l.vn, icode: l.icode, name, visitDate, endDate, usage: p ? usageText({ dose: p.dose, times: p.times, meal: p.meal, method: p.method, prn: p.prn, alt_day: p.altDay }) : null,
+      note: p?.note || null, known: !!p, requested: asked.has(`${l.vn}:${l.icode}`), course: isCourse });
+  }
+  return out;
+}
+
+/** คนไข้กดเปิดเตือนยาที่รู้วิธีกินแล้ว → เข้าสมุดเป็นยาที่คลินิกสั่ง (เตือนเปิด) */
+export async function startClinicMed(userId: string, b: Record<string, unknown>, now = Date.now()) {
+  const p = await personFor(userId, b.subject);
+  if (!p.hn) throw new HbError("ไม่พบยานี้", 404);
+  const day = bangkokToday(now);
+  const list = await clinicDrugs(p.subject, p.hn, day, []);
+  const d = list.find((x) => x.vn === b.vn && x.icode === b.icode);
+  if (!d) throw new HbError("ไม่พบยานี้ หรืออยู่ในสมุดแล้ว", 404);
+  if (!d.known) throw new HbError("ยานี้ยังไม่มีวิธีกิน กดขอให้เจ้าหน้าที่ใส่ให้");
+  const db = supabaseAdmin();
+  const { data: line } = await db.from("his_visit_drug_cache").select("qty, unit, usage_text").eq("vn", d.vn).eq("icode", d.icode).maybeSingle();
+  const l = line as { qty: number | string | null; unit: string | null; usage_text: string | null } | null;
+  const { data: pr } = await db.from("hb_drug_presets").select("plan").eq("icode", d.icode).maybeSingle();
+  const plan = normalizePlan((pr as { plan?: unknown } | null)?.plan) ?? confidentPlan(l?.usage_text, l?.unit);
+  if (!plan) throw new HbError("ยานี้ยังไม่มีวิธีกิน กดขอให้เจ้าหน้าที่ใส่ให้");
+  const { error } = await db.from("hb_meds").insert({
+    subject: p.subject, name: d.name, dose: plan.dose || null, times: plan.prn ? [] : plan.times, meal: plan.method === "รับประทาน" ? plan.meal : null,
+    method: plan.method, note: d.note, prn: plan.prn, alt_day: plan.altDay, start_date: d.visitDate, end_date: d.endDate,
+    source: "clinic", vn: d.vn, icode: d.icode, remind: !plan.prn, active: true, created_by: userId,
+  });
+  if (error) throw new HbError("บันทึกไม่สำเร็จ", 500);
+  return medsData(userId, p.subject, now);
+}
+
+/** คนไข้ขอ: setup = ให้เจ้าหน้าที่ใส่วิธีกินยาจาก visit · change = ขอแก้วิธีกินยาที่อยู่ในสมุด */
+export async function requestMed(userId: string, b: Record<string, unknown>, now = Date.now()) {
+  const note = typeof b.note === "string" ? b.note.replace(/\s+/g, " ").trim().slice(0, 300) || null : null;
+  const db = supabaseAdmin();
+  if (b.kind === "change") {
+    const m = await ownedMed(userId, b.medId);
+    if (m.source !== "clinic") throw new HbError("ยาที่บันทึกเองแก้ได้เลย");
+    if (!note) throw new HbError("พิมพ์วิธีกินที่ต้องการ");
+    const p = await personFor(userId, m.subject);
+    const { error } = await db.from("hb_med_requests").insert({ subject: m.subject, hn: p.hn, med_id: m.id, kind: "change", note, status: "open", created_by: userId, created_at: new Date(now).toISOString() });
+    if (error) throw new HbError("ส่งคำขอไม่สำเร็จ", 500);
+    return medsData(userId, m.subject, now);
+  }
+  const p = await personFor(userId, b.subject);
+  if (!p.hn) throw new HbError("ไม่พบยานี้", 404);
+  const d = (await clinicDrugs(p.subject, p.hn, bangkokToday(now), [])).find((x) => x.vn === b.vn && x.icode === b.icode);
+  if (!d) throw new HbError("ไม่พบยานี้ หรืออยู่ในสมุดแล้ว", 404);
+  if (!d.requested) {
+    const { error } = await db.from("hb_med_requests").insert({ subject: p.subject, hn: p.hn, vn: d.vn, icode: d.icode, kind: "setup", note, status: "open", created_by: userId, created_at: new Date(now).toISOString() });
+    if (error && error.code !== "23505") throw new HbError("ส่งคำขอไม่สำเร็จ", 500);
+  }
+  return medsData(userId, p.subject, now);
 }
 
 /** กด "กดเมื่อกิน" / ยกเลิก · มื้อต้องเป็นเวลาของยานั้นวันนี้ */

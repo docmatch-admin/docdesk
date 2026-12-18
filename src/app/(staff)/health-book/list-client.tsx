@@ -13,7 +13,7 @@ import { shortHn } from "@/lib/health-book-rules";
 
 interface Summary { waitMeds: number; waitVax: number; users: number }
 interface UserRow { uid: string; name: string | null; avatar: string | null; books: { label: string; hn: string | null; personId: string | null }[]; usedAt: string }
-interface WaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; drugs: string[]; review: VisitReview }
+interface WaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; drugs: string[]; review: VisitReview; asked?: number }
 interface VaxRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; vaccines: string[]; review: VaxReview }
 interface SelfRow { id: string; name: string; relation: string; owner: string | null; avatar: string | null; inChat: boolean; createdAt: string; meds: number; lastUsed: string | null }
 interface AllRow { hn: string; name: string; accounts: number; linkedAt: string; usedAt: string | null; meds: number }
@@ -264,9 +264,9 @@ function DeskRow({ r, tab, no, today, onOpen, onSelf }: { r: Row; tab: HbStaffTa
         <td data-label="มาตรวจ" className="nowrap">{thDateShort(w.date, today)} {hhmm(w.time)}</td>
         <td data-label="แพทย์">{w.doctor ?? "–"}</td>
         <td data-label="ยาใน iService" className="hb-drugs" title={w.drugs.join(", ")}>{w.drugs.join(", ")}</td>
-        <td data-label="สมุด"><span className={`lab-chip ${reviewClass(w.review)}`}>{reviewLabel(w.review)}</span></td>
+        <td data-label="สมุด"><span className="hb-books">{w.asked ? <span className="lab-chip wait">คนไข้ขอ {w.asked}</span> : null}<span className={`lab-chip ${reviewClass(w.review)}`}>{reviewLabel(w.review)}</span></span></td>
         <td className="lab-pdf-col" onClick={(e) => e.stopPropagation()}>
-          <button type="button" className={`btn small ${w.review ? "ghost" : "primary"}`} onClick={() => onOpen(w.hn, w.vn)}>{w.review ? "แก้" : "บันทึกยา"}</button>
+          <button type="button" className={`btn small ${w.review ? "ghost" : "primary"}`} onClick={() => onOpen(w.hn, w.vn)}>{w.review && !w.asked ? "แก้" : "บันทึกยา"}</button>
         </td>
       </tr>
     );
@@ -370,6 +370,7 @@ function MobileItem({ r, tab, no, today, onOpen, onSelf }: { r: Row; tab: HbStaf
         <span className="lab-m-date">{w ? `${thDateShort(w.date, today)} ${hhmm(w.time)}` : v ? `${thDateShort(v.date, today)} ${hhmm(v.time)}` : a ? `${a.accounts} บัญชี` : ""}</span>
       </div>
       <div className="lab-m-meta">
+        {w?.asked ? <span className="lab-chip wait">คนไข้ขอ {w.asked}</span> : null}
         {w && <span className={`lab-chip ${reviewClass(w.review)}`}>{reviewLabel(w.review)}</span>}
         {v && <span className={`lab-chip ${vaxReviewClass(v.review)}`}>{vaxReviewLabel(v.review)}</span>}
         <span className="muted hb-one">{w ? w.drugs.join(", ") : v ? v.vaccines.join(", ") : a ? (a.meds ? `ยาในสมุด ${a.meds} รายการ` : "ยังไม่มียาในสมุด") : ""}</span>

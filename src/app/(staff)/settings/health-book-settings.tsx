@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../icons";
 import { SetGroup, useAreaAccess, useSaveUnit } from "./settings-save";
 import { DEFAULT_THRESHOLDS, type Thresholds } from "@/lib/health-book-rules";
-import { normalizeVaccineCodes, type VaccineCode } from "@/lib/health-book-staff-rules";
+import { normalizeCourseList, normalizeVaccineCodes, type VaccineCode } from "@/lib/health-book-staff-rules";
 
 /**
  * ตั้งค่าสมุดสุขภาพ: เกณฑ์ความดัน/น้ำตาล (ใช้ทั้งสมุดของคนไข้ทาง LINE และหน้าเจ้าหน้าที่) · รหัสยาที่นับเป็นวัคซีน
@@ -16,24 +16,28 @@ export function HealthBookSettings() {
   const [base, setBase] = useState<string | null>(null);
   const [icode, setIcode] = useState("");
   const [name, setName] = useState("");
+  // ยาที่ต้องรับประทานจนหมด: คำในชื่อยา บรรทัดละ 1
+  const [course, setCourse] = useState("");
   const canEdit = useAreaAccess("hbThresholds") === "edit";
 
   useEffect(() => {
     fetch("/api/health-book/settings").then((r) => (r.ok ? r.json() : null)).then((j) => {
       const th = (j?.thresholds ?? DEFAULT_THRESHOLDS) as Thresholds;
       const cs = normalizeVaccineCodes(j?.vaccineCodes);
-      setT(th); setCodes(cs); setBase(JSON.stringify({ t: th, cs }));
-    }).catch(() => { setT(DEFAULT_THRESHOLDS); setBase(JSON.stringify({ t: DEFAULT_THRESHOLDS, cs: [] })); });
+      const co = normalizeCourseList(j?.completeCourse).join("\n");
+      setT(th); setCodes(cs); setCourse(co); setBase(JSON.stringify({ t: th, cs, co }));
+    }).catch(() => { setT(DEFAULT_THRESHOLDS); setBase(JSON.stringify({ t: DEFAULT_THRESHOLDS, cs: [], co: "" })); });
   }, []);
 
-  const cur = useMemo(() => JSON.stringify({ t, cs: codes }), [t, codes]);
+  const cur = useMemo(() => JSON.stringify({ t, cs: codes, co: course }), [t, codes, course]);
   const dirty = canEdit && base !== null && cur !== base;
   useSaveUnit("health-book", "สมุดสุขภาพ", "healthbook", dirty, async () => {
-    const r = await fetch("/api/health-book/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thresholds: t, vaccineCodes: codes }) }).catch(() => null);
+    const r = await fetch("/api/health-book/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thresholds: t, vaccineCodes: codes, completeCourse: course.split("\n") }) }).catch(() => null);
     const j = r ? await r.json().catch(() => null) : null;
     if (!r?.ok) return `สมุดสุขภาพ: ${j?.error ?? "บันทึกไม่สำเร็จ"}`;
     const cs = normalizeVaccineCodes(j?.vaccineCodes);
-    setT(j.thresholds); setCodes(cs); setBase(JSON.stringify({ t: j.thresholds, cs }));
+    const co = normalizeCourseList(j?.completeCourse).join("\n");
+    setT(j.thresholds); setCodes(cs); setCourse(co); setBase(JSON.stringify({ t: j.thresholds, cs, co }));
     return null;
   });
 
@@ -78,6 +82,9 @@ export function HealthBookSettings() {
           <label className="hb-field" style={{ flex: 1 }}>ชื่อวัคซีน<input value={name} placeholder="พิษสุนัขบ้า (IM)" maxLength={80} onChange={(e) => setName(e.target.value)} /></label>
           <button type="submit" className="btn ghost" disabled={!icode || !name.trim()}>เพิ่มรหัสยา</button>
         </form>
+      </SetGroup>
+      <SetGroup title="ยาที่ต้องรับประทานจนหมด" area="hbVaccines" info="คำในชื่อยา (ภาษาอังกฤษ) บรรทัดละ 1 เช่น AMOXICILLIN: ใส่คำแนะนำ “รับประทานจนหมด” ให้เอง และคนไข้ขอแก้วิธีกินไม่ได้ ย้ายเวลาเตือนได้อย่างเดียว">
+        <label className="hb-field">ชื่อยา<textarea rows={6} value={course} onChange={(e) => setCourse(e.target.value.toUpperCase())} /></label>
       </SetGroup>
     </div>
   );

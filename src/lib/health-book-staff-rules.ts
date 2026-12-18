@@ -322,3 +322,29 @@ export const vaccineNameFor = (icode: string, name: string, codes: VaccineCode[]
 export type VaxReview = { status: "recorded" | "none"; count: number; auto?: boolean } | null;
 export const vaxReviewLabel = (r: VaxReview) => (!r ? "รอบันทึกวัคซีน" : r.status === "none" ? "ไม่บันทึกวัคซีน" : r.auto ? "มีในนัดวัคซีนแล้ว" : `บันทึกแล้ว ${r.count} เข็ม`);
 export const vaxReviewClass = (r: VaxReview) => (!r ? "wait" : r.status === "none" ? "" : "ok");
+
+// ---------------------------------------------------------------------------
+// ยาที่ต้องรับประทานจนหมด (ยาฆ่าเชื้อ ฯลฯ): คำแนะนำตั้งต้น · คนไข้แก้วิธีกินไม่ได้
+// ---------------------------------------------------------------------------
+export const COMPLETE_COURSE_NOTE = "รับประทานจนหมด";
+export const DEFAULT_COMPLETE_COURSE = ["AMOXICILLIN", "AMOXY", "AUGMENTIN", "CEPHALEXIN", "CEFDINIR", "CEFUROXIME", "CEFIXIME", "AZITHROMYCIN", "CLARITHROMYCIN", "ROXITHROMYCIN", "ERYTHROMYCIN", "CIPROFLOXACIN", "NORFLOXACIN", "OFLOXACIN", "LEVOFLOXACIN", "DOXYCYCLINE", "TETRACYCLINE", "METRONIDAZOLE", "DICLOXACILLIN", "CLOXACILLIN", "CLINDAMYCIN", "NITROFURANTOIN", "CO-TRIMOXAZOLE", "BACTRIM", "FLUCONAZOLE", "ACYCLOVIR", "OSELTAMIVIR"];
+export function normalizeCourseList(v: unknown): string[] {
+  const out = new Set<string>();
+  for (const x of Array.isArray(v) ? v : []) {
+    const t = String(x ?? "").toUpperCase().replace(/\s+/g, " ").trim().slice(0, 40);
+    if (t.length >= 3) out.add(t);
+  }
+  return [...out].slice(0, 200);
+}
+export const isCompleteCourse = (name: string, list: string[]) => { const n = name.toUpperCase(); return list.some((w) => n.includes(w)); };
+
+/** วิธีกินจาก iService ที่อ่านได้ครบ (ขนาด + จำนวนครั้ง/เวลา หรือเมื่อมีอาการ) · อ่านไม่ครบ = null ไม่เดา */
+export function confidentPlan(usage: string | null | undefined, unit: string | null | undefined): Plan | null {
+  const u = (usage ?? "").trim();
+  if (!u) return null;
+  const code = decodeUsageCode(u, unit);
+  if (code && (code.times.length || code.prn)) return code;
+  if (!/ครั้งละ\s*(\d|ครึ่ง)/.test(u)) return null;
+  const p = guessPlan(u, unit);
+  return p.times.length || p.prn ? p : null;
+}

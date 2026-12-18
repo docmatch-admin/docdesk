@@ -24,8 +24,9 @@ interface Home {
 interface ApptView { id: string; who: string; hn: string | null; purpose: string; date: string; time: string; instructions: string | null; status: "scheduled" | "confirmed" | "reschedule_requested"; request: { date: string; time: string } | null }
 interface ApptData { today: string; appointments: ApptView[]; multi: boolean }
 interface ResOptions { appointmentId: string; days: { date: string; slots: { id: string; label: string; start: string; end: string }[] }[] }
-interface Med { id: string; name: string; dose: string | null; times: string[]; meal: "before" | "after" | null; startDate: string; endDate: string | null; source: "clinic" | "self"; remind: boolean; dueToday: boolean; method: string | null; note: string | null; prn: boolean; altDay: boolean; usage: string; how: string; usedToday: string[] }
-interface MedsData { subject: string; today: string; clock: string; slots: Slot[]; meds: Med[] }
+interface Med { course?: boolean; changeAsked?: boolean; id: string; name: string; dose: string | null; times: string[]; meal: "before" | "after" | null; startDate: string; endDate: string | null; source: "clinic" | "self"; remind: boolean; dueToday: boolean; method: string | null; note: string | null; prn: boolean; altDay: boolean; usage: string; how: string; usedToday: string[] }
+interface ClinicDrug { vn: string; icode: string; name: string; visitDate: string; endDate: string | null; usage: string | null; note: string | null; known: boolean; requested: boolean; course: boolean }
+interface MedsData { subject: string; today: string; clock: string; slots: Slot[]; meds: Med[]; clinic?: ClinicDrug[] }
 interface VitalsData { subject: string; kind: "bp" | "sugar"; thresholds: { bpHome: { highSys: number; highDia: number }; sugar: { beforeMax: number; afterMax: number; low: number } }; week: Vital[]; recent: Vital[] }
 interface Vax { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic" | "self" }
 interface VaxData { subject: string; today: string; next: { name: string; doseNo: number; due: string } | null; groups: { name: string; doses: Vax[] }[] }
@@ -599,6 +600,28 @@ function MedsScreen({ ctx }: { ctx: Ctx }) {
     try { setD(await ctx.api<MedsData>("usePrn", { medId: m.id, undo })); if (!undo) ctx.flash(`บันทึกแล้ว ใช้ ${m.name}`); } catch (e) { ctx.fail(e); }
     setBusyPrn(null);
   };
+  // ยาจาก visit ที่ยังไม่อยู่ในสมุด: รู้วิธีกิน = เปิดเตือนได้เลย · ไม่รู้ = ขอให้เจ้าหน้าที่ใส่
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const startClinic = async (c: ClinicDrug) => {
+    setBusyKey(c.vn + c.icode);
+    try { setD(await ctx.api<MedsData>("startClinicMed", { subject: ctx.subject, vn: c.vn, icode: c.icode })); ctx.flash(`เปิดเตือน ${c.name} แล้ว`); } catch (e) { ctx.fail(e); }
+    setBusyKey(null);
+  };
+  const askSetup = async (c: ClinicDrug) => {
+    setBusyKey(c.vn + c.icode);
+    try { setD(await ctx.api<MedsData>("requestMed", { subject: ctx.subject, kind: "setup", vn: c.vn, icode: c.icode })); ctx.flash("ส่งคำขอแล้ว เจ้าหน้าที่จะใส่วิธีกินให้"); } catch (e) { ctx.fail(e); }
+    setBusyKey(null);
+  };
+  // ยาที่คลินิกสั่ง: ย้ายเวลาเตือนเอง (จำนวนครั้งเท่าเดิม) · ขอแก้ขนาด/จำนวนครั้งจากเจ้าหน้าที่
+  const [edit, setEdit] = useState<{ m: Med; mode: "times" | "ask"; times: string[]; note: string } | null>(null);
+  const saveEdit = async () => {
+    if (!edit) return;
+    try {
+      if (edit.mode === "times") { await ctx.api("updateMed", { medId: edit.m.id, times: edit.times }); setD(await ctx.api<MedsData>("meds", { subject: ctx.subject })); ctx.flash("ย้ายเวลาเตือนแล้ว"); }
+      else { setD(await ctx.api<MedsData>("requestMed", { kind: "change", medId: edit.m.id, note: edit.note })); ctx.flash("ส่งคำขอแก้วิธีกินแล้ว"); }
+      setEdit(null);
+    } catch (e) { ctx.fail(e); }
+  };
   const scheduled = d ? d.meds.filter((m) => !m.prn) : [];
   const prn = d ? d.meds.filter((m) => m.prn) : [];
   const taken = d ? d.slots.reduce((n, x) => n + x.items.filter((i) => i.taken).length, 0) : 0;
@@ -618,6 +641,28 @@ function MedsScreen({ ctx }: { ctx: Ctx }) {
               </div>
             </Card>
           ) : null}
+          {d.clinic?.length ? (
+            <Card>
+              <CHead n="pill" tone="med" title="ยาจากคลินิก" />
+              <div className={s.rows}>
+                {d.clinic.map((c) => (
+                  <div key={c.vn + c.icode} className={s.medrow}>
+                    <div className={s.mn}>{c.name}</div>
+                    <div className={`${s.sm} ${s.muted}`}>รับยา {thShortDate(c.visitDate, d.today)}{c.endDate ? ` · ถึง ${thShortDate(c.endDate, d.today)}` : ""}</div>
+                    {c.known ? <div className={s.sm} style={{ marginTop: 4 }}>{c.usage}</div> : null}
+                    {c.note ? <div className={`${s.sm} ${s.muted}`} style={{ marginTop: 2 }}>{c.note}</div> : null}
+                    <div style={{ marginTop: 10 }}>
+                      {c.known
+                        ? <Btn disabled={busyKey === c.vn + c.icode} onClick={() => startClinic(c)}><Icon n="bell" size={18} color="currentColor" w={2} />เปิดเตือนกินยา</Btn>
+                        : c.requested
+                          ? <div className={`${s.sm} ${s.muted}`}>ส่งคำขอแล้ว เจ้าหน้าที่จะใส่วิธีกินและเปิดเตือนให้</div>
+                          : <Btn sec disabled={busyKey === c.vn + c.icode} onClick={() => askSetup(c)}><Icon n="bell" size={18} color="currentColor" w={2} />ขอแจ้งเตือนกินยา</Btn>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          ) : null}
           {scheduled.length ? (
             <Card flat>
               <div className={s.rows}>
@@ -632,6 +677,14 @@ function MedsScreen({ ctx }: { ctx: Ctx }) {
                       </div>
                       <span className={s.tag}>{m.source === "clinic" ? "คลินิกสั่ง" : "บันทึกเอง"}</span>
                     </div>
+                    {m.source === "clinic" ? (
+                      <div className={s.medActs}>
+                        <button type="button" className={s.linkbtn} onClick={() => setEdit({ m, mode: "times", times: [...m.times], note: "" })}>ย้ายเวลาเตือน</button>
+                        {m.course ? null : m.changeAsked
+                          ? <span className={`${s.sm} ${s.muted}`}>ส่งคำขอแก้แล้ว</span>
+                          : <button type="button" className={s.linkbtn} onClick={() => setEdit({ m, mode: "ask", times: [], note: "" })}>ขอแก้วิธีกิน</button>}
+                      </div>
+                    ) : null}
                     <div className={s.remind}><span><Icon n="bell" size={18} color="var(--m)" w={1.8} />เตือนทาง LINE</span><Switch on={m.remind} label={`เตือนทาง LINE ${m.name}`} onChange={(v) => remind(m, v)} /></div>
                   </div>
                 ))}
@@ -662,7 +715,31 @@ function MedsScreen({ ctx }: { ctx: Ctx }) {
               </div>
             </Card>
           ) : null}
-          {!d.meds.length ? <div className={s.empty}>ยังไม่มียาในสมุด<br />ยาจากคลินิกจะขึ้นเองหลังรับยา</div> : null}
+          {edit ? (
+            <InfoSheet title={edit.mode === "times" ? `ย้ายเวลาเตือน · ${edit.m.name}` : `ขอแก้วิธีกิน · ${edit.m.name}`} onClose={() => setEdit(null)}>
+              {edit.mode === "times" ? (
+                <>
+                  <div className={`${s.sm} ${s.muted}`}>วันละ {edit.m.times.length} ครั้งเท่าเดิม เลือกเวลาที่สะดวก</div>
+                  {edit.times.map((t, i) => (
+                    <div key={i} className={s.field}><label htmlFor={`mt${i}`}>ครั้งที่ {i + 1}</label>
+                      <input id={`mt${i}`} type="time" className={`${s.input} ${s.num}`} value={t} onChange={(e) => setEdit({ ...edit, times: edit.times.map((x, j) => (j === i ? e.target.value : x)) })} /></div>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <div className={`${s.sm} ${s.muted}`}>ตอนนี้: {edit.m.usage}</div>
+                  <div className={s.field}><label htmlFor="mask">วิธีกินที่แพทย์สั่งให้คุณ</label>
+                    <textarea id="mask" className={s.input} rows={3} maxLength={300} placeholder="เช่น กินครั้งละครึ่งเม็ด วันละครั้งตอนเช้า" value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })} /></div>
+                  <div className={`${s.sm} ${s.muted}`}>เจ้าหน้าที่จะตรวจและแก้ให้ในสมุด</div>
+                </>
+              )}
+              <div className={s.grid2} style={{ marginTop: 12 }}>
+                <Btn sec onClick={() => setEdit(null)}>ยกเลิก</Btn>
+                <Btn disabled={edit.mode === "times" ? edit.times.some((t) => !t) : !edit.note.trim()} onClick={saveEdit}>{edit.mode === "times" ? "บันทึก" : "ส่งคำขอ"}</Btn>
+              </div>
+            </InfoSheet>
+          ) : null}
+          {!d.meds.length && !d.clinic?.length ? <div className={s.empty}>ยังไม่มียาในสมุด<br />ยาจากคลินิกจะขึ้นเองหลังรับยา</div> : null}
         </>
       )}
     </>

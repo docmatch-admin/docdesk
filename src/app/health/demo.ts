@@ -53,7 +53,13 @@ const view = (v: V) => {
 const medsOf = (sub: string) => meds.filter((m) => m.subject === sub && m.active);
 const slotsOf = (sub: string) => daySlots(medsOf(sub), logs.filter((l) => medsOf(sub).some((m) => m.id === l.med_id)), today(), clock());
 const thresholds = { bpHome: { highSys: 135, highDia: 85 }, sugar: { low: 70, beforeMax: 130, afterMax: 180 } };
-const medsData = (sub: string) => ({ subject: sub, today: today(), clock: clock(), slots: slotsOf(sub), meds: medsOf(sub).map((m) => ({ id: m.id, name: m.name, dose: m.dose, times: m.times, meal: m.meal, startDate: m.start_date, endDate: m.end_date, source: m.source, remind: m.remind, dueToday: !m.prn, method: m.method ?? null, note: m.note ?? null, prn: !!m.prn, altDay: !!m.alt_day, usage: usageText(m), how: usageText({ ...m, times: [] }), usedToday: prnUses[m.id] ?? [] })) });
+const medsData = (sub: string) => ({ subject: sub, today: today(), clock: clock(), slots: slotsOf(sub), meds: medsOf(sub).map((m) => ({ id: m.id, name: m.name, dose: m.dose, times: m.times, meal: m.meal, startDate: m.start_date, endDate: m.end_date, source: m.source, remind: m.remind, dueToday: !m.prn, method: m.method ?? null, note: m.note ?? null, prn: !!m.prn, altDay: !!m.alt_day, usage: usageText(m), how: usageText({ ...m, times: [] }), usedToday: prnUses[m.id] ?? [], course: m.name.startsWith("AMOXICILLIN"), changeAsked: false })), clinic: clinicOf(sub) });
+// ยาจาก visit ที่ยังไม่อยู่ในสมุด (ตัวอย่าง)
+const clinicAsked = new Set<string>();
+const clinicOf = (sub: string) => (sub !== people[0].subject ? [] : [
+  { vn: "DV1", icode: "AM", name: "AMOXICILLIN 500 MG", visitDate: add(T, -1), endDate: add(T, 5), usage: "รับประทานครั้งละ 1 เม็ด หลังอาหาร · 08:00 12:00 18:00", note: "รับประทานจนหมด", known: true, requested: false, course: true },
+  { vn: "DV1", icode: "OM", name: "OMEPRAZOLE 20 MG", visitDate: add(T, -1), endDate: null, usage: null, note: null, known: false, requested: clinicAsked.has("OM"), course: false },
+]);
 const vitalsData = (sub: string, kind: "bp" | "sugar") => {
   const all = vitals.filter((v) => v.subject === sub && v.kind === kind).sort((a, b) => a.measured_at.localeCompare(b.measured_at));
   return { subject: sub, kind, thresholds, week: all.filter((v) => v.measured_at >= at(add(T, -7), "00:00")).map(view), recent: [...all].reverse().slice(0, 20).map(view) };
@@ -79,6 +85,7 @@ export async function demoApi(action: string, b: Record<string, unknown>): Promi
     }
     case "prefs": prefs = { ...prefs, ...Object.fromEntries(Object.entries(b).filter(([k]) => ["homeCards", "textSize", "theme", "reminders", "activeSubject"].includes(k))) } as typeof prefs; return prefs;
     case "meds": return medsData(sub);
+    case "requestMed": if (b.icode) clinicAsked.add(String(b.icode)); return medsData(sub);
     case "dose": {
       const i = logs.findIndex((l) => l.med_id === b.medId && l.slot === b.slot);
       if (b.taken === false) { if (i >= 0) logs.splice(i, 1); } else if (i < 0) logs.push({ med_id: b.medId as string, slot: b.slot as string, taken_at: new Date().toISOString() });

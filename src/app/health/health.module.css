@@ -231,3 +231,7 @@
 .lv.lo { background: var(--loT); color: var(--lo); }
 .lv.ok { background: var(--okT); color: var(--ok); }
 .lvTime { margin-left: 6px; }
+
+/* ยาที่คลินิกสั่ง: ย้ายเวลาเตือน / ขอแก้วิธีกิน */
+.medActs { display: flex; gap: 16px; align-items: center; margin-top: 8px; }
+.linkbtn { border: 0; background: none; padding: 6px 0; font: inherit; font-size: 15px; font-weight: 600; color: var(--lk); cursor: pointer; }
