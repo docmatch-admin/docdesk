@@ -324,3 +324,10 @@ test("คนที่ใช้สมุด: บัญชี LINE ที่เป
   assert.deepEqual(u1.books.map((b) => b.label).sort(), ["ตัวเอง: สมใจ รักดี", "พ่อแม่: แม่"].sort());
   assert.equal(r.summary.users, 2);
 });
+
+test("รอบันทึก: เลือกวันได้ (เฉพาะวันนั้น) · ไม่เลือก = 30 วัน", async () => {
+  const r = await S.listBook({ tab: "vaccine", date: "2026-12-16" }, NOW);
+  assert.deepEqual(r.rows.map((x) => x.vn), ["V3"]);
+  assert.equal(r.date, "2026-12-16");
+  assert.equal(r.summary.waitVax, 2, "การ์ดยังนับ 30 วัน");
+});

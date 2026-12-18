@@ -249,11 +249,14 @@ export async function listBook(o: { tab: HbStaffTab; date?: string | null; q?: s
   const page = o.page ?? 1;
   // รอบันทึกยา/วัคซีน: ทุก visit ใน HB_WAIT_DAYS วัน · ค่าเริ่มต้นวันล่าสุดก่อน · กดหัวคอลัมน์เรียงได้
   if (o.tab === "wait" || o.tab === "vaccine") {
-    const from = addDays(today, -(HB_WAIT_DAYS - 1));
+    // เลือกวัน = เฉพาะวันนั้น (ย้อนหลังได้เกิน 30 วัน) · ไม่เลือก = ทุก visit HB_WAIT_DAYS วัน
+    const day = isDate(o.date) && o.date <= today ? o.date : null;
+    const from = day ?? addDays(today, -(HB_WAIT_DAYS - 1));
+    const to = day ?? today;
     const sort = parseHbSort(o.sort, o.tab);
     const dir = o.dir === "asc" || o.dir === "desc" ? o.dir : HB_SORT_DEFAULT_DIR[sort];
-    const [meds, vax] = await Promise.all([visitsOnDay(from, codes, today), vaxVisitsOnDay(from, codes, today)]);
-    const sum = await summary(today, codes, meds, vax);
+    const [meds, vax] = await Promise.all([visitsOnDay(from, codes, to), vaxVisitsOnDay(from, codes, to)]);
+    const sum = await summary(today, codes, day ? undefined : meds, day ? undefined : vax);
     const list: (WaitRow | VaxWaitRow)[] = o.tab === "wait" ? meds : vax;
     const when = (r: WaitRow | VaxWaitRow) => `${r.date} ${r.time ?? ""}`;
     const cmp = { date: (a: WaitRow | VaxWaitRow, b: WaitRow | VaxWaitRow) => when(a).localeCompare(when(b)),
@@ -261,7 +264,7 @@ export async function listBook(o: { tab: HbStaffTab; date?: string | null; q?: s
       status: (a: WaitRow | VaxWaitRow, b: WaitRow | VaxWaitRow) => Number(!!a.review) - Number(!!b.review) } as Record<HbSort, (a: WaitRow | VaxWaitRow, b: WaitRow | VaxWaitRow) => number>;
     const rows = list.filter((r) => matchQ(q, r.name, r.hn, ...("drugs" in r ? r.drugs : r.vaccines)))
       .sort((a, b) => (dir === "asc" ? 1 : -1) * cmp[sort](a, b) || when(b).localeCompare(when(a)));
-    return { tab: o.tab, sort, dir, from, summary: sum, ...pageOf(rows, page) };
+    return { tab: o.tab, sort, dir, from, date: day, summary: sum, ...pageOf(rows, page) };
   }
   if (o.tab === "users") return { tab: o.tab, ...(await bookUsers(q, page, size, o.sort, o.dir)), summary: await summary(today, codes) };
   if (o.tab === "self") {

@@ -48,6 +48,8 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
   // สถานะรายการอยู่ใน URL (tab/page/q/sort/dir/date) เพื่อกด "กลับ" จากสมุดรายคนแล้วได้หน้าเดิมจริง ๆ
   const [q, setQ] = useState(initial.q ?? "");
   const [qd, setQd] = useState(initial.q ?? "");
+  // เลือกวัน (ไม่บังคับ): ว่าง = ทุก visit 30 วัน
+  const [date, setDate] = useState(/^\d{4}-\d{2}-\d{2}$/.test(initial.date ?? "") && (initial.date as string) <= today ? (initial.date as string) : "");
   const [page, setPage] = useState(1);
   const restorePage = useRef<number | null>(Number.isInteger(Number(initial.page)) && Number(initial.page) > 1 ? Number(initial.page) : null);
   const [rows, setRows] = useState<Row[]>([]);
@@ -88,7 +90,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
     // เปิดจาก URL ที่มี page: คืนหน้านั้นครั้งเดียวหลังวัดจำนวนแถวเสร็จ ที่เหลือเปลี่ยนตัวกรอง/ขนาด = กลับหน้า 1
     if (restorePage.current !== null) { if (size !== null) { setPage(restorePage.current); restorePage.current = null; } return; }
     setPage(1);
-  }, [tab, qd, size, sort]);
+  }, [tab, qd, date, size, sort]);
   useEffect(() => {
     if (restorePage.current !== null) return;
     const url = new URL(window.location.href);
@@ -97,9 +99,9 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
     const def = HB_TAB_SORTS[tab][0];
     set("sort", def && sort.by !== def ? sort.by : null);
     set("dir", def && sort.dir !== HB_SORT_DEFAULT_DIR[sort.by] ? sort.dir : null);
-    url.searchParams.delete("date");
+    set("date", (tab === "wait" || tab === "vaccine") && date ? date : null);
     if (url.href !== window.location.href) window.history.replaceState(null, "", url);
-  }, [tab, page, qd, sort]);
+  }, [tab, page, qd, sort, date]);
 
   const load = useCallback(async () => {
     if (size === null) return;
@@ -109,6 +111,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
     setLoading(true);
     const p = new URLSearchParams({ tab, q: qd, page: String(page), size: String(size) });
     if (HB_TAB_SORTS[tab].includes(sort.by)) { p.set("sort", sort.by); p.set("dir", sort.dir); }
+    if ((tab === "wait" || tab === "vaccine") && date) p.set("date", date);
     const res = await fetch(`/api/health-book/staff?${p}`, { signal: ctrl.signal }).catch(() => null);
     if (ctrl.signal.aborted) return;
     const j = res?.ok ? await res.json().catch(() => null) : null;
@@ -122,7 +125,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
       if (typeof j.page === "number" && j.page !== page) setPage(j.page);
     }
     setLoading(false);
-  }, [tab, qd, page, size, sort]);
+  }, [tab, qd, page, date, size, sort]);
   useEffect(() => { load(); }, [load]);
 
   const pick = (t: HbStaffTab) => {
@@ -140,7 +143,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
   const pageSize = size ?? HB_PAGE_SIZE;
   const startNo = (page - 1) * pageSize;
   const empty = !loading && !rows.length;
-  const emptyText = failed ? "โหลดไม่สำเร็จ ลองใหม่อีกครั้ง" : rowsTab === "wait" ? "ไม่มี visit ที่มียาใน 30 วันที่ผ่านมา" : rowsTab === "vaccine" ? "ไม่มี visit ที่มีวัคซีนใน 30 วันที่ผ่านมา" : rowsTab === "users" ? "ยังไม่มีคนเปิดสมุด" : "ไม่มีรายการ";
+  const emptyText = failed ? "โหลดไม่สำเร็จ ลองใหม่อีกครั้ง" : rowsTab === "wait" ? (date ? "ไม่มี visit ที่มียาในวันที่เลือก" : "ไม่มี visit ที่มียาใน 30 วันที่ผ่านมา") : rowsTab === "vaccine" ? (date ? "ไม่มี visit ที่มีวัคซีนในวันที่เลือก" : "ไม่มี visit ที่มีวัคซีนใน 30 วันที่ผ่านมา") : rowsTab === "users" ? "ยังไม่มีคนเปิดสมุด" : "ไม่มีรายการ";
 
   return (
     <div className="page lab-page hb-list">
@@ -193,6 +196,8 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
         </div>
         <div className="lab-filters">
           <label className="search-box lab-search"><Icon name="search" size={16} /><input type="search" aria-label="ค้นชื่อ / HN" placeholder="ค้นชื่อ / HN" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+          {(tab === "wait" || tab === "vaccine") && <label className="lab-date">วันที่<input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} /></label>}
+          {(tab === "wait" || tab === "vaccine") && date && <button type="button" className="link-btn small" onClick={() => setDate("")}>ดูทั้งหมด 30 วัน</button>}
         </div>
       </div>
       <section ref={listRef} className={`card lab-results-list ${loading && rows.length ? "lab-loading" : ""}`} aria-busy={loading}>
