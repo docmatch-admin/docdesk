@@ -331,3 +331,23 @@ test("รอบันทึก: เลือกวันได้ (เฉพา�
   assert.equal(r.date, "2026-12-16");
   assert.equal(r.summary.waitVax, 2, "การ์ดยังนับ 30 วัน");
 });
+
+test("วัคซีนเชื่อมกับนัดชุดวัคซีน: เข็มที่ฉีดแล้ว + นัดเข็มถัดไปขึ้นในสมุดเอง · งานรอบันทึกปิดเองเมื่อมีในนัด", async () => {
+  state.tables.appointment_series = [{ id: "s1", hn: "000005077", title: "วัคซีนพิษสุนัขบ้า IPC" }];
+  state.tables.appointment_series_templates = [{ name: "วัคซีนพิษสุนัขบ้า IPC", vaccine: "พิษสุนัขบ้า", code: "IPC" }];
+  state.tables.appointments.push(
+    { id: "d1", hn: "000005077", series_id: "s1", series_seq: 1, series_label: "เข็ม 1", appoint_date: "2026-12-16", status: "attended", series_done: true, purpose_text: "วัคซีน" },
+    { id: "d2", hn: "000005077", series_id: "s1", series_seq: 2, series_label: "เข็ม 2", appoint_date: "2026-12-19", status: "scheduled", series_done: false, purpose_text: "วัคซีน" },
+    { id: "d3", hn: "000005077", series_id: "s1", series_seq: 3, series_label: "เข็ม 3", appoint_date: "2026-12-23", status: "scheduled", series_done: false, purpose_text: "วัคซีน" },
+  );
+  const b = await S.patientBook("5077", NOW);
+  assert.deepEqual(b.vaccines.map((v) => [v.name, v.doseNo, v.doseTotal, v.givenOn, v.nextDue, !!v.fromAppt]), [["พิษสุนัขบ้า", 1, 3, "2026-12-16", "2026-12-19", true]]);
+  assert.equal(b.visits.find((v) => v.vn === "V3").vaxReview.auto, true, "V3 (16/12) มีในนัดแล้ว");
+  assert.equal(b.visits.find((v) => v.vn === "V1").vax[0].doseNo, 2, "visit 17/12 เดาเป็นเข็ม 2 จากนัด");
+  const r = await S.listBook({ tab: "vaccine" }, NOW);
+  assert.equal(R.vaxReviewLabel(r.rows.find((x) => x.vn === "V3").review), "มีในนัดวัคซีนแล้ว");
+  assert.equal(r.rows.find((x) => x.vn === "V1").review, null);
+  // สมุดคนไข้ (LINE)
+  const home = await P.homeData("U1", "hn:000005077", NOW);
+  assert.deepEqual(home.vaccine, { name: "พิษสุนัขบ้า", doseNo: 2, due: "2026-12-19" });
+});

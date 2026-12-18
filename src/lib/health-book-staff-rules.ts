@@ -319,6 +319,6 @@ export const VACCINE_NAME = /vaccin|วัคซีน/i;
 export const isVaccineLine = (icode: string, name: string, codes: VaccineCode[]) => codes.some((c) => c.icode === icode) || VACCINE_NAME.test(name);
 /** ชื่อวัคซีนที่เติมให้: ชื่อในตั้งค่ารหัส (ถ้ามี) ไม่งั้นชื่อในใบสั่งยา */
 export const vaccineNameFor = (icode: string, name: string, codes: VaccineCode[]) => codes.find((c) => c.icode === icode)?.name ?? name;
-export type VaxReview = { status: "recorded" | "none"; count: number } | null;
-export const vaxReviewLabel = (r: VaxReview) => (!r ? "รอบันทึกวัคซีน" : r.status === "none" ? "ไม่บันทึกวัคซีน" : `บันทึกแล้ว ${r.count} เข็ม`);
+export type VaxReview = { status: "recorded" | "none"; count: number; auto?: boolean } | null;
+export const vaxReviewLabel = (r: VaxReview) => (!r ? "รอบันทึกวัคซีน" : r.status === "none" ? "ไม่บันทึกวัคซีน" : r.auto ? "มีในนัดวัคซีนแล้ว" : `บันทึกแล้ว ${r.count} เข็ม`);
 export const vaxReviewClass = (r: VaxReview) => (!r ? "wait" : r.status === "none" ? "" : "ok");

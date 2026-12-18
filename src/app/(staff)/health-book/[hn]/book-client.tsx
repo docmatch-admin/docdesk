@@ -131,9 +131,9 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
                     <div key={v.id}>
                       <span className="grow">
                         <b>{v.name}</b> <span className="muted small">เข็ม {v.doseNo}{v.doseTotal ? ` จาก ${v.doseTotal}` : ""}</span>
-                        <div className="muted small">{thDateShort(v.givenOn, today)}{v.nextDue && v.nextDue >= today ? ` · เข็ม ${v.doseNo + 1} นัด ${thDateShort(v.nextDue, today)}` : ""} · {v.source === "clinic" ? "คลินิกบันทึก" : "คนไข้บันทึกเอง"}</div>
+                        <div className="muted small">{thDateShort(v.givenOn, today)}{v.nextDue && v.nextDue >= today ? ` · เข็ม ${v.doseNo + 1} นัด ${thDateShort(v.nextDue, today)}` : ""} · {v.fromAppt ? "จากนัดวัคซีน" : v.source === "clinic" ? "คลินิกบันทึก" : "คนไข้บันทึกเอง"}</div>
                       </span>
-                      {v.source === "clinic"
+                      {v.source === "clinic" && !v.fromAppt
                         ? <button type="button" className="icon-btn" aria-label={`แก้ ${v.name}`} onClick={() => { setErr(null); setModal({ kind: "vaccine", v, name: v.name, doseNo: String(v.doseNo), doseTotal: v.doseTotal ? String(v.doseTotal) : "", givenOn: v.givenOn, nextDue: v.nextDue ?? "" }); }}><Icon name="pencil" size={16} /></button>
                         : null}
                     </div>
@@ -257,13 +257,13 @@ function VisitBox({ v, today, focused, picked, busy, onToggle, onStart, onNone, 
           <div className="hb-vax-head">
             <span className="small"><b>วัคซีน</b></span>
             <span className={`lab-chip ${vaxReviewClass(v.vaxReview)}`}>{vaxReviewLabel(v.vaxReview)}</span>
-            {v.vaxReview && <button type="button" className="link-btn small" disabled={busy} onClick={onReopenVax}>แก้</button>}
+            {v.vaxReview && !v.vaxReview.auto && <button type="button" className="link-btn small" disabled={busy} onClick={onReopenVax}>แก้</button>}
           </div>
           {v.vaxReview?.status !== "none" && v.vax.map((x) => (
             <div key={x.icode} className="hb-drug hb-vax-row">
               <span className="one" title={x.drugName}>{x.drugName}</span>
-              {x.recordedId
-                ? <span className="muted small">บันทึกแล้ว</span>
+              {x.recordedId || v.vaxReview?.auto
+                ? <span className="muted small">{x.recordedId ? "บันทึกแล้ว" : "มีในนัดวัคซีน"}</span>
                 : !v.vaxReview && <button type="button" className="btn primary small" disabled={busy} onClick={() => onVax(x)}>บันทึกวัคซีน</button>}
             </div>
           ))}

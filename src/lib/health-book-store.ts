@@ -4,6 +4,7 @@ import { hnVariants, normalizeHn } from "./patient-link-store";
 import { bangkokClock, bangkokToday } from "./appointment-rules";
 import { LabError, verifyLineIdToken } from "./lab-results-store";
 import { usageText } from "./health-book-staff-rules";
+import { mergeVaccines, seriesRows, vaccineSeriesOf } from "./vaccine-series";
 import { homeTrends, labTrend, patientLabValues, watchCount } from "./lab-values-store";
 import { LiffAppointmentError, liffConfirmAppointment, liffRequestReschedule, liffRescheduleOptions } from "./appointment-store";
 import {
@@ -176,10 +177,17 @@ async function todayMeds(subject: string, day: string) {
   return { meds, logs: (logs ?? []) as LogLite[] };
 }
 
-export interface VaccineView { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic" | "self" }
+export interface VaccineView { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic" | "self"; fromAppt?: boolean }
 const VAX_COLS = "id, name, dose_no, dose_total, given_on, next_due, place, source";
 const viewVax = (v: { id: string; name: string; dose_no: number; dose_total: number | null; given_on: string; next_due: string | null; place: string | null; source: "clinic" | "self" }): VaccineView =>
   ({ id: v.id, name: v.name, doseNo: v.dose_no, doseTotal: v.dose_total, givenOn: v.given_on, nextDue: v.next_due, place: v.place, source: v.source });
+
+/** วัคซีนในสมุด + เข็มที่ฉีดแล้วจากนัดชุดวัคซีนของ HN (ระบบนัด) */
+async function withSeries(list: VaccineView[], hn: string | null): Promise<VaccineView[]> {
+  if (!hn) return list;
+  const series = (await vaccineSeriesOf([hn]).catch(() => new Map())).get(hn.replace(/^0+/, "")) ?? [];
+  return mergeVaccines(list, seriesRows(series)) as VaccineView[];
+}
 
 /** เข็มถัดไปที่ยังไม่ถึง (next_due ไม่น้อยกว่าวันนี้ และยังไม่มีเข็มถัดไปบันทึกแล้ว) */
 function nextDose(list: VaccineView[], today: string) {
@@ -250,7 +258,7 @@ export async function homeData(userId: string, subject?: unknown, now = Date.now
   // นัดของคนที่กำลังดู: HN ตรงกัน หรือนัดที่ยังไม่มี HN ที่ส่งถึงแชทของบัญชีนี้ (เฉพาะตอนดูของตัวเอง)
   const nextAppt = appts.find((a) => (want.hn ? a.hn === want.hn : true) || (!a.hn && want.self)) ?? null;
   const slots = daySlots(meds, logs, day, clock);
-  const vaccines = ((vax ?? []) as Parameters<typeof viewVax>[0][]).map(viewVax);
+  const vaccines = await withSeries(((vax ?? []) as Parameters<typeof viewVax>[0][]).map(viewVax), want.hn);
   return {
     people, prefs, active: want, isNew: false, today: day, clock, body: await bodyOf(want.subject, want.hn), trends: want.hn ? await homeTrends(want.hn).catch(() => []) : [],
     slots, takenCount: slots.reduce((n, s) => n + s.items.filter((i) => i.taken).length, 0), doseCount: slots.reduce((n, s) => n + s.items.length, 0),
@@ -432,7 +440,7 @@ export async function deleteVital(userId: string, b: Record<string, unknown>) {
 export async function vaccinesData(userId: string, subject: unknown, now = Date.now()) {
   const p = await personFor(userId, subject);
   const { data } = await supabaseAdmin().from("hb_vaccines").select(VAX_COLS).eq("subject", p.subject).order("given_on", { ascending: true }).limit(300);
-  const list = ((data ?? []) as Parameters<typeof viewVax>[0][]).map(viewVax);
+  const list = (await withSeries(((data ?? []) as Parameters<typeof viewVax>[0][]).map(viewVax), p.hn)).sort((a, b) => a.givenOn.localeCompare(b.givenOn) || a.doseNo - b.doseNo);
   const groups = new Map<string, VaccineView[]>();
   for (const v of list) (groups.get(v.name) ?? groups.set(v.name, []).get(v.name)!).push(v);
   return {
@@ -477,7 +485,12 @@ export async function historyData(userId: string, subject: unknown, kind: unknow
   const vaxQ = want("vaccine")
     ? (() => { let q = db.from("hb_vaccines").select("id, name, dose_no, given_on, place").eq("subject", p.subject); if (cut) q = q.lt("given_on", cut); return q.order("given_on", { ascending: false }).limit(PAGE); })()
     : Promise.resolve({ data: [] });
-  const [{ data: visits }, { data: labs }, { data: vax }] = await Promise.all([visitQ, labQ, vaxQ]);
+  const [{ data: visits }, { data: labs }, { data: vaxBook }] = await Promise.all([visitQ, labQ, vaxQ]);
+  // เข็มจากนัดชุดวัคซีนรวมในประวัติด้วย (วันเดียวกับที่บันทึกในสมุดนับครั้งเดียว)
+  const bookVax = (vaxBook ?? []) as { id: string; name: string; dose_no: number; given_on: string; place: string | null }[];
+  const apptVax = want("vaccine") && p.hn ? seriesRows((await vaccineSeriesOf([p.hn]).catch(() => new Map())).get(p.hn.replace(/^0+/, "")) ?? [])
+    .filter((a) => (!cut || a.givenOn < cut) && !bookVax.some((b) => b.given_on === a.givenOn)) : [];
+  const vax = [...bookVax, ...apptVax.map((a) => ({ id: a.id, name: a.name, dose_no: a.doseNo, given_on: a.givenOn, place: a.place }))];
   const vrows = (visits ?? []) as { vn: string; visit_date: string; doctor_name: string | null; diagnosis: string | null }[];
   // จำนวนยาต่อ VN = ยาที่เจ้าหน้าที่ติ๊กเข้าสมุดแล้วเท่านั้น (ยาใน iService บางรายการไม่ได้จ่ายจริง เช่น ใบรับรองแพทย์) · query เดียว
   const drugCount = new Map<string, number>();
