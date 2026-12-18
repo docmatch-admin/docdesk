@@ -94,7 +94,7 @@ function Card({ a, past, props }: { a: Appointment; past?: boolean; props: SideV
     );
   }
   const d = new Date(`${a.appoint_date}T12:00:00+07:00`);
-  const live = a.status !== "cancelled" && a.status !== "attended" && a.status !== "no_show" && a.status !== "wrong_date";
+  const live = a.status !== "cancelled" && a.status !== "attended" && a.status !== "no_show";
   return (
     <div className="appt-card" role="button" tabIndex={0} aria-label={`ดูรายละเอียดนัด ${a.purpose_text ?? ""}`}
       onClick={() => props.onOpen(a.id)} onKeyDown={(e) => { if (e.key === "Enter") props.onOpen(a.id); }}>

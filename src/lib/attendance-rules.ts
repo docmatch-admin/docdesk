@@ -1,6 +1,6 @@
 // สรุปการมาตามนัด (แผงขวาหน้านัดหมาย) — ฟังก์ชันล้วน ไม่แตะฐานข้อมูล
 // นับเฉพาะวันที่ผ่านแล้ว: ระบบตัดสินมา/ขาดหลัง 21:00 (mark-attendance) วันนี้จึงยัง "รอตัดสิน"
-// อัตรามาตามนัด = (มาตรงนัด + มาผิดนัด) ÷ (มาตรงนัด + มาผิดนัด + ขาดนัด) · มาผิดนัด = มาวันอื่นห่างไม่เกิน 7 วัน
+// อัตรามาตามนัด = มาตามนัด ÷ (มาตามนัด + ขาดนัด)
 import { addDays } from "./appointment-rules";
 
 export type AttendanceRange = "7" | "30" | "month";
@@ -49,7 +49,7 @@ export function attendanceWindow(range: AttendanceRange, today: string) {
 }
 
 const rateOf = (came: number, noShow: number) => (came + noShow ? Math.round((came / (came + noShow)) * 100) : null);
-const CAME = new Set(["attended", "wrong_date"]);
+const CAME = new Set(["attended"]);
 const inRange = (d: string, from: string, to: string) => d >= from && d <= to;
 
 export interface AttendanceSummary {
@@ -59,11 +59,9 @@ export interface AttendanceSummary {
   /** เทียบกับช่วงก่อนหน้า (จุดเปอร์เซ็นต์) · null = ช่วงก่อนไม่มีข้อมูล */
   delta: number | null;
   attended: number;
-  /** มาผิดนัด (มาวันอื่น) */
-  wrongDate: number;
   noShow: number;
   cancelled: number;
-  days: { date: string; attended: number; wrongDate: number; noShow: number; pending: boolean }[];
+  days: { date: string; attended: number; noShow: number; pending: boolean }[];
   reasons: { name: string; rate: number; total: number }[];
   missed: {
     count: number;
@@ -76,12 +74,11 @@ export function summarizeAttendance(rows: AttendanceRow[], opts: { range: Attend
   const w = attendanceWindow(range, today);
   const purposeOf = (r: AttendanceRow) => (r.purpose_id && purposeNames.get(r.purpose_id)) || r.purpose_text?.trim() || "อื่น ๆ";
 
-  let attended = 0, wrongDate = 0, noShow = 0, cancelled = 0, pa = 0, pn = 0;
+  let attended = 0, noShow = 0, cancelled = 0, pa = 0, pn = 0;
   const byReason = new Map<string, { a: number; n: number }>();
   for (const r of rows) {
     if (inRange(r.appoint_date, w.from, w.to)) {
       if (r.status === "attended") attended++;
-      else if (r.status === "wrong_date") wrongDate++;
       else if (r.status === "no_show") noShow++;
       else if (r.status === "cancelled") cancelled++;
       if (CAME.has(r.status) || r.status === "no_show") {
@@ -95,7 +92,7 @@ export function summarizeAttendance(rows: AttendanceRow[], opts: { range: Attend
       else if (r.status === "no_show") pn++;
     }
   }
-  const rate = rateOf(attended + wrongDate, noShow);
+  const rate = rateOf(attended, noShow);
   const prevRate = rateOf(pa, pn);
 
   const days = Array.from({ length: CHART_DAYS }, (_, i) => {
@@ -104,7 +101,6 @@ export function summarizeAttendance(rows: AttendanceRow[], opts: { range: Attend
     return {
       date,
       attended: on.filter((r) => r.status === "attended").length,
-      wrongDate: on.filter((r) => r.status === "wrong_date").length,
       noShow: on.filter((r) => r.status === "no_show").length,
       pending: date >= today,
     };
@@ -138,7 +134,7 @@ export function summarizeAttendance(rows: AttendanceRow[], opts: { range: Attend
   return {
     range, target, rate,
     delta: rate != null && prevRate != null ? rate - prevRate : null,
-    attended, wrongDate, noShow, cancelled, days, reasons,
+    attended, noShow, cancelled, days, reasons,
     missed: { count: missedRows.length, top: missedRows.slice(0, 3) },
   };
 }

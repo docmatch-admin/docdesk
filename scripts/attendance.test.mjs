@@ -59,19 +59,6 @@ test("ขาดนัดนับเป็นคน: คนเดียวขา
   assert.deepEqual(s.missed.top.map((m) => m.id).sort(), ["a1", "b"]);
 });
 
-test("มาผิดนัดนับเป็นมา (อัตรา) แยกช่องของตัวเอง ไม่อยู่ในกล่องขาดนัด", () => {
-  const rows = [
-    row({ appoint_date: "2026-12-15", status: "attended" }),
-    row({ appoint_date: "2026-12-14", status: "wrong_date" }),
-    row({ appoint_date: "2026-12-13", status: "no_show" }),
-  ];
-  const s = a.summarizeAttendance(rows, { range: "7", today, target: 85, purposeNames: new Map() });
-  assert.equal(s.attended, 1); assert.equal(s.wrongDate, 1); assert.equal(s.noShow, 1);
-  assert.equal(s.rate, 67);
-  assert.equal(s.missed.count, 1);
-  assert.equal(s.days.find((d) => d.date === "2026-12-14").wrongDate, 1);
-});
-
 test("แยกตามเหตุผลนัด: ใช้ชื่อ preset · 3 อันดับที่มีนัดมากสุด", () => {
   const names = new Map([["p1", "โรคเรื้อรัง-รับยาต่อเนื่อง"]]);
   const rows = [

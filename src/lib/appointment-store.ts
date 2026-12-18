@@ -33,7 +33,7 @@ import type { ChannelType } from "./types";
  */
 export const APPOINTMENT_SENDER_NAME = "ระบบนัด";
 
-export const APPOINTMENT_COLUMNS = "id, hn, patient_name, phone, conversation_id, booking_id, appoint_date, time_mode, slot_id, time_start, time_end, purpose_id, purpose_text, instructions, provider, note, status, link_code, confirm_sent_at, reminder_sent_at, reminder_attempted_at, name_from_his, arrived_time, attended_on, last_send_error, called_at, called_by, cancel_reason, cancel_reason_code, cancelled_by, cancelled_at, series_id, series_seq, series_label, series_from, series_offset_value, series_offset_unit, series_done, created_by, created_at, updated_at";
+export const APPOINTMENT_COLUMNS = "id, hn, patient_name, phone, conversation_id, booking_id, appoint_date, time_mode, slot_id, time_start, time_end, purpose_id, purpose_text, instructions, provider, note, status, link_code, confirm_sent_at, reminder_sent_at, reminder_attempted_at, name_from_his, arrived_time, last_send_error, called_at, called_by, cancel_reason, cancel_reason_code, cancelled_by, cancelled_at, series_id, series_seq, series_label, series_from, series_offset_value, series_offset_unit, series_done, created_by, created_at, updated_at";
 
 export const loadAppointmentSettings = async (): Promise<AppointmentSettings> =>
   normalizeAppointmentSettings(await getSetting<unknown>("appointment_settings", {}));
@@ -1034,7 +1034,7 @@ export type ListTab = "today" | "tomorrow" | "all";
 /** ตัวกรองหน้านัดหมาย: purpose ใช้ทุกแท็บ q/from/to/status ใช้เฉพาะแท็บทั้งหมด (from/to ว่าง = ไม่กรองวัน) */
 export interface ListFilters { q?: string; from?: string | null; to?: string | null; purpose?: string | null; status?: string | null; /** แท็บทั้งหมด: รวมนัดที่ยกเลิก */ includeCancelled?: boolean; /** กดการ์ด ต้องโทร / ขอเลื่อน: แสดงเฉพาะคิวนั้น (เงื่อนไขเดียวกับตัวเลข) */ queue?: ListQueue | null }
 export const LIST_LIMIT = 500;
-const LIST_STATUSES = ["scheduled", "confirmed", "reschedule_requested", "cancelled", "attended", "no_show", "wrong_date"];
+const LIST_STATUSES = ["scheduled", "confirmed", "reschedule_requested", "cancelled", "attended", "no_show"];
 
 /**
  * เงื่อนไขชุดเดียวใช้ทั้งรายการและตัวเลข badge ของแท็บ ตัวเลขจึงตรงกับที่แสดงเสมอ
@@ -1464,7 +1464,7 @@ export async function attendanceSummary(range: AttendanceRange, now = Date.now()
     db.from("appointments")
       .select("id, hn, patient_name, phone, appoint_date, status, purpose_id, purpose_text, called_at, series_id, series_label")
       .gte("appoint_date", w.fetchFrom).lte("appoint_date", today)
-      .in("status", ["attended", "no_show", "wrong_date", "cancelled"]).neq("series_done", true)
+      .in("status", ["attended", "no_show", "cancelled"]).neq("series_done", true)
       .limit(5000),
     db.from("appointment_purposes").select("id, name"),
     loadAppointmentSettings(),

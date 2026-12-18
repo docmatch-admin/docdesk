@@ -40,7 +40,7 @@ export function AttendancePanel({ reloadKey, onShowMissed, onOpen }: {
     return () => { alive = false; };
   }, [range, reloadKey]);
 
-  const peak = Math.max(1, ...(data?.days ?? []).map((d) => d.attended + d.wrongDate + d.noShow));
+  const peak = Math.max(1, ...(data?.days ?? []).map((d) => d.attended + d.noShow));
   const scale = BAR_MAX_PX / peak;
   const good = data?.rate != null && data.rate >= data.target;
 
@@ -65,27 +65,25 @@ export function AttendancePanel({ reloadKey, onShowMissed, onOpen }: {
               <span className={`att-delta ${data.delta > 0 ? "up" : "down"}`}>{data.delta > 0 ? "▲" : "▼"} {Math.abs(data.delta)}% จาก {PREV_LABEL[data.range]}</span>
             )}
           </div>
-          <div className="att-sub">มาตามนัด (รวมมาผิดนัด) · เป้าคลินิก {data.target}%</div>
+          <div className="att-sub">มาตามนัด · เป้าคลินิก {data.target}%</div>
           <div className="att-meter" role="img" aria-label={`มาตามนัด ${data.rate ?? 0}% เป้า ${data.target}%`}>
             <div className="att-meter-fill" style={{ width: `${data.rate ?? 0}%` }} />
             <div className="att-meter-target" style={{ left: `${data.target}%` }} />
           </div>
 
           <div className="att-tiles">
-            <div className="att-tile"><span>มาตรงนัด</span><b className="good">{data.attended}</b></div>
-            <div className="att-tile"><span>มาผิดนัด</span><b className="wrong">{data.wrongDate}</b></div>
+            <div className="att-tile"><span>มาตามนัด</span><b className="good">{data.attended}</b></div>
             <div className="att-tile"><span>ขาดนัด</span><b className="bad">{data.noShow}</b></div>
             <div className="att-tile"><span>ยกเลิก</span><b>{data.cancelled}</b></div>
           </div>
 
-          <div className="att-label-row"><span>รายวัน 14 วันล่าสุด</span><span><i className="att-dot good" />ตรงนัด <i className="att-dot wrong" />ผิดนัด <i className="att-dot bad" />ขาด</span></div>
+          <div className="att-label-row"><span>รายวัน 14 วันล่าสุด</span><span><i className="att-dot good" />มาตามนัด <i className="att-dot bad" />ขาด</span></div>
           <div className="att-chart">
             {data.days.map((d) => (
-              <div key={d.date} className="att-col" title={d.pending ? "วันนี้ รอตัดสินหลัง 21:00" : `${thaiShortDate(d.date)} · ตรงนัด ${d.attended} · ผิดนัด ${d.wrongDate} · ขาด ${d.noShow}`}>
+              <div key={d.date} className="att-col" title={d.pending ? "วันนี้ รอตัดสินหลัง 21:00" : `${thaiShortDate(d.date)} · ตรงนัด ${d.attended} · ขาด ${d.noShow}`}>
                 {d.pending ? <div className="att-bar-pending" /> : (
                   <>
                     {d.noShow > 0 && <div className="att-bar bad" style={{ height: d.noShow * scale }} />}
-                    {d.wrongDate > 0 && <div className="att-bar wrong" style={{ height: d.wrongDate * scale }} />}
                     {d.attended > 0 && <div className="att-bar good" style={{ height: d.attended * scale }} />}
                   </>
                 )}

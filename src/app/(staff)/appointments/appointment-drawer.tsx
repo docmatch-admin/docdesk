@@ -20,7 +20,7 @@ const EVENT_LABEL: Record<string, string> = {
   created: "ลงนัด", edited: "แก้ไขรายละเอียด", rescheduled: "เปลี่ยนวัน/เวลา", cancelled: "ยกเลิกนัด", restored: "กู้คืนนัด",
   sent: "ส่งข้อความ", send_failed: "ส่งไม่ได้", send_skipped: "ไม่ได้ส่งข้อความ", confirmed: "คนไข้กดยืนยัน",
   reschedule_requested: "คนไข้ขอเลื่อน", reschedule_approved: "อนุมัติวันที่คนไข้เลือก", reschedule_dismissed: "ไม่ใช้วันที่คนไข้เลือก (โทรคุย)", linked: "คนไข้สแกน QR ผูกแชท", called: "ติ๊กโทรแล้ว", call_unmarked: "เอาติ๊กโทรออก",
-  attended: "มาตามนัด", wrong_date: "มาผิดนัด (มาตรวจวันอื่น)", wrong_date_reverted: "แก้สถานะมาผิดนัด (visit เป็นของนัดอื่น)", repeat_handled: "จัดการนัดครั้งต่อไปแล้ว", no_show: "ไม่มาตามนัด", reminder_skipped: "ข้ามการเตือน", hn_match_suggested: "เสนอจับคู่ HN",
+  attended: "มาตามนัด", wrong_date: "มาผิดนัด (สถานะเดิม เลิกใช้แล้ว)", wrong_date_reverted: "เอาสถานะมาผิดนัดออก", repeat_handled: "จัดการนัดครั้งต่อไปแล้ว", no_show: "ไม่มาตามนัด", reminder_skipped: "ข้ามการเตือน", hn_match_suggested: "เสนอจับคู่ HN",
   hn_match_accepted: "ยืนยันจับคู่ HN", unlinked: "ยกเลิกการผูกแชท",
 };
 const KIND_LABEL: Record<string, string> = { new: "นัดใหม่", changed: "เปลี่ยนนัด", reminder: "เตือนก่อนวันนัด", cancelled: "แจ้งยกเลิก", linked: "ผูกแชท" };
