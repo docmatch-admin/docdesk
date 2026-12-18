@@ -2270,16 +2270,14 @@ button.lab-card { cursor: pointer; }
 .appt-card-btn { flex: 1; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
 .appt-card-btn.danger { color: var(--danger-ink); }
 @media (max-width: 899px) { .appt-card-btn { height: 44px; border-radius: 10px; font-size: 14px; } .appt-side-title, .appt-side-add.link-btn { font-size: 13px; } }
-.lab-latest { border: 1px solid var(--line); border-radius: 12px; padding: 8px 8px 8px 12px; min-height: 48px; display: flex; flex-direction: row; align-items: center; gap: 8px; color: var(--ink); }
-.lab-latest-wrap { display: flex; flex-direction: column; gap: 6px; }
-.lab-latest-wrap > h3 { margin: 0; font-size: 13px; color: var(--muted-strong); }
-.lab-latest-date { font-size: 14px; font-weight: 600; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lab-latest-pdf { flex-shrink: 0; min-height: 32px; border-radius: 8px; padding: 0 12px; font-size: 13px; font-weight: 600; }
+.lab-latest { display: flex; flex-direction: row; align-items: center; gap: 8px; color: var(--ink); padding-left: 20px; }
+.lab-latest-wrap { display: flex; flex-direction: column; gap: 4px; }
+.lab-latest-date { font-size: 13px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lab-latest-pdf { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; text-decoration: none; }
 .lab-latest-status { font-size: 12px; color: var(--muted-strong); }
 .lab-latest-status.sent { color: var(--success-ink); }
 .lab-latest-status.failed { color: var(--danger-ink); }
 @media (max-width: 899px) {
-  .lab-latest { flex-direction: row; align-items: center; gap: 6px; border: 0; background: var(--bg); border-radius: 10px; padding: 8px 10px; font-size: 13px; }
   .lab-latest-date { flex: 1; min-width: 0; }
   .lab-latest-status { font-size: 13px; }
 }
@@ -2324,7 +2322,6 @@ button.lab-card { cursor: pointer; }
 .note-compose input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; font-size: 13px; }
 .note-send { width: 40px; height: 40px; flex: none; border: 0; border-radius: 8px; background: var(--accent-solid); color: var(--on-accent); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .note-send:disabled { opacity: .5; cursor: default; }
-.lab-latest { cursor: default; }
 .side-lock { display: none; }
 .head-hn { font-weight: 400; color: var(--muted-strong); }
 .head-sub-m, .m-assignee-row, .m-task-banner { display: none; }
@@ -2611,14 +2608,13 @@ button.lab-card { cursor: pointer; }
  * ปุ่ม ช่องกรอก ชิป และกล่องเล็กคง G1 (เล็กเกินจะเห็นความต่าง)
  */
 @supports (corner-shape: squircle) {
-  .card, .appt-page > .card, .appt-series-block, .mini-dialog, .visit-list, .appt-card, .lab-latest, .lab-page .lab-cards .lab-card {
+  .card, .appt-page > .card, .appt-series-block, .mini-dialog, .visit-list, .appt-card, .lab-page .lab-cards .lab-card {
     border-radius: 18px; corner-shape: squircle;
   }
   .wn-card { border-radius: 24px; corner-shape: squircle; }
   .install-sheet { border-radius: 30px; corner-shape: squircle; }
   @media (max-width: 899px) {
     .m-card { border-radius: 21px; corner-shape: squircle; }
-    .lab-latest { border-radius: 15px; }
   }
 }
 .att-panel .one { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

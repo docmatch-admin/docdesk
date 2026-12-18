@@ -9,6 +9,10 @@ import { NOTIFY_LABEL, type LabResult } from "@/lib/lab-results-rules";
 /** ผลแล็บของคนไข้ที่ผูกกับแชทนี้ (แผงขวา) — ไม่มีผลก็ไม่แสดงบล็อก · ข้อมูลนี้ไม่เข้า AI */
 export function LabResultsBlock({ conversationId, blurred }: { conversationId: string; blurred: boolean }) {
   const [rows, setRows] = useState<LabResult[]>([]);
+  // พับเหลือแค่หัวข้อได้ (จำในเบราว์เซอร์ของเจ้าหน้าที่) เหมือนประวัติที่คลินิก
+  const [folded, setFolded] = useState(false);
+  useEffect(() => { try { setFolded(localStorage.getItem("dd-lab-fold") === "1"); } catch {} }, []);
+  const fold = () => { const n = !folded; setFolded(n); try { localStorage.setItem("dd-lab-fold", n ? "1" : "0"); } catch {} };
 
   useEffect(() => {
     let alive = true;
@@ -34,14 +38,23 @@ export function LabResultsBlock({ conversationId, blurred }: { conversationId: s
   const warn = r.notify_status === "sent" || r.notify_status === "skipped" ? null : NOTIFY_LABEL[r.notify_status];
   return (
     <div className={`lab-latest-wrap ${blurred ? "sensitive-blur" : ""}`}>
-      <h3>ผลแล็บ</h3>
-      <div className="lab-latest">
-        <span className="lab-latest-date num">{day}{r.version_number > 1 ? " · แก้ไข" : ""}</span>
-        {warn && <span className={`lab-latest-status ${r.notify_status}`} title={r.notify_error ?? undefined}>{warn}</span>}
-        {r.pdf_path
-          ? <a className="btn outline small lab-latest-pdf" href={`/api/lab-results/${r.id}/pdf`} target="_blank" rel="noopener noreferrer"><Icon name="file" size={15} />ดู PDF</a>
-          : <span className="lab-latest-status">ยังไม่มีไฟล์</span>}
+      <div className="visit-head">
+        <span className="visit-fold-title">
+          <button type="button" className="icon-btn visit-fold" aria-expanded={!folded} aria-label={`${folded ? "ขยาย" : "พับเก็บ"} ผลแล็บ`} onClick={fold}>
+            <Icon name={folded ? "chevronRight" : "chevronDown"} size={16} />
+          </button>
+          <h3>ผลแล็บ</h3>
+        </span>
       </div>
+      {!folded && (
+        <div className="lab-latest">
+          <span className="lab-latest-date num">{day}{r.version_number > 1 ? " · แก้ไข" : ""}</span>
+          {warn && <span className={`lab-latest-status ${r.notify_status}`} title={r.notify_error ?? undefined}>{warn}</span>}
+          {r.pdf_path
+            ? <a className="link-btn lab-latest-pdf" href={`/api/lab-results/${r.id}/pdf`} target="_blank" rel="noopener noreferrer"><Icon name="file" size={13} />PDF</a>
+            : <span className="lab-latest-status">ยังไม่มีไฟล์</span>}
+        </div>
+      )}
     </div>
   );
 }

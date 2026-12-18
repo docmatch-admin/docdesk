@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { thaiShortDate } from "@/lib/appointment-rules";
+import { dmy } from "@/lib/date-format";
 import { Icon } from "../icons";
 import type { VisitDrug, VisitHistory } from "@/lib/visit-history";
 
@@ -73,7 +73,7 @@ export function VisitHistoryBlock({ history, blurred }: { history: VisitHistory 
       <ul className="visit-list">
         {shown.map((v) => (
           <li key={v.vn}>
-            <div className="visit-row"><b>{thaiShortDate(v.date)}</b>{v.doctor && <span className="muted">{v.doctor}</span>}</div>
+            <div className="visit-row"><b>{dmy(v.date)}</b>{v.doctor && <span className="muted">{v.doctor}</span>}</div>
             {v.diagnosis && <div className="visit-dx one" title={v.diagnosis}>{v.diagnosis}</div>}
             <VisitDrugs drugs={v.drugs ?? []} />
           </li>
