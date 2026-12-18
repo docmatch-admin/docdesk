@@ -21,6 +21,7 @@ export interface AttendanceRow {
   called_at: string | null;
   series_id: string | null;
   series_label: string | null;
+  created_at?: string | null;
 }
 
 export const CHART_DAYS = 14;
@@ -63,14 +64,17 @@ export interface AttendanceSummary {
   cancelled: number;
   days: { date: string; attended: number; noShow: number; pending: boolean }[];
   reasons: { name: string; rate: number; total: number }[];
+  /** ขาดนัดแต่มาคลินิกวันอื่นแล้ว (นับเป็นขาดนัดในอัตรา) */
+  cameOther: number;
   missed: {
     count: number;
-    top: { id: string; name: string; hn: string | null; phone: string | null; purpose: string; date: string; repeat: number; series: string | null }[];
+    top: { id: string; name: string; hn: string | null; phone: string | null; purpose: string; date: string; repeat: number; series: string | null; came: { date: string; dx: string | null } | null }[];
   };
 }
 
-export function summarizeAttendance(rows: AttendanceRow[], opts: { range: AttendanceRange; today: string; target: number; purposeNames: Map<string, string> }): AttendanceSummary {
+export function summarizeAttendance(rows: AttendanceRow[], opts: { range: AttendanceRange; today: string; target: number; purposeNames: Map<string, string>; came?: Map<string, { date: string; dx: string | null }> }): AttendanceSummary {
   const { range, today, target, purposeNames } = opts;
+  const came = opts.came ?? new Map<string, { date: string; dx: string | null }>();
   const w = attendanceWindow(range, today);
   const purposeOf = (r: AttendanceRow) => (r.purpose_id && purposeNames.get(r.purpose_id)) || r.purpose_text?.trim() || "อื่น ๆ";
 
@@ -127,14 +131,36 @@ export function summarizeAttendance(rows: AttendanceRow[], opts: { range: Attend
     .map((r) => ({
       id: r.id, name: r.patient_name, hn: r.hn, phone: r.phone, purpose: purposeOf(r), date: r.appoint_date,
       repeat: r.hn ? noShowsByHn.get(r.hn) ?? 1 : 1, series: r.series_id ? r.series_label : null,
+      came: came.get(r.id) ?? null,
     }))
     // โทรก่อน: ขาดซ้ำ → วัคซีนเป็นชุด (เลยกำหนดเข็ม) → ขาดล่าสุด
-    .sort((a, b) => (b.repeat > 1 ? 1 : 0) - (a.repeat > 1 ? 1 : 0) || (b.series ? 1 : 0) - (a.series ? 1 : 0) || b.date.localeCompare(a.date));
+    // มาคลินิกวันอื่นแล้วไว้ท้ายสุด (อาจมาคนละเรื่อง ดูก่อนโทร)
+    .sort((a, b) => Number(!!a.came) - Number(!!b.came) || (b.repeat > 1 ? 1 : 0) - (a.repeat > 1 ? 1 : 0) || (b.series ? 1 : 0) - (a.series ? 1 : 0) || b.date.localeCompare(a.date));
 
   return {
     range, target, rate,
     delta: rate != null && prevRate != null ? rate - prevRate : null,
     attended, noShow, cancelled, days, reasons,
     missed: { count: missedRows.length, top: missedRows.slice(0, 3) },
+    // ขาดนัดในช่วงที่เลือกแต่มาคลินิกวันอื่นแล้ว (ยังนับเป็นขาดนัดในอัตรา)
+    cameOther: rows.filter((r) => r.status === "no_show" && inRange(r.appoint_date, w.from, w.to) && came.has(r.id)).length,
   };
+}
+
+// ---------------------------------------------------------------------------
+// ขาดนัดแต่มาคลินิกวันอื่น (ไม่เปลี่ยนสถานะนัด ใช้บอกพนักงานไม่ต้องโทรตาม)
+// ---------------------------------------------------------------------------
+export const CAME_WINDOW_DAYS = 7;
+const dayNum = (d: string) => Date.parse(`${d}T12:00:00Z`) / 86_400_000;
+/**
+ * วันที่คนไข้มาคลินิกใกล้วันนัดที่สุด (ภายใน ±7 วัน ไม่ใช่วันนัด) · ไม่นับ visit ตอนทำนัด (วันที่ลงนัดหรือก่อนนั้น)
+ * และ visit ที่เป็นของนัดอื่นที่มาตามนัดแล้ว (เช่น วัคซีนเข็ม 3 มาวันที่ 10 ไม่ใช่เข็ม 4 มาแล้ว) · เท่ากันเลือกวันหลัง
+ */
+export function cameNear(appointDate: string, visitDates: Iterable<string>, createdDate: string, usedDates: Iterable<string> = []): string | null {
+  const used = new Set(usedDates);
+  const t = dayNum(appointDate);
+  const near = [...new Set(visitDates)]
+    .filter((d) => d !== appointDate && d > createdDate && !used.has(d) && Math.abs(dayNum(d) - t) <= CAME_WINDOW_DAYS)
+    .sort((a, b) => Math.abs(dayNum(a) - t) - Math.abs(dayNum(b) - t) || b.localeCompare(a));
+  return near[0] ?? null;
 }

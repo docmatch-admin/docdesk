@@ -1,5 +1,6 @@
 "use client";
 
+import { dmy } from "@/lib/date-format";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -18,7 +19,7 @@ import { AppointmentsMobile } from "./appointments-mobile";
 import { AttendancePanel } from "./attendance-panel";
 import { LabPager } from "../lab-results/lab-results-client";
 
-type Row = Appointment & { channel: ChannelType | null; chat_name: string | null; series_total: number | null; reschedule_request?: { date: string; time_start: string; time_end: string } | null };
+type Row = Appointment & { came_on?: string | null; came_dx?: string | null; channel: ChannelType | null; chat_name: string | null; series_total: number | null; reschedule_request?: { date: string; time_start: string; time_end: string } | null };
 type Tab = "tomorrow" | "today" | "all";
 
 // เรียงตามเวลา: วันนี้ → พรุ่งนี้ → ทั้งหมด
@@ -269,7 +270,7 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
                       <td>
                         {r.status === "attended" && r.arrived_time
                           ? <span className="appt-state confirmed">มาแล้ว {r.arrived_time}</span>
-                          : <span className={state === "closed" ? `appt-state closed status-${r.status}` : STATE_CLASS[state]} title={r.last_send_error ?? undefined}>{state === "closed" ? statusText(r) : r.reschedule_request ? `ขอเลื่อน → ${thaiShortDate(r.reschedule_request.date).replace(/ \d{2}$/, "")} ${r.reschedule_request.time_start}` : DELIVERY_LABEL[state]}</span>}
+                          : <>{r.came_on && <span className="appt-came" title={r.came_dx ?? undefined}>มาคลินิก {dmy(r.came_on)}{r.came_dx ? ` · ${r.came_dx}` : ""}</span>}<span className={state === "closed" ? `appt-state closed status-${r.status}` : STATE_CLASS[state]} title={r.last_send_error ?? undefined}>{state === "closed" ? statusText(r) : r.reschedule_request ? `ขอเลื่อน → ${thaiShortDate(r.reschedule_request.date).replace(/ \d{2}$/, "")} ${r.reschedule_request.time_start}` : DELIVERY_LABEL[state]}</span></>}
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <input type="checkbox" aria-label={`โทรหา ${r.patient_name} แล้ว`} checked={!!r.called_at} disabled={!open && r.status !== "no_show"}

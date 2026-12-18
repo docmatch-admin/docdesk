@@ -73,7 +73,7 @@ export function AttendancePanel({ reloadKey, onShowMissed, onOpen }: {
 
           <div className="att-tiles">
             <div className="att-tile"><span>มาตามนัด</span><b className="good">{data.attended}</b></div>
-            <div className="att-tile"><span>ขาดนัด</span><b className="bad">{data.noShow}</b></div>
+            <div className="att-tile"><span>ขาดนัด</span><b className="bad">{data.noShow}</b>{data.cameOther > 0 && <small className="att-tile-sub">มาวันอื่น {data.cameOther}</small>}</div>
             <div className="att-tile"><span>ยกเลิก</span><b>{data.cancelled}</b></div>
           </div>
 
@@ -107,6 +107,7 @@ export function AttendancePanel({ reloadKey, onShowMissed, onOpen }: {
                     <span className="att-missed-meta one">
                       {m.hn ? `HN ${shortHn(m.hn)} · ` : ""}{shortPurpose(m.purpose, m.series)} · ขาด {dayMonth(m.date)}{m.repeat > 1 && <em> · ครั้งที่ {m.repeat}</em>}
                     </span>
+                    {m.came && <span className="att-missed-came one" title={m.came.dx ?? undefined}>มาคลินิก {dayMonth(m.came.date)}{m.came.dx ? ` · ${m.came.dx}` : ""}</span>}
                   </button>
                   {m.phone ? <a className="btn ghost small" href={`tel:${m.phone.replace(/\D/g, "")}`}>โทร</a> : <span className="btn ghost small disabled" aria-disabled="true">โทร</span>}
                 </div>

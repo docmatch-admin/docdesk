@@ -1,5 +1,6 @@
 "use client";
 
+import { dmy } from "@/lib/date-format";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   addDays, bangkokToday, deliveryState, DELIVERY_LABEL, STATUS_LABEL, statusText, thaiMediumDate, thaiShortDate,
@@ -10,7 +11,7 @@ import { useLiveChannel } from "@/lib/use-live-channel";
 import { Icon } from "../icons";
 import { shortHn } from "./new-appointment";
 
-type Row = Appointment & { series_total: number | null; reschedule_request?: { date: string; time_start: string; time_end: string } | null };
+type Row = Appointment & { came_on?: string | null; came_dx?: string | null; series_total: number | null; reschedule_request?: { date: string; time_start: string; time_end: string } | null };
 type Counts = { mustCall: number; reschedule: number; total: number };
 
 const DAYS = 14;
@@ -173,6 +174,7 @@ function MRow({ r, showDate, onOpen, onCalled }: { r: Row; showDate?: boolean; o
     r.provider,
     r.series_id && r.series_total ? `${r.series_label ?? "นัด"} ${r.series_seq}/${r.series_total}` : null,
     r.hn ? `HN ${shortHn(r.hn)}` : null,
+    r.came_on ? `มาคลินิก ${dmy(r.came_on)}${r.came_dx ? ` (${r.came_dx})` : ""}` : null,
   ].filter(Boolean).join(" · ");
 
   return (

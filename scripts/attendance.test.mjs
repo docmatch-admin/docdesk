@@ -69,3 +69,23 @@ test("แยกตามเหตุผลนัด: ใช้ชื่อ prese
   const s = a.summarizeAttendance(rows, { range: "30", today, target: 85, purposeNames: names });
   assert.deepEqual(s.reasons, [{ name: "โรคเรื้อรัง-รับยาต่อเนื่อง", total: 2, rate: 50 }, { name: "ฟังผลแล็บ", total: 1, rate: 100 }]);
 });
+
+test("ขาดนัดแต่มาคลินิกวันอื่น: ±7 วัน ใกล้สุด · ไม่นับ visit ตอนทำนัด · ไม่นับ visit ของนัดอื่นที่มาแล้ว", () => {
+  assert.equal(a.cameNear("2026-12-15", ["2026-12-18"], "2026-12-01"), "2026-12-18");
+  assert.equal(a.cameNear("2026-12-15", ["2026-12-13", "2026-12-20"], "2026-12-01"), "2026-12-13");
+  assert.equal(a.cameNear("2026-12-15", ["2026-12-23"], "2026-12-01"), null, "เกิน 7 วัน");
+  assert.equal(a.cameNear("2026-12-15", ["2026-12-10"], "2026-12-10"), null, "visit ตอนทำนัด");
+  assert.equal(a.cameNear("2026-12-17", ["2026-12-10"], "2026-12-03", ["2026-12-10"]), null, "visit เป็นของนัดอื่น");
+});
+
+test("ขาดนัดที่มาวันอื่น: ยังนับเป็นขาดนัดในอัตรา · ในรายการโทรอยู่ท้ายพร้อมวันที่มาและการวินิจฉัย", () => {
+  const rows = [
+    row({ id: "x1", appoint_date: "2026-12-14", status: "no_show" }),
+    row({ id: "x2", hn: "77", appoint_date: "2026-12-13", status: "no_show" }),
+    row({ id: "x3", appoint_date: "2026-12-12", status: "attended" }),
+  ];
+  const came = new Map([["x1", { date: "2026-12-15", dx: "Z48.0 ล้างแผล" }]]);
+  const s = a.summarizeAttendance(rows, { range: "7", today, target: 85, purposeNames: new Map(), came });
+  assert.equal(s.noShow, 2); assert.equal(s.rate, 33); assert.equal(s.cameOther, 1);
+  assert.deepEqual(s.missed.top.map((m) => [m.id, m.came?.dx ?? null]), [["x2", null], ["x1", "Z48.0 ล้างแผล"]]);
+});

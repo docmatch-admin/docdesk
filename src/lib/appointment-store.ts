@@ -24,7 +24,7 @@ import { cleanProviderName, providerOptions, type Provider } from "./providers";
 import { patientContact } from "./patient-contact";
 import { contactName, type ContactNameFields } from "./patient-name";
 import { supabaseAdmin } from "./supabase/admin";
-import { attendanceWindow, MISSED_LOOKBACK_DAYS, summarizeAttendance, type AttendanceRange, type AttendanceRow, type AttendanceSummary } from "./attendance-rules";
+import { attendanceWindow, cameNear, CAME_WINDOW_DAYS, MISSED_LOOKBACK_DAYS, summarizeAttendance, type AttendanceRange, type AttendanceRow, type AttendanceSummary } from "./attendance-rules";
 import type { ChannelType } from "./types";
 
 /**
@@ -1020,6 +1020,10 @@ export async function sendTestAppointment(conversationId: string, staffId: strin
 // หน้านัดหมาย
 // ---------------------------------------------------------------------------
 export interface AppointmentListRow extends Appointment {
+  /** ขาดนัดแต่มาคลินิกวันอื่นแล้ว (วันที่มา) */
+  came_on?: string | null;
+  /** การวินิจฉัยของ visit วันที่มา (อาจเป็นคนละเรื่องกับที่นัด ให้พนักงานดูก่อนโทร) */
+  came_dx?: string | null;
   channel: ChannelType | null;
   chat_name: string | null;
   series_total: number | null;
@@ -1095,6 +1099,9 @@ export async function listAppointments(opts: { tab: ListTab } & ListFilters, now
     ]);
     data = [...(up ?? []), ...(past ?? [])].slice(0, LIST_LIMIT);
     if (opts.queue && opts.queue !== "noshow") data = (data as Appointment[]).filter((a) => callQueueKind(a, now) === opts.queue);
+    // คิวขาดนัด: ไม่ต้องโทรคนที่มาคลินิกวันอื่นแล้ว
+    // คิวขาดนัด: คนที่มาคลินิกวันอื่นแล้วไว้ท้าย (อาจมาคนละเรื่อง พนักงานดูก่อนโทร)
+    if (opts.queue === "noshow") { const came = await cameOtherDays(data as Appointment[]).catch(() => new Map()); data = [...(data as Appointment[])].sort((a, b) => Number(came.has(a.id)) - Number(came.has(b.id))); }
   } else {
     ({ data } = await applyListFilters(base, opts.tab, opts, today)
       .order("appoint_date", { ascending: true }).order("time_start", { ascending: true }).limit(LIST_LIMIT));
@@ -1106,7 +1113,7 @@ export async function listAppointments(opts: { tab: ListTab } & ListFilters, now
 export const APPT_PAGE_SIZE = 30;
 export async function listAppointmentsPage(opts: { tab: ListTab } & ListFilters, page: number, now = Date.now()): Promise<{ rows: AppointmentListRow[]; total: number; page: number }> {
   // คิวต้องโทร/ขอเลื่อน กรองละเอียดในโค้ด (จำนวนน้อย) จึงตัดหน้าหลังกรอง
-  if (opts.queue === "call" || opts.queue === "reschedule") {
+  if (opts.queue === "call" || opts.queue === "reschedule" || opts.queue === "noshow") {
     const all = await listAppointments(opts, now);
     const last = Math.max(1, Math.ceil(all.length / APPT_PAGE_SIZE));
     const p = Math.min(Math.max(1, page), last);
@@ -1166,11 +1173,12 @@ async function decorateListRows(data: unknown[] | null): Promise<AppointmentList
     }
   }
   const requests = await rescheduleRequests(((data ?? []) as { id: string; status: string }[]).filter((r) => r.status === "reschedule_requested").map((r) => r.id));
+  const came = await cameOtherDays((data ?? []) as Appointment[]).catch(() => new Map<string, CameVisit>());
   return ((data ?? []) as unknown as (Appointment & { conversations: unknown })[]).map(({ conversations, ...a }) => {
     const conv = (Array.isArray(conversations) ? conversations[0] : conversations) as { channels?: { type: ChannelType } | { type: ChannelType }[]; contacts?: ContactNameFields | ContactNameFields[] } | null;
     const channel = conv?.channels ? (Array.isArray(conv.channels) ? conv.channels[0] : conv.channels) : null;
     const contact = conv?.contacts ? (Array.isArray(conv.contacts) ? conv.contacts[0] : conv.contacts) : null;
-    return { ...a, channel: channel?.type ?? null, chat_name: contact ? contactName(contact) : null, series_total: a.series_id ? seriesTotal.get(a.series_id) ?? null : null, reschedule_request: requests.get(a.id) ?? null };
+    return { ...a, channel: channel?.type ?? null, chat_name: contact ? contactName(contact) : null, series_total: a.series_id ? seriesTotal.get(a.series_id) ?? null : null, came_on: came.get(a.id)?.date ?? null, came_dx: came.get(a.id)?.dx ?? null, reschedule_request: requests.get(a.id) ?? null };
   });
 }
 
@@ -1456,13 +1464,47 @@ export async function setLineFollow(userId: string, following: boolean) {
 // ---------------------------------------------------------------------------
 // สรุปการมาตามนัด (แผงขวาหน้านัดหมาย): ดึงคอลัมน์ที่จำเป็นครั้งเดียว ครอบช่วงที่นับ ช่วงก่อนหน้า กราฟ 14 วัน และขาดนัดย้อน 30 วัน
 // ---------------------------------------------------------------------------
+/**
+ * ขาดนัดที่คนไข้มาคลินิกวันอื่นแล้ว (±7 วัน): id นัด → วันที่มา · ดูจาก visit จริงทุกครั้ง ไม่เปลี่ยนสถานะนัด
+ * ไม่นับ visit ตอนทำนัด และ visit ที่เป็นของนัดอื่นที่มาตามนัดแล้ว
+ */
+export interface CameVisit { date: string; dx: string | null }
+export async function cameOtherDays(rows: { id: string; hn: string | null; appoint_date: string; status: string; created_at?: string | null }[]): Promise<Map<string, CameVisit>> {
+  const out = new Map<string, CameVisit>();
+  const miss = rows.filter((r) => r.status === "no_show" && r.hn?.trim());
+  if (!miss.length) return out;
+  const norm = (h: string) => h.trim().replace(/^0+/, "");
+  const hns = [...new Set(miss.map((r) => r.hn!.trim()))];
+  const vars = [...new Set(hns.flatMap((h) => [h, norm(h), norm(h).padStart(9, "0")]))];
+  const dates = miss.map((r) => r.appoint_date).sort();
+  const from = addDays(dates[0], -CAME_WINDOW_DAYS), to = addDays(dates.at(-1)!, CAME_WINDOW_DAYS);
+  const db = supabaseAdmin();
+  const [{ data: vs }, { data: att }] = await Promise.all([
+    db.from("his_visit_cache").select("hn, visit_date, diagnosis").in("hn", vars).gte("visit_date", from).lte("visit_date", to).limit(5000),
+    db.from("appointments").select("id, hn, appoint_date").in("hn", vars).eq("status", "attended").gte("appoint_date", from).lte("appoint_date", to).limit(5000),
+  ]);
+  const visits = new Map<string, Set<string>>(), used = new Map<string, Set<string>>(), dxOf = new Map<string, string>();
+  for (const v of (vs ?? []) as { hn: string; visit_date: string; diagnosis: string | null }[]) {
+    (visits.get(norm(v.hn)) ?? visits.set(norm(v.hn), new Set()).get(norm(v.hn))!).add(v.visit_date);
+    if (v.diagnosis?.trim()) dxOf.set(`${norm(v.hn)}:${v.visit_date}`, v.diagnosis.trim());
+  }
+  for (const a of (att ?? []) as { hn: string; appoint_date: string }[]) (used.get(norm(a.hn)) ?? used.set(norm(a.hn), new Set()).get(norm(a.hn))!).add(a.appoint_date);
+  for (const r of miss) {
+    const k = norm(r.hn!);
+    const created = r.created_at ? bangkokToday(Date.parse(r.created_at)) : "0000-00-00";
+    const d = cameNear(r.appoint_date, visits.get(k) ?? [], created, used.get(k) ?? []);
+    if (d) out.set(r.id, { date: d, dx: dxOf.get(`${k}:${d}`) ?? null });
+  }
+  return out;
+}
+
 export async function attendanceSummary(range: AttendanceRange, now = Date.now()): Promise<AttendanceSummary> {
   const today = bangkokToday(now);
   const w = attendanceWindow(range, today);
   const db = supabaseAdmin();
   const [{ data, error }, { data: purposes }, settings] = await Promise.all([
     db.from("appointments")
-      .select("id, hn, patient_name, phone, appoint_date, status, purpose_id, purpose_text, called_at, series_id, series_label")
+      .select("id, hn, patient_name, phone, appoint_date, status, purpose_id, purpose_text, called_at, series_id, series_label, created_at")
       .gte("appoint_date", w.fetchFrom).lte("appoint_date", today)
       .in("status", ["attended", "no_show", "cancelled"]).neq("series_done", true)
       .limit(5000),
@@ -1471,7 +1513,10 @@ export async function attendanceSummary(range: AttendanceRange, now = Date.now()
   ]);
   if (error) throw error;
   const purposeNames = new Map(((purposes ?? []) as { id: string; name: string }[]).map((p) => [p.id, p.name]));
-  return summarizeAttendance((data ?? []) as AttendanceRow[], { range, today, target: settings.attendance_target, purposeNames });
+  const rows = (data ?? []) as AttendanceRow[];
+  const cameRaw = await cameOtherDays(rows.filter((r) => r.status === "no_show" && r.appoint_date >= addDays(today, -Math.max(MISSED_LOOKBACK_DAYS, 62)))).catch(() => new Map<string, CameVisit>());
+  const came = new Map([...cameRaw].map(([id, c]) => [id, c]));
+  return summarizeAttendance(rows, { range, today, target: settings.attendance_target, purposeNames, came });
 }
 
 // ---------------------------------------------------------------------------
