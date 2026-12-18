@@ -802,6 +802,17 @@ test("ยกเลิกต้องมีเหตุผล ลงนัดผ�
   await assert.rejects(store.restoreAppointment(a.id, "nurse"), /เฉพาะนัดที่ยกเลิกวันนี้/);
 });
 
+test("ขาดนัดเลื่อนวันได้จากรายการขาดนัด: กลับเป็นนัดปกติ เตือนใหม่ ส่งข้อความเปลี่ยนนัด", async () => {
+  const a = addAppointment({ status: "no_show", called_at: nextTime(), called_by: "nurse", link_code: "MIS001" });
+  await assert.rejects(store.rescheduleMissed(a.id, "2020-01-01", "nurse"), /ผ่านไปแล้ว/);
+  const attended = addAppointment({ status: "attended", link_code: "ATT777" });
+  await assert.rejects(store.rescheduleMissed(attended.id, inDays(10), "nurse"), /เฉพาะนัดที่ขาด/);
+  const r = await store.rescheduleMissed(a.id, inDays(10), "nurse");
+  assert.equal(r.moved, true);
+  assert.deepEqual([appt(a.id).status, appt(a.id).called_at, appt(a.id).link_code], ["scheduled", null, "MIS001"]);
+  assert.ok(state.tables.appointment_events.some((e) => e.appointment_id === a.id && e.kind === "rescheduled" && e.staff_id === "nurse"));
+});
+
 test("นัดที่มาแล้ว/ไม่มา ดูได้อย่างเดียว", async () => {
   for (const status of ["attended", "no_show"]) {
     const a = addAppointment({ status, link_code: status === "attended" ? "ATT001" : "NOS001" });

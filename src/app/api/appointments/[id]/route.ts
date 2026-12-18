@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAppointmentStaff } from "@/lib/auth";
 import { appointmentErrorResponse } from "@/lib/appointment-http";
-import { appointmentEvents, appointmentSlip, rescheduleRequests, setCalled, updateAppointment } from "@/lib/appointment-store";
+import { appointmentEvents, appointmentSlip, rescheduleRequests, rescheduleMissed, setCalled, updateAppointment } from "@/lib/appointment-store";
 
 export const runtime = "nodejs";
 
@@ -29,6 +29,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
       await setCalled(id, b.called, user.id);
       return NextResponse.json({ ok: true });
     }
+    if (typeof b.reschedule_missed === "string") return NextResponse.json(await rescheduleMissed(id, b.reschedule_missed, user.id));
     // แชทและ booking ผูกตอนสร้างหรือจากรหัสเท่านั้น
     const fields = { ...b };
     delete fields.conversation_id;

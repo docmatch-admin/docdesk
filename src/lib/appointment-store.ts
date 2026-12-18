@@ -692,7 +692,9 @@ export async function updateAppointment(id: string, b: AppointmentInput, staffId
   const loaded = await loadAppointment(id);
   const current = loaded ? { ...loaded } : null;
   if (!current) throw new AppointmentError("ไม่พบนัด", 404);
-  if (!OPEN_STATUSES.includes(current.status)) throw new AppointmentError("นัดนี้มาแล้ว ไม่มา หรือยกเลิกแล้ว แก้ไม่ได้", 409);
+  // ขาดนัดแก้ได้เฉพาะเลื่อนวัน (คนไข้ติดต่อกลับมาขอนัดใหม่) นอกนั้นปิดแล้ว
+  const missed = current.status === "no_show";
+  if (!OPEN_STATUSES.includes(current.status) && !missed) throw new AppointmentError("นัดนี้มาแล้ว ไม่มา หรือยกเลิกแล้ว แก้ไม่ได้", 409);
   const fields = await resolveFields({
     hn: current.hn, patient_name: current.patient_name, phone: current.phone, appoint_date: current.appoint_date,
     time_mode: current.time_mode, slot_id: current.slot_id, time_start: current.time_start.slice(0, 5),
@@ -703,6 +705,7 @@ export async function updateAppointment(id: string, b: AppointmentInput, staffId
   const when = (a: { appoint_date: string; time_mode: string; time_start: string; time_end: string | null }) =>
     `${a.appoint_date} ${a.time_mode} ${a.time_start.slice(0, 5)}-${a.time_end?.slice(0, 5) ?? ""}`;
   const moved = when(fields) !== when(current);
+  if (missed && !moved) throw new AppointmentError("นัดที่ไม่มา แก้ไม่ได้ นอกจากเลื่อนวัน", 409);
   const patch: Record<string, unknown> = { ...fields, updated_at: nowIso() };
   // แก้ชื่อเองแล้ว ไม่ใช่ชื่อจาก iService
   if (fields.patient_name !== current.patient_name) patch.name_from_his = false;
@@ -726,6 +729,26 @@ export async function updateAppointment(id: string, b: AppointmentInput, staffId
     previous: { appoint_date: current.appoint_date, time_mode: current.time_mode, time_start: current.time_start, time_end: current.time_end },
   }) : null;
   return { appointment: (await loadAppointment(id)) ?? updated, delivery, moved, shifted };
+}
+
+/**
+ * เลื่อนนัดที่ขาดนัดไปวันใหม่ (แอดมินโทรตามแล้วคนไข้ขอเลื่อน) · ใช้ช่วงเวลาเดิม ถ้าวันใหม่ไม่มีช่วงนั้นใช้ช่วงแรกของวัน
+ * ผ่าน updateAppointment: กลับเป็นนัดปกติ เตือนใหม่ ส่งข้อความเปลี่ยนนัด และบันทึกประวัติ "rescheduled"
+ */
+export async function rescheduleMissed(id: string, date: string, staffId: string, now = Date.now()) {
+  const current = await loadAppointment(id);
+  if (!current) throw new AppointmentError("ไม่พบนัด", 404);
+  if (current.status !== "no_show") throw new AppointmentError("เลื่อนจากรายการขาดนัดได้เฉพาะนัดที่ขาด", 409);
+  const d = parseDate(date);
+  if (!d) throw new AppointmentError("วันที่ไม่ถูกต้อง");
+  const base = { appoint_date: d, time_mode: current.time_mode, slot_id: current.slot_id, time_start: current.time_start.slice(0, 5) } as AppointmentInput;
+  if (current.time_mode === "slot") {
+    const schedule = await loadClinicSchedule(d, d);
+    const slots = withAllDay(schedule.hours[weekdayOf(d)] ?? []);
+    if (!slots.length) throw new AppointmentError("วันนั้นคลินิกไม่มีช่วงเวลา เลือกวันอื่น");
+    if (!slots.some((x) => x.slot_id === current.slot_id)) base.slot_id = slots[0].slot_id;
+  }
+  return updateAppointment(id, base, staffId, now);
 }
 
 /**
@@ -1471,7 +1494,7 @@ export async function setLineFollow(userId: string, following: boolean) {
 export interface CameVisit { date: string; dx: string | null }
 export async function cameOtherDays(rows: { id: string; hn: string | null; appoint_date: string; status: string; created_at?: string | null }[]): Promise<Map<string, CameVisit>> {
   const out = new Map<string, CameVisit>();
-  const miss = rows.filter((r) => r.status === "no_show" && r.hn?.trim());
+  const miss = rows.filter((r) => (r.status === "no_show" || OPEN_STATUSES.includes(r.status as Appointment["status"])) && r.hn?.trim());
   if (!miss.length) return out;
   const norm = (h: string) => h.trim().replace(/^0+/, "");
   const hns = [...new Set(miss.map((r) => r.hn!.trim()))];

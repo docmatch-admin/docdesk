@@ -4,7 +4,7 @@ import { dmy } from "@/lib/date-format";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  DELIVERY_LABEL, deliveryState, STATUS_LABEL, statusText, thaiShortDate, timeShort,
+  bangkokToday, DELIVERY_LABEL, deliveryState, STATUS_LABEL, statusText, thaiShortDate, timeShort,
   type Appointment, type DeliveryState,
 } from "@/lib/appointment-rules";
 import { supabaseBrowser } from "@/lib/supabase/browser";
@@ -17,6 +17,7 @@ import { shortHn } from "./new-appointment";
 import { NewAppointment } from "./new-appointment";
 import { AppointmentsMobile } from "./appointments-mobile";
 import { AttendancePanel } from "./attendance-panel";
+import { MissedReschedule } from "./missed-reschedule";
 import { LabPager } from "../lab-results/lab-results-client";
 
 type Row = Appointment & { came_on?: string | null; came_dx?: string | null; channel: ChannelType | null; chat_name: string | null; series_total: number | null; reschedule_request?: { date: string; time_start: string; time_end: string } | null };
@@ -104,6 +105,10 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
 
   // แผงสรุปโหลดใหม่ตามรายการ (ติ๊กโทรแล้ว คนไข้มาแล้ว ฯลฯ)
   const [reloadKey, setReloadKey] = useState(0);
+  // แถวที่เพิ่งติ๊กโทรแล้วในมุมมองคิว (ขาดนัด/ต้องโทร) อยู่ที่เดิมจนกว่าจะเปลี่ยนตัวกรอง/หน้า ไม่หายและไม่เด้งกลับหน้าแรก
+  const rowsRef = useRef<Row[]>([]);
+  const keptRef = useRef(new Map<string, { row: Row; index: number }>());
+  useEffect(() => { rowsRef.current = rows; }, [rows]);
   const load = useCallback(async () => {
     // ส่งตัวกรองทั้งหมดเสมอ badge ของแท็บทั้งหมดจะตรงกับที่เห็นเมื่อกดเข้าไป (q/วัน/สถานะ มีผลเฉพาะแท็บทั้งหมด)
     const p = new URLSearchParams({ tab });
@@ -115,11 +120,22 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
     if (to) p.set("to", to);
     if (tab === "all" && queue) p.set("queue", queue);
     p.set("page", String(page));
-    setLoading(true);
+    // โหลดซ้ำเงียบๆ เมื่อมีรายการอยู่แล้ว (ไม่ให้ตารางกะพริบ/เลื่อนหาย)
+    if (!rowsRef.current.length) setLoading(true);
     const res = await fetch(`/api/appointments?${p}`).finally(() => setLoading(false));
     if (!res.ok) return;
     const j = await res.json();
-    setRows(j.rows as Row[]);
+    let list = j.rows as Row[];
+    if (keptRef.current.size) {
+      list = [...list];
+      const at = new Map(list.map((r, i) => [r.id, i]));
+      for (const [id, k] of keptRef.current) {
+        const i = at.get(id);
+        if (i === undefined) list.splice(Math.min(k.index, list.length), 0, k.row);
+        else list[i] = { ...list[i], called_at: list[i].called_at ?? k.row.called_at };
+      }
+    }
+    setRows(list);
     setCounts(j.counts);
     if (j.tabCounts) setTabCounts(j.tabCounts);
     setTotal(j.total ?? 0);
@@ -129,6 +145,7 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
   }, [tab, q, from, to, purpose, status, withCancelled, queue, page]);
   // เปลี่ยนแท็บ/ตัวกรอง → กลับหน้า 1
   useEffect(() => { setPage(1); }, [tab, q, from, to, purpose, status, withCancelled, queue]);
+  useEffect(() => { keptRef.current.clear(); }, [tab, q, from, to, purpose, status, withCancelled, queue, page]);
 
   const queueOn = tab === "all" && !!queue;
   const filtered = !!purpose || (tab === "all" && (!!q.trim() || !!from || !!to || !!status || withCancelled || !!queue));
@@ -150,8 +167,24 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
     () => load());
 
   async function patch(id: string, body: unknown) {
+    const called = (body as { called?: boolean }).called;
+    if (typeof called === "boolean") {
+      // อัปเดตในหน้าทันที (ไม่รอโหลดใหม่) และเก็บแถวไว้ที่เดิมในมุมมองคิว
+      const at = rows.findIndex((r) => r.id === id);
+      if (at >= 0) {
+        const next = { ...rows[at], called_at: called ? new Date().toISOString() : null };
+        if (queue) keptRef.current.set(id, { row: next, index: at });
+        setRows((rs) => rs.map((r) => (r.id === id ? next : r)));
+      }
+    }
     const res = await fetch(`/api/appointments/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (!res.ok) flash((await res.json().catch(() => ({}))).error ?? "บันทึกไม่สำเร็จ");
+    if (!res.ok) { keptRef.current.delete(id); flash((await res.json().catch(() => ({}))).error ?? "บันทึกไม่สำเร็จ"); }
+    load();
+  }
+  /** เลื่อนนัดจากรายการขาดนัดแล้ว: แถวออกจากคิวจริง (ไม่เก็บไว้) */
+  function movedMissed(id: string, message: string) {
+    keptRef.current.delete(id);
+    flash(message);
     load();
   }
 
@@ -249,7 +282,7 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
                   const state = deliveryState(r);
                   const open = state !== "closed";
                   return (
-                    <tr key={r.id} className={`appt-row ${open ? "" : "appt-closed"} ${r.status === "cancelled" ? "appt-cancelled" : ""} ${r.status === "attended" ? "appt-attended" : ""} ${openId === r.id ? "selected" : ""}`}
+                    <tr key={r.id} className={`appt-row ${open ? "" : "appt-closed"} ${r.status === "cancelled" ? "appt-cancelled" : ""} ${r.status === "attended" ? "appt-attended" : ""} ${openId === r.id ? "selected" : ""} ${queue && keptRef.current.has(r.id) ? "appt-row-kept" : ""}`}
                       onClick={() => setOpenId(r.id)} tabIndex={0} aria-label={`ดูรายละเอียดนัด ${r.patient_name}`}
                       onKeyDown={(e) => { if (e.key === "Enter") setOpenId(r.id); }}>
                       <td className="appt-no-cell">{i + 1}</td>
@@ -270,7 +303,8 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
                       <td>
                         {r.status === "attended" && r.arrived_time
                           ? <span className="appt-state confirmed">มาแล้ว {r.arrived_time}</span>
-                          : <>{r.came_on && <span className="appt-came" title={r.came_dx ?? undefined}>มาคลินิก {dmy(r.came_on)}{r.came_dx ? ` · ${r.came_dx}` : ""}</span>}<span className={state === "closed" ? `appt-state closed status-${r.status}` : STATE_CLASS[state]} title={r.last_send_error ?? undefined}>{state === "closed" ? statusText(r) : r.reschedule_request ? `ขอเลื่อน → ${thaiShortDate(r.reschedule_request.date).replace(/ \d{2}$/, "")} ${r.reschedule_request.time_start}` : DELIVERY_LABEL[state]}</span></>}
+                          : <>{r.came_on && <span className="appt-came" title={r.came_dx ?? undefined}>{r.came_on < r.appoint_date ? "มาก่อนนัด" : "มาคลินิก"} {dmy(r.came_on)}{r.came_dx ? ` · ${r.came_dx}` : ""}</span>}<span className={state === "closed" ? `appt-state closed status-${r.status}` : STATE_CLASS[state]} title={r.last_send_error ?? undefined}>{state === "closed" ? statusText(r) : r.reschedule_request ? `ขอเลื่อน → ${thaiShortDate(r.reschedule_request.date).replace(/ \d{2}$/, "")} ${r.reschedule_request.time_start}` : DELIVERY_LABEL[state]}</span></>}
+                        {r.status === "no_show" && <MissedReschedule id={r.id} name={r.patient_name} today={bangkokToday()} onDone={movedMissed} />}
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <input type="checkbox" aria-label={`โทรหา ${r.patient_name} แล้ว`} checked={!!r.called_at} disabled={!open && r.status !== "no_show"}
@@ -289,7 +323,7 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
             onPage={(p) => { setPage(p); window.scrollTo({ top: 0 }); }} />
         )}
       </section>
-      <AttendancePanel reloadKey={reloadKey} onShowMissed={() => openQueue("noshow")} onOpen={setOpenId} />
+      <AttendancePanel reloadKey={reloadKey} onShowMissed={() => openQueue("noshow")} onOpen={setOpenId} onMoved={movedMissed} />
       </div>
       {openId && (
         <AppointmentDrawer id={openId} canOpenChat={canOpenChat} isAdmin={isAdmin} onClose={() => setOpenId(null)}
