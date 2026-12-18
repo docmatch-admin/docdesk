@@ -3,7 +3,7 @@
 // ดึง ovst_list ไม่ได้ (iService ล่ม) → ห้ามตัดสิน no_show ลองใหม่รอบถัดไปจนสำเร็จ (ย้อนหลังสูงสุด 7 วัน)
 // deploy: supabase functions deploy mark-attendance --no-verify-jwt (ตรวจ x-cron-secret กับ Vault ผ่าน verify_cron_secret)
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { bangkokToday, listPatient, normalizeName, samePhone, visitsOn, type Visit } from "../_shared/iservice.ts";
+import { bangkokToday, listPatient, normalizeName, samePhone, visitsBetween, visitsOn, type Visit } from "../_shared/iservice.ts";
 import { saveVisits } from "../_shared/his-cache.ts";
 import { normHn } from "../_shared/attendance-match.ts";
 
@@ -100,5 +100,29 @@ Deno.serve(async (req) => {
     results.push(await decideDate(db, date, due, visits));
     await db.from("attendance_runs").upsert({ visit_date: date, attempts, done_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() }, { onConflict: "visit_date" });
   }
-  return json({ today, processed: results });
+  const rechecked = await recheckNoShows(db, today).catch((e) => ({ error: e instanceof Error ? e.message.slice(0, 200) : String(e) }));
+  return json({ today, processed: results, rechecked });
 });
+
+/**
+ * ตรวจซ้ำ "ไม่มาตามนัด" ย้อนหลัง 7 วัน: ถ้าตอนนี้ iService มี visit ของ HN นั้นในวันนัดแล้ว (ลงทะเบียน/บันทึกทีหลัง หรือรอบก่อนดึงไม่ครบ)
+ * → เปลี่ยนเป็นมาตามนัด · ดูเฉพาะ visit วันนัดเท่านั้น (ไม่ใช่มาวันอื่น)
+ */
+async function recheckNoShows(db: SupabaseClient, today: string) {
+  const from = addDays(today, -LOOKBACK_DAYS), to = addDays(today, -1);
+  const { data } = await db.from("appointments").select("id, hn, appoint_date").eq("status", "no_show").gte("appoint_date", from).lte("appoint_date", to).not("hn", "is", null);
+  const rows = (data ?? []) as { id: string; hn: string; appoint_date: string }[];
+  if (!rows.length) return { checked: 0, fixed: 0 };
+  const visits = await visitsBetween(rows.map((r) => r.appoint_date).sort()[0], to);
+  await saveVisits(db, visits);
+  const came = new Set(visits.map((v) => `${normHn(v.hn)}|${v.date}`));
+  let fixed = 0;
+  for (const r of rows) {
+    if (!came.has(`${normHn(r.hn)}|${r.appoint_date}`)) continue;
+    const { data: up } = await db.from("appointments").update({ status: "attended", updated_at: new Date().toISOString() }).eq("id", r.id).eq("status", "no_show").select("id");
+    if (!up?.length) continue;
+    await db.from("appointment_events").insert({ appointment_id: r.id, kind: "attended", actor: "system", detail: { source: "ovst_list", recheck: true, reason: "พบ visit วันนัดในการตรวจซ้ำ" } });
+    fixed++;
+  }
+  return { checked: rows.length, fixed };
+}
