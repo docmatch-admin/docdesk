@@ -2834,3 +2834,11 @@ button.lab-card { cursor: pointer; }
 .lab-vals-row .r.lv-hi { color: var(--lv-hi); }
 .lab-vals-row .r.lv-lo { color: var(--lv-lo); }
 .lv-advice { font-size: 12px; font-weight: 600; color: var(--lv-vh); margin-left: 4px; }
+/* วัคซีนใน visit (สมุดรายคนฝั่งเจ้าหน้าที่) */
+.hb-vax { border-top: 1px solid var(--line); }
+.hb-visit-head + .hb-vax { border-top: 0; }
+.hb-vax-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+.hb-vax-head .lab-chip { margin-left: auto; }
+.hb-vax-row { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.hb-vax-row .one { flex: 1; min-width: 0; }
+.hb-vax-row { cursor: default; padding-left: 44px; padding-right: 12px; }

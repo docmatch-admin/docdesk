@@ -262,7 +262,7 @@ export function adherence(meds: MedLite[], logs: DayLog[], today: string, clock:
 // ---------------------------------------------------------------------------
 export type HbStaffTab = "wait" | "vaccine" | "self" | "all";
 export const HB_STAFF_TABS: { key: HbStaffTab; label: string }[] = [
-  { key: "wait", label: "รอบันทึกยา" }, { key: "vaccine", label: "วัคซีนอัตโนมัติ" }, { key: "self", label: "บันทึกเอง (ไม่มี HN)" }, { key: "all", label: "คนไข้ทั้งหมด" },
+  { key: "wait", label: "รอบันทึกยา" }, { key: "vaccine", label: "รอบันทึกวัคซีน" }, { key: "self", label: "บันทึกเอง (ไม่มี HN)" }, { key: "all", label: "คนไข้ทั้งหมด" },
 ];
 export const parseHbTab = (v: unknown): HbStaffTab => (HB_STAFF_TABS.some((t) => t.key === v) ? (v as HbStaffTab) : "wait");
 export const HB_PAGE_SIZE = 12;
@@ -304,3 +304,12 @@ export function normalizeVaccineCodes(v: unknown): VaccineCode[] {
   return out.slice(0, 200);
 }
 
+
+/** รายการในใบสั่งยาเป็นวัคซีนไหม: รหัสในตั้งค่า หรือชื่อมีคำว่า VACCINE/วัคซีน */
+export const VACCINE_NAME = /vaccin|วัคซีน/i;
+export const isVaccineLine = (icode: string, name: string, codes: VaccineCode[]) => codes.some((c) => c.icode === icode) || VACCINE_NAME.test(name);
+/** ชื่อวัคซีนที่เติมให้: ชื่อในตั้งค่ารหัส (ถ้ามี) ไม่งั้นชื่อในใบสั่งยา */
+export const vaccineNameFor = (icode: string, name: string, codes: VaccineCode[]) => codes.find((c) => c.icode === icode)?.name ?? name;
+export type VaxReview = { status: "recorded" | "none"; count: number } | null;
+export const vaxReviewLabel = (r: VaxReview) => (!r ? "รอบันทึกวัคซีน" : r.status === "none" ? "ไม่บันทึกวัคซีน" : `บันทึกแล้ว ${r.count} เข็ม`);
+export const vaxReviewClass = (r: VaxReview) => (!r ? "wait" : r.status === "none" ? "" : "ok");

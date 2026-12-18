@@ -6,18 +6,18 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "../../icons";
 import { levelArrow, levelTone, shortHn, splitLevelLabel, type Thresholds } from "@/lib/health-book-rules";
 import {
-  addDays, autoDays, daysNote, decodeUsageCode, endDateOf, guessPlan, joinMethod, MEAL_OPTIONS, METHODS, reviewClass, reviewLabel, splitMethod,
+  addDays, autoDays, daysNote, decodeUsageCode, endDateOf, guessPlan, joinMethod, MEAL_OPTIONS, METHODS, reviewClass, reviewLabel, splitMethod, vaxReviewClass, vaxReviewLabel,
   thDateFull, thDateShort, TIME_PRESETS, usageText, whenShort, type Plan as RxPlan,
 } from "@/lib/health-book-staff-rules";
 import { LabValuesModal } from "./lab-values-modal";
-import type { BookMed, BookVaccine, BookVisit, BookVital, PatientBook, VisitDrugLine } from "@/lib/health-book-staff";
+import type { BookMed, BookVaccine, BookVisit, BookVisitVax, BookVital, PatientBook, VisitDrugLine } from "@/lib/health-book-staff";
 
 /** วิธีใช้ในฟอร์ม: + จำนวนวัน (ข้อความ) · auto = จำนวนวันคำนวณเอง · code = รหัสวิธีใช้ที่พิมพ์อยู่ · from = มาจากไหน */
 type Plan = RxPlan & { days: string; auto: boolean; code: string; from: "preset" | "iservice" | null };
 type Modal =
   | { kind: "visit"; visit: BookVisit; queue: VisitDrugLine[]; i: number; plan: Plan }
   | { kind: "med"; med: BookMed | null; name: string; start: string; plan: Plan }
-  | { kind: "vaccine"; v: BookVaccine | null; name: string; doseNo: string; doseTotal: string; givenOn: string; nextDue: string };
+  | { kind: "vaccine"; v: BookVaccine | null; from?: { vn: string; icode: string; drugName: string }; name: string; doseNo: string; doseTotal: string; givenOn: string; nextDue: string };
 
 const RIGHTS_SHORT = (r: string | null) => (r ? r.replace(/\s*\(.*\)$/, "") : null);
 
@@ -105,13 +105,16 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
         <div className="hb-grid">
           <div className="hb-col">
             <section className="card hb-card">
-              <header><h3>ยาจาก visit</h3><span className="muted small">เลือกเฉพาะยาที่จ่ายจริง ระบบไม่เลือกไว้ล่วงหน้า</span></header>
-              {!book.visits.length && <div className="muted small hb-empty">ไม่มี visit ที่มียาใน 30 วันที่ผ่านมา</div>}
+              <header><h3>ยาและวัคซีนจาก visit</h3><span className="muted small">เลือกเฉพาะที่จ่ายจริง ระบบไม่เลือกไว้ล่วงหน้า</span></header>
+              {!book.visits.length && <div className="muted small hb-empty">ไม่มี visit ที่มียาหรือวัคซีนใน 30 วันที่ผ่านมา</div>}
               {book.visits.map((v) => (
                 <VisitBox key={v.vn} v={v} today={today} focused={v.vn === focusVn} picked={picked[v.vn] ?? new Set()} busy={busy}
                   onToggle={(ic) => toggle(v.vn, ic)} onStart={() => startVisit(v)}
                   onNone={() => post({ action: "noMeds", vn: v.vn }).then((ok) => ok && flash("บันทึกแล้ว: ไม่มียาที่ต้องบันทึก"))}
-                  onReopen={() => post({ action: "reopen", vn: v.vn })} />
+                  onReopen={() => post({ action: "reopen", vn: v.vn })}
+                  onVax={(x) => { setErr(null); setModal({ kind: "vaccine", v: null, from: { vn: v.vn, icode: x.icode, drugName: x.drugName }, name: x.name, doseNo: String(x.doseNo), doseTotal: "", givenOn: v.date, nextDue: x.nextDue ?? "" }); }}
+                  onNoVax={() => post({ action: "noVaccines", vn: v.vn }).then((ok) => ok && flash("บันทึกแล้ว: ไม่ต้องบันทึกวัคซีน"))}
+                  onReopenVax={() => post({ action: "reopenVaccines", vn: v.vn })} />
               ))}
             </section>
             <MedsCard meds={book.meds} today={today}
@@ -189,7 +192,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
             <VaccineForm m={modal} busy={busy} err={err} onChange={(next) => setModal(next)} onClose={() => setModal(null)}
               onRemove={modal.v ? async () => { if (await post({ action: "vaccine", id: modal.v!.id, remove: true, name: modal.name, givenOn: modal.givenOn, doseNo: modal.doseNo })) { setModal(null); flash("ลบแล้ว"); } } : undefined}
               onSave={async () => {
-                const body = { action: "vaccine", ...(modal.v ? { id: modal.v.id } : {}), name: modal.name, doseNo: Number(modal.doseNo), doseTotal: modal.doseTotal, givenOn: modal.givenOn, nextDue: modal.nextDue || null };
+                const body = { action: "vaccine", ...(modal.v ? { id: modal.v.id } : {}), ...(modal.from ? { vn: modal.from.vn, icode: modal.from.icode } : {}), name: modal.name, doseNo: Number(modal.doseNo), doseTotal: modal.doseTotal, givenOn: modal.givenOn, nextDue: modal.nextDue || null };
                 if (await post(body)) { setModal(null); flash("บันทึกแล้ว"); }
               }} />
           )}
@@ -214,48 +217,63 @@ function planFor(l: VisitDrugLine, preset?: RxPlan): Plan {
 }
 
 // ---------------------------------------------------------------------------
-function VisitBox({ v, today, focused, picked, busy, onToggle, onStart, onNone, onReopen }: {
+function VisitBox({ v, today, focused, picked, busy, onToggle, onStart, onNone, onReopen, onVax, onNoVax, onReopenVax }: {
   v: BookVisit; today: string; focused: boolean; picked: Set<string>; busy: boolean;
   onToggle: (icode: string) => void; onStart: () => void; onNone: () => void; onReopen: () => void;
+  onVax: (x: BookVisitVax) => void; onNoVax: () => void; onReopenVax: () => void;
 }) {
+  void today;
+  const meds = v.lines.filter((l) => !l.vaccine);
+  const medsOpen = meds.length > 0 && !v.review;
   const head = (
     <div className="hb-visit-head">
       <b>{thDateFull(v.date)}</b>
       <span className="muted small">{[v.doctor, v.diagnosis].filter(Boolean).join(" · ")}</span>
-      <span className={`lab-chip ${reviewClass(v.review)}`}>{v.review ? reviewLabel(v.review) : v.pending ? "รอบันทึกยา" : "ยังไม่ได้บันทึก"}</span>
+      {meds.length > 0 && <span className={`lab-chip ${reviewClass(v.review)}`}>{v.review ? reviewLabel(v.review) : v.pending ? "รอบันทึกยา" : "ยังไม่ได้บันทึก"}</span>}
+      {meds.length > 0 && v.review && <button type="button" className="link-btn small" disabled={busy} onClick={onReopen}>แก้</button>}
       {v.vitals ? <span className="muted small hb-visit-vitals">วัดที่คลินิก: {v.vitals}</span> : null}
     </div>
   );
-  if (v.review) {
-    return (
-      <div className="hb-visit" id={`visit-${v.vn}`} style={focused ? { borderColor: "var(--blue)" } : undefined}>
-        <div className="hb-visit-head">
-          <b>{thDateFull(v.date)}</b>
-          <span className="muted small">{[v.doctor, v.diagnosis].filter(Boolean).join(" · ")}</span>
-          <span className={`lab-chip ${reviewClass(v.review)}`}>{reviewLabel(v.review)}</span>
-          {v.vitals ? <span className="muted small hb-visit-vitals">วัดที่คลินิก: {v.vitals}</span> : null}
-          <button type="button" className="link-btn small" disabled={busy} onClick={onReopen}>แก้</button>
-        </div>
-      </div>
-    );
-  }
   return (
     <div className="hb-visit" id={`visit-${v.vn}`} style={focused ? { borderColor: "var(--blue)" } : undefined}>
       {head}
-      {v.lines.map((l) => {
-        const off = l.vaccine || l.recorded;
-        return (
-          <label key={l.icode} className={`hb-drug ${off ? "off" : ""}`}>
-            <input type="checkbox" disabled={off || busy} checked={l.recorded || picked.has(l.icode)} onChange={() => onToggle(l.icode)} />
-            <span className="one" title={l.name}>{l.name}</span>
-            <span className="muted small">{l.vaccine ? "วัคซีน" : l.recorded ? "บันทึกแล้ว" : qtyText(l)}</span>
-          </label>
-        );
-      })}
-      <div className="hb-visit-foot">
-        <button type="button" className="btn ghost small" disabled={busy} onClick={onNone}>ไม่มียาที่ต้องบันทึก</button>
-        <button type="button" className="btn primary small" disabled={busy || !picked.size} onClick={onStart}>กำหนดวิธีใช้ยา{picked.size ? ` ${picked.size} รายการ` : ""}</button>
-      </div>
+      {medsOpen && (
+        <>
+          {meds.map((l) => (
+            <label key={l.icode} className={`hb-drug ${l.recorded ? "off" : ""}`}>
+              <input type="checkbox" disabled={l.recorded || busy} checked={l.recorded || picked.has(l.icode)} onChange={() => onToggle(l.icode)} />
+              <span className="one" title={l.name}>{l.name}</span>
+              <span className="muted small">{l.recorded ? "บันทึกแล้ว" : qtyText(l)}</span>
+            </label>
+          ))}
+          <div className="hb-visit-foot">
+            <button type="button" className="btn ghost small" disabled={busy} onClick={onNone}>ไม่มียาที่ต้องบันทึก</button>
+            <button type="button" className="btn primary small" disabled={busy || !picked.size} onClick={onStart}>กำหนดวิธีใช้ยา{picked.size ? ` ${picked.size} รายการ` : ""}</button>
+          </div>
+        </>
+      )}
+      {v.vax.length > 0 && (
+        <div className="hb-vax">
+          <div className="hb-vax-head">
+            <span className="small"><b>วัคซีน</b></span>
+            <span className={`lab-chip ${vaxReviewClass(v.vaxReview)}`}>{vaxReviewLabel(v.vaxReview)}</span>
+            {v.vaxReview && <button type="button" className="link-btn small" disabled={busy} onClick={onReopenVax}>แก้</button>}
+          </div>
+          {v.vaxReview?.status !== "none" && v.vax.map((x) => (
+            <div key={x.icode} className="hb-drug hb-vax-row">
+              <span className="one" title={x.drugName}>{x.drugName}</span>
+              {x.recordedId
+                ? <span className="muted small">บันทึกแล้ว</span>
+                : !v.vaxReview && <button type="button" className="btn primary small" disabled={busy} onClick={() => onVax(x)}>บันทึกวัคซีน</button>}
+            </div>
+          ))}
+          {!v.vaxReview && (
+            <div className="hb-visit-foot">
+              <button type="button" className="btn ghost small" disabled={busy} onClick={onNoVax}>ไม่ต้องบันทึกวัคซีน</button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -402,7 +420,8 @@ function VaccineForm({ m, busy, err, onChange, onClose, onSave, onRemove }: { m:
   const num = (v: string) => v.replace(/\D/g, "").slice(0, 2);
   return (
     <form className="hb-modal" role="dialog" aria-modal="true" aria-label={m.v ? "แก้วัคซีน" : "เพิ่มวัคซีน"} onSubmit={(e) => { e.preventDefault(); onSave(); }}>
-      <h2>{m.v ? `แก้วัคซีน · ${m.v.name}` : "เพิ่มวัคซีน"}</h2>
+      <h2>{m.v ? `แก้วัคซีน · ${m.v.name}` : m.from ? "บันทึกวัคซีนจาก visit" : "เพิ่มวัคซีน"}</h2>
+      {m.from && <p className="muted small" style={{ margin: 0 }}>ใน iService: {m.from.drugName} · ตรวจและแก้ได้ทุกช่องก่อนบันทึก</p>}
       <label className="hb-field">ชื่อวัคซีน<input value={m.name} placeholder="เช่น ไข้หวัดใหญ่" maxLength={80} autoFocus={!m.v} onChange={(e) => onChange({ ...m, name: e.target.value })} /></label>
       <div className="hb-two">
         <label className="hb-field">เข็มที่<input inputMode="numeric" value={m.doseNo} onChange={(e) => onChange({ ...m, doseNo: num(e.target.value) })} /></label>

@@ -8,12 +8,12 @@ import { AvatarImg } from "../avatar-img";
 import { RELATION_OF, SelfDrawer } from "./self-drawer";
 import { LabPager } from "../lab-results/lab-results-client";
 import { bangkokToday } from "@/lib/appointment-rules";
-import { HB_PAGE_SIZE, HB_SORT_DEFAULT_DIR, HB_STAFF_TABS, parseHbSort, rowsThatFit, type HbSort, parseHbTab, reviewClass, reviewLabel, thDateShort, whenShort, type HbStaffTab, type VisitReview } from "@/lib/health-book-staff-rules";
+import { HB_PAGE_SIZE, HB_SORT_DEFAULT_DIR, HB_STAFF_TABS, parseHbSort, rowsThatFit, type HbSort, parseHbTab, reviewClass, reviewLabel, thDateShort, vaxReviewClass, vaxReviewLabel, type VaxReview, whenShort, type HbStaffTab, type VisitReview } from "@/lib/health-book-staff-rules";
 import { shortHn } from "@/lib/health-book-rules";
 
-interface Summary { waitToday: number; vaccines7: number; users: number }
+interface Summary { waitToday: number; vaxWaitToday: number; users: number }
 interface WaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; drugs: string[]; review: VisitReview }
-interface VaxRow { id: string; hn: string; name: string; vaccine: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null }
+interface VaxRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; vaccines: string[]; review: VaxReview }
 interface SelfRow { id: string; name: string; relation: string; owner: string | null; avatar: string | null; inChat: boolean; createdAt: string; meds: number; lastUsed: string | null }
 interface AllRow { hn: string; name: string; accounts: number; linkedAt: string; usedAt: string | null; meds: number }
 type Row = WaitRow | VaxRow | SelfRow | AllRow;
@@ -25,7 +25,7 @@ const hhmm = (t: string | null) => (t ?? "").slice(0, 5);
 /** สัดส่วนความกว้างคอลัมน์ต่อแท็บ (table-layout: fixed) ให้ช่องไม่ขยับเมื่อเปลี่ยนหน้า · #, ...คอลัมน์, ปุ่มทำรายการ */
 const COL_WIDTHS: Record<HbStaffTab, number[]> = {
   wait: [4, 22, 11, 16, 22, 13, 12],
-  vaccine: [4, 28, 28, 15, 15, 10],
+  vaccine: [4, 22, 11, 16, 22, 13, 12],
   self: [4, 24, 16, 14, 17, 13, 12],
   all: [4, 22, 10, 22, 10, 14, 10, 8],
 };
@@ -95,7 +95,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
     set("tab", tab); set("page", page > 1 ? String(page) : null); set("q", qd || null);
     set("sort", tab === "all" && sort.by !== "active" ? sort.by : null);
     set("dir", tab === "all" && sort.dir !== HB_SORT_DEFAULT_DIR[sort.by] ? sort.dir : null);
-    set("date", tab === "wait" && date !== today ? date : null);
+    set("date", (tab === "wait" || tab === "vaccine") && date !== today ? date : null);
     if (url.href !== window.location.href) window.history.replaceState(null, "", url);
   }, [tab, page, qd, sort, date, today]);
 
@@ -106,7 +106,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
     abort.current = ctrl;
     setLoading(true);
     const p = new URLSearchParams({ tab, q: qd, page: String(page), size: String(size) });
-    if (tab === "wait") p.set("date", date);
+    if (tab === "wait" || tab === "vaccine") p.set("date", date);
     if (tab === "all") { p.set("sort", sort.by); p.set("dir", sort.dir); }
     const res = await fetch(`/api/health-book/staff?${p}`, { signal: ctrl.signal }).catch(() => null);
     if (ctrl.signal.aborted) return;
@@ -138,7 +138,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
   const pageSize = size ?? HB_PAGE_SIZE;
   const startNo = (page - 1) * pageSize;
   const empty = !loading && !rows.length;
-  const emptyText = failed ? "โหลดไม่สำเร็จ ลองใหม่อีกครั้ง" : rowsTab === "wait" ? (date === today ? "วันนี้ไม่มียาที่รอบันทึก" : "ไม่มี visit ที่มียาในวันนี้") : "ไม่มีรายการ";
+  const emptyText = failed ? "โหลดไม่สำเร็จ ลองใหม่อีกครั้ง" : rowsTab === "wait" ? (date === today ? "วันนี้ไม่มียาที่รอบันทึก" : "ไม่มี visit ที่มียาในวันนี้") : rowsTab === "vaccine" ? (date === today ? "วันนี้ไม่มีวัคซีนที่รอบันทึก" : "ไม่มี visit ที่มีวัคซีนในวันนี้") : "ไม่มีรายการ";
 
   return (
     <div className="page lab-page hb-list">
@@ -151,7 +151,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
         <div className="lab-m-tabs" role="tablist" aria-label="กรองสมุดสุขภาพ">
           {HB_STAFF_TABS.map((t) => (
             <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={tab === t.key ? "on" : ""} onClick={() => pick(t.key)}>
-              {t.label}{t.key === "wait" && summary?.waitToday ? ` ${summary.waitToday}` : ""}
+              {t.label}{t.key === "wait" && summary?.waitToday ? ` ${summary.waitToday}` : t.key === "vaccine" && summary?.vaxWaitToday ? ` ${summary.vaxWaitToday}` : ""}
             </button>
           ))}
         </div>
@@ -169,15 +169,15 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
       <div className="lab-head">
         <div>
           <h1>สมุดสุขภาพ</h1>
-          <p className="muted small">ยาที่บันทึกจะแสดงในสมุดของคนไข้ทาง LINE ทันที · แสดงเฉพาะคนไข้ที่ผูก LINE แล้ว</p>
+          <p className="muted small">ยาและวัคซีนที่บันทึกจะแสดงในสมุดของคนไข้ทาง LINE ทันที · แสดงเฉพาะคนไข้ที่ผูก LINE แล้ว</p>
         </div>
       </div>
       <div className="lab-cards">
         <button type="button" className={`card lab-card warn ${tab === "wait" && date === today ? "on" : ""}`} onClick={() => { setDate(today); pick("wait"); }}>
           <span className="muted small">รอบันทึกยา วันนี้</span><b>{summary?.waitToday ?? "–"}</b>
         </button>
-        <button type="button" className={`card lab-card ${tab === "vaccine" ? "on" : ""}`} onClick={() => pick("vaccine")}>
-          <span className="muted small">วัคซีนดึงอัตโนมัติ 7 วัน</span><b>{summary?.vaccines7 ?? "–"}</b>
+        <button type="button" className={`card lab-card warn ${tab === "vaccine" && date === today ? "on" : ""}`} onClick={() => { setDate(today); pick("vaccine"); }}>
+          <span className="muted small">รอบันทึกวัคซีน วันนี้</span><b>{summary?.vaxWaitToday ?? "–"}</b>
         </button>
         <div className="card lab-card"><span className="muted small">คนไข้ใช้สมุด</span><b>{summary ? summary.users.toLocaleString("th-TH") : "–"}</b></div>
       </div>
@@ -189,7 +189,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
         </div>
         <div className="lab-filters">
           <label className="search-box lab-search"><Icon name="search" size={16} /><input type="search" aria-label="ค้นชื่อ / HN" placeholder="ค้นชื่อ / HN" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-          {tab === "wait" && <label className="lab-date">วันที่<input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value || today)} /></label>}
+          {(tab === "wait" || tab === "vaccine") && <label className="lab-date">วันที่<input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value || today)} /></label>}
         </div>
       </div>
       <section ref={listRef} className={`card lab-results-list ${loading && rows.length ? "lab-loading" : ""}`} aria-busy={loading}>
@@ -214,7 +214,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
 function Head({ tab, sort, onSort }: { tab: HbStaffTab; sort: { by: HbSort; dir: "asc" | "desc" }; onSort: (by: HbSort) => void }) {
   const cols: Record<HbStaffTab, (string | [string, HbSort])[]> = {
     wait: ["คนไข้", "มาตรวจ", "แพทย์", "ยาใน iService", "สมุด"],
-    vaccine: ["คนไข้", "วัคซีน", "วันที่ฉีด", "เข็มถัดไป"],
+    vaccine: ["คนไข้", "มาตรวจ", "แพทย์", "วัคซีนใน iService", "สมุด"],
     self: ["บัญชี LINE", "สมุดของ", "ยาในสมุด", "ใช้สมุดล่าสุด", "เริ่มใช้"],
     all: [["คนไข้", "name"], ["HN", "hn"], "บัญชี LINE", "ยาในสมุด", ["ใช้สมุดล่าสุด", "active"], ["ผูก LINE", "linked"]],
   };
@@ -238,7 +238,6 @@ function Head({ tab, sort, onSort }: { tab: HbStaffTab; sort: { by: HbSort; dir:
   );
 }
 
-const doseText = (r: VaxRow) => `เข็ม ${r.doseNo}${r.doseTotal ? ` จาก ${r.doseTotal}` : ""}`;
 
 function DeskRow({ r, tab, no, today, onOpen, onSelf }: { r: Row; tab: HbStaffTab; no: number; today: string; onOpen: (hn: string, vn?: string) => void; onSelf: (id: string) => void }) {
   const who = (name: string, hn?: string) => (
@@ -266,13 +265,16 @@ function DeskRow({ r, tab, no, today, onOpen, onSelf }: { r: Row; tab: HbStaffTa
   if (tab === "vaccine") {
     const v = r as VaxRow;
     return (
-      <tr className="lab-click" onClick={() => onOpen(v.hn)}>
+      <tr className="lab-click" onClick={() => onOpen(v.hn, v.vn)}>
         <td className="lab-no-col lab-no">{no}</td>
         {who(v.name, v.hn)}
-        <td data-label="วัคซีน">{v.vaccine} <span className="muted small">{doseText(v)}</span></td>
-        <td data-label="วันที่ฉีด">{thDateShort(v.givenOn, today)}</td>
-        <td data-label="เข็มถัดไป">{v.nextDue ? thDateShort(v.nextDue, today) : <span className="muted">–</span>}</td>
-        <td className="lab-pdf-col" onClick={(e) => e.stopPropagation()}><button type="button" className="btn ghost small" onClick={() => onOpen(v.hn)}>เปิดสมุด</button></td>
+        <td data-label="มาตรวจ" className="nowrap">{thDateShort(v.date, today)} {hhmm(v.time)}</td>
+        <td data-label="แพทย์">{v.doctor ?? "–"}</td>
+        <td data-label="วัคซีนใน iService" className="hb-drugs" title={v.vaccines.join(", ")}>{v.vaccines.join(", ")}</td>
+        <td data-label="สมุด"><span className={`lab-chip ${vaxReviewClass(v.review)}`}>{vaxReviewLabel(v.review)}</span></td>
+        <td className="lab-pdf-col" onClick={(e) => e.stopPropagation()}>
+          <button type="button" className={`btn small ${v.review ? "ghost" : "primary"}`} onClick={() => onOpen(v.hn, v.vn)}>{v.review ? "แก้" : "บันทึกวัคซีน"}</button>
+        </td>
       </tr>
     );
   }
@@ -325,16 +327,18 @@ function MobileItem({ r, tab, no, today, onOpen, onSelf }: { r: Row; tab: HbStaf
   const v = tab === "vaccine" ? (r as VaxRow) : null;
   const a = tab === "all" ? (r as AllRow) : null;
   return (
-    <div className="lab-m-item" onClick={() => onOpen(hn, w?.vn)}>
+    <div className="lab-m-item" onClick={() => onOpen(hn, w?.vn ?? v?.vn)}>
       <div className="lab-m-top">
         <span className="lab-m-name"><span className="lab-no">{no}.</span> {name}<span className="muted"> · HN {shortHn(hn)}</span></span>
-        <span className="lab-m-date">{w ? `${thDateShort(w.date, today)} ${hhmm(w.time)}` : v ? thDateShort(v.givenOn, today) : a ? `${a.accounts} บัญชี` : ""}</span>
+        <span className="lab-m-date">{w ? `${thDateShort(w.date, today)} ${hhmm(w.time)}` : v ? `${thDateShort(v.date, today)} ${hhmm(v.time)}` : a ? `${a.accounts} บัญชี` : ""}</span>
       </div>
       <div className="lab-m-meta">
         {w && <span className={`lab-chip ${reviewClass(w.review)}`}>{reviewLabel(w.review)}</span>}
-        <span className="muted hb-one">{w ? w.drugs.join(", ") : v ? `${v.vaccine} ${doseText(v)}` : a ? (a.meds ? `ยาในสมุด ${a.meds} รายการ` : "ยังไม่มียาในสมุด") : ""}</span>
+        {v && <span className={`lab-chip ${vaxReviewClass(v.review)}`}>{vaxReviewLabel(v.review)}</span>}
+        <span className="muted hb-one">{w ? w.drugs.join(", ") : v ? v.vaccines.join(", ") : a ? (a.meds ? `ยาในสมุด ${a.meds} รายการ` : "ยังไม่มียาในสมุด") : ""}</span>
       </div>
       {w && <button type="button" className="lab-m-btn" onClick={(e) => { e.stopPropagation(); onOpen(hn, w.vn); }}>{w.review ? "แก้" : "บันทึกยา"}</button>}
+      {v && <button type="button" className="lab-m-btn" onClick={(e) => { e.stopPropagation(); onOpen(hn, v.vn); }}>{v.review ? "แก้" : "บันทึกวัคซีน"}</button>}
     </div>
   );
 }
