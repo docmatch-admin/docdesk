@@ -10,6 +10,7 @@ import {
   thDateFull, thDateShort, TIME_PRESETS, usageText, whenShort, type Plan as RxPlan,
 } from "@/lib/health-book-staff-rules";
 import { LabValuesModal } from "./lab-values-modal";
+import { VisitHistoryBlock } from "../../inbox/visit-history";
 import type { BookMed, BookVaccine, BookVisit, BookVisitVax, BookVital, PatientBook, VisitDrugLine } from "@/lib/health-book-staff";
 
 /** วิธีใช้ในฟอร์ม: + จำนวนวัน (ข้อความ) · auto = จำนวนวันคำนวณเอง · code = รหัสวิธีใช้ที่พิมพ์อยู่ · from = มาจากไหน */
@@ -120,6 +121,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
             <MedsCard meds={book.meds} today={today} onCloseAsk={(id) => post({ action: "closeAsk", id }).then((ok) => ok && flash("ปิดคำขอแล้ว"))}
               onAdd={() => { setErr(null); setModal({ kind: "med", med: null, name: "", start: today, plan: { dose: "1 เม็ด", method: "รับประทาน", meal: "after", times: [], prn: false, altDay: false, note: "", days: "", auto: false, code: "", from: null } }); }}
               onEdit={(m) => { setErr(null); setModal({ kind: "med", med: m, name: m.name, start: m.start, plan: { dose: m.dose ?? "", method: m.method ?? "รับประทาน", meal: m.meal, times: m.times, prn: m.prn, altDay: m.altDay, note: m.note ?? "", days: m.end ? String(daysBetween(m.start, m.end)) : "", auto: false, code: "", from: null } }); }} />
+            <section className="card hb-card hb-history"><VisitHistoryBlock history={book.history} blurred={false} /></section>
           </div>
           <div className="hb-col">
             <VitalsCard vitals={book.vitals} t={book.thresholds} today={today} adherencePct={book.adherence.pct} missed={book.adherence.missed} />

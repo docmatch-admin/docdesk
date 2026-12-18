@@ -341,7 +341,11 @@ test("วัคซีนเชื่อมกับนัดชุดวัค�
     { id: "d3", hn: "000005077", series_id: "s1", series_seq: 3, series_label: "เข็ม 3", appoint_date: "2026-12-23", status: "scheduled", series_done: false, purpose_text: "วัคซีน" },
   );
   const b = await S.patientBook("5077", NOW);
-  assert.deepEqual(b.vaccines.map((v) => [v.name, v.doseNo, v.doseTotal, v.givenOn, v.nextDue, !!v.fromAppt]), [["พิษสุนัขบ้า", 1, 3, "2026-12-16", "2026-12-19", true]]);
+  assert.deepEqual(b.vaccines.map((v) => [v.name, v.doseNo, v.doseTotal, v.givenOn, v.nextDue, !!v.fromAppt]), [
+    ["พิษสุนัขบ้า", 2, null, "2026-12-17", null, true],
+    ["พิษสุนัขบ้า", 1, 3, "2026-12-16", "2026-12-19", true],
+  ], "เข็มจากนัด + เข็มที่จ่ายใน iService (17/12) · ประวัติครบ");
+  assert.equal(b.history.total, 2, "ประวัติการมาทั้งหมดเหมือนแผงแชท");
   assert.equal(b.visits.find((v) => v.vn === "V3").vaxReview.auto, true, "V3 (16/12) มีในนัดแล้ว");
   assert.equal(b.visits.find((v) => v.vn === "V1").vax[0].doseNo, 2, "visit 17/12 เดาเป็นเข็ม 2 จากนัด");
   const r = await S.listBook({ tab: "vaccine" }, NOW);
@@ -349,7 +353,7 @@ test("วัคซีนเชื่อมกับนัดชุดวัค�
   assert.equal(r.rows.find((x) => x.vn === "V1").review, null);
   // สมุดคนไข้ (LINE)
   const home = await P.homeData("U1", "hn:000005077", NOW);
-  assert.deepEqual(home.vaccine, { name: "พิษสุนัขบ้า", doseNo: 2, due: "2026-12-19" });
+  assert.deepEqual(home.vaccine, { name: "พิษสุนัขบ้า", doseNo: 3, due: "2026-12-19" }, "ฉีดแล้ว 2 เข็ม (นัด + iService) เข็มถัดไปคือ 3");
 });
 
 test("หน้ายาคนไข้: ยาจาก visit ล่าสุด · รู้วิธีกิน (iService) เปิดเตือนได้เลย · ยาฆ่าเชื้อขึ้น รับประทานจนหมด · ไม่รู้ = ขอเจ้าหน้าที่", async () => {

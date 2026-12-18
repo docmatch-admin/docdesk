@@ -19,6 +19,13 @@ export async function visitHistoryOf(conversationId: string, limit = 20): Promis
   const contact = (Array.isArray(conv?.contacts) ? conv?.contacts[0] : conv?.contacts) as { hn?: string | null } | null;
   const preferred = contact?.hn ?? null;
   const main = links.find((l) => preferred && sameHn(l.hn, preferred)) ?? links.find((l) => l.role === "patient") ?? links[0];
+  return visitHistoryOfHn(main.hn, limit);
+}
+
+/** ประวัติการมาตรวจของ HN (ใหม่สุดก่อน) พร้อมยาที่ได้แต่ละครั้ง · ใช้ทั้งแผงแชทและสมุดสุขภาพ */
+export async function visitHistoryOfHn(hn: string, limit = 20): Promise<VisitHistory> {
+  const db = supabaseAdmin();
+  const main = { hn };
   const { data, count } = await db.from("his_visit_cache")
     .select("vn, hn, visit_date, visit_time, doctor_name, rights, diagnosis, age_y", { count: "exact" })
     .in("hn", hnVariants(main.hn))

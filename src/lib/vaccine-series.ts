@@ -2,6 +2,7 @@
 // ไม่ต้องบันทึกซ้ำ · ระบบนัดเป็นตัวส่งเตือน LINE ตามเดิม
 import { supabaseAdmin } from "./supabase/admin";
 import { hnVariants } from "./patient-link-store";
+import { isVaccineLine, normalizeVaccineCodes, vaccineNameFor } from "./health-book-staff-rules";
 
 export const CLINIC_PLACE = "แฮปปี้เวลล์ คลินิกเวชกรรม";
 const OPEN = new Set(["scheduled", "confirmed", "reschedule_requested"]);
@@ -10,7 +11,7 @@ const VACCINE_WORD = /วัคซีน|vaccin/i;
 export interface SeriesDose { apptId: string; seq: number; label: string; date: string; given: boolean; open: boolean }
 export interface VaccineSeries { seriesId: string; name: string; total: number; doses: SeriesDose[]; next: SeriesDose | null }
 /** แถวในรูปแบบวัคซีนของสมุด (เข็มที่ฉีดแล้ว) · id ขึ้นต้น appt: = มาจากนัด แก้ที่หน้านัดหมาย */
-export interface SeriesVaxRow { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic"; fromAppt: true }
+export interface SeriesVaxRow { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic"; fromAppt: true; fromHis?: boolean }
 
 type ApptRow = { id: string; hn: string | null; series_id: string; series_seq: number | null; series_label: string | null; appoint_date: string; status: string; series_done: boolean | null; purpose_text: string | null };
 
@@ -85,4 +86,53 @@ export async function givenDoseDays(hns: string[]): Promise<Map<string, Set<stri
     out.set(hn, s);
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// วัคซีนจากประวัติการจ่ายยาใน iService (ทุก visit ที่ DocDesk เก็บไว้) · ใช้ให้ประวัติวัคซีนครบแม้ไม่ได้ทำนัดชุด
+// ---------------------------------------------------------------------------
+const GROUPS: [RegExp, string][] = [
+  [/hepatitis\s*b|\bhbv?\b|engerix|euvax|heberbiovac/i, "ตับอักเสบบี"], [/hepatitis\s*a|havrix|avaxim/i, "ตับอักเสบเอ"],
+  [/rabies|verorab|speeda|rabipur|abhayrab/i, "พิษสุนัขบ้า"], [/hpv|gardasil|cervarix/i, "HPV"], [/influenza|\bflu\b|vaxigrip|fluarix|influvac/i, "ไข้หวัดใหญ่"],
+  [/tetanus|\btdap?\b|boostrix|adacel|\btt\b/i, "บาดทะยัก"], [/dengue|qdenga/i, "ไข้เลือดออก"], [/pneumo|prevnar|pneumovax/i, "ปอดอักเสบ"], [/zoster|shingrix/i, "งูสวัด"],
+];
+export const vaccineGroupOf = (drugName: string, fallback: string) => GROUPS.find(([re]) => re.test(drugName))?.[1] ?? fallback;
+
+export async function hisVaccineRows(hn: string): Promise<SeriesVaxRow[]> {
+  const db = supabaseAdmin();
+  const [{ data: vs }, { data: st }] = await Promise.all([
+    db.from("his_visit_cache").select("vn, visit_date").in("hn", hnVariants(hn)).order("visit_date").limit(500),
+    db.from("settings").select("value").eq("key", "health_book_vaccine_codes").maybeSingle(),
+  ]);
+  const visits = (vs ?? []) as { vn: string; visit_date: string }[];
+  if (!visits.length) return [];
+  const codes = normalizeVaccineCodes((st as { value?: unknown } | null)?.value);
+  const dateOf = new Map(visits.map((v) => [v.vn, v.visit_date]));
+  const { data: ls } = await db.from("his_visit_drug_cache").select("vn, icode, drug_name").in("vn", visits.map((v) => v.vn)).limit(2000);
+  const lines = ((ls ?? []) as { vn: string; icode: string; drug_name: string }[]).filter((l) => isVaccineLine(l.icode, l.drug_name, codes));
+  const rows = lines.map((l) => {
+    const name = vaccineGroupOf(l.drug_name, vaccineNameFor(l.icode, l.drug_name.trim(), codes));
+    return { id: `his:${l.vn}:${l.icode}`, name, doseNo: 0, doseTotal: null, givenOn: dateOf.get(l.vn)!, nextDue: null, place: CLINIC_PLACE, source: "clinic" as const, fromAppt: true as const, fromHis: true };
+  }).sort((a, b) => a.givenOn.localeCompare(b.givenOn));
+  return rows;
+}
+
+/** วัคซีนจากคลินิกทั้งหมดของ HN: นัดชุดวัคซีน + ประวัติจ่ายยา (วันเดียวกันนับครั้งเดียว ใช้ข้อมูลนัดก่อน) */
+export async function clinicVaccineRows(hn: string): Promise<SeriesVaxRow[]> {
+  const [series, his] = await Promise.all([
+    vaccineSeriesOf([hn]).then((m) => m.get(hn.replace(/^0+/, "")) ?? []).catch(() => [] as VaccineSeries[]),
+    hisVaccineRows(hn).catch(() => [] as SeriesVaxRow[]),
+  ]);
+  const fromSeries = seriesRows(series);
+  const out = [...fromSeries];
+  for (const h of his) if (!out.some((x) => x.givenOn === h.givenOn)) out.push(h);
+  return out;
+}
+
+/** เติมเลขเข็มให้แถวที่ไม่รู้เข็ม (จากประวัติจ่ายยา): ลำดับตามวันในวัคซีนชื่อเดียวกัน */
+export function numberDoses<T extends { name: string; givenOn: string; doseNo: number }>(list: T[]): T[] {
+  const byName = new Map<string, T[]>();
+  for (const v of [...list].sort((a, b) => a.givenOn.localeCompare(b.givenOn))) (byName.get(v.name) ?? byName.set(v.name, []).get(v.name)!).push(v);
+  for (const vs of byName.values()) vs.forEach((v, i) => { if (!v.doseNo) v.doseNo = Math.max(i + 1, (vs[i - 1]?.doseNo ?? 0) + 1); });
+  return list;
 }

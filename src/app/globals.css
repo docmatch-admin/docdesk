@@ -2841,3 +2841,4 @@ button.lab-card { cursor: pointer; }
 .hb-vax-row { cursor: default; padding-left: 44px; padding-right: 12px; }
 .hb-books { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .hb-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.hb-history .side-block { padding: 0; border: 0; background: none; }
