@@ -4,10 +4,11 @@ import { thaiDateTime } from "@/lib/time-format";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  canRestore, CANCEL_REASON_LABEL, doseGiven, DELIVERY_LABEL, deliveryState, isEditable, STATUS_LABEL, statusText, thaiFullDate, thaiMediumDate as thaiShortDateFull, timePhrase, timeShort,
+  bangkokToday, canRestore, CANCEL_REASON_LABEL, doseGiven, DELIVERY_LABEL, deliveryState, isEditable, STATUS_LABEL, statusText, thaiFullDate, thaiMediumDate as thaiShortDateFull, timePhrase, timeShort,
   type Appointment, type CancelReason,
 } from "@/lib/appointment-rules";
 import { repeatReason } from "@/lib/appointment-repeat";
+import { MissedReschedule } from "./missed-reschedule";
 import { Icon } from "../icons";
 import { AppointmentForm, deliveryText, draftOf, type AppointmentDraft } from "./appointment-form";
 import { LinkedAccounts, type LinkedAccountRow } from "./linked-accounts";
@@ -238,11 +239,12 @@ export function AppointmentDrawer({ id, canOpenChat, isAdmin = false, initialMod
                   {editable && <button type="button" className="btn primary" onClick={() => { setErr(""); setMode("edit"); }}>แก้ไข</button>}
                   {a.status === "attended" && a.hn && !a.series_id && <button type="button" className="btn outline" onClick={startRepeat}>นัดซ้ำ</button>}
                   {editable && <button type="button" className="btn outline danger" onClick={() => { setErr(""); setMode("cancel"); }}>ยกเลิกนัด</button>}
+                  {a.status === "no_show" && <MissedReschedule id={a.id} name={a.patient_name} today={bangkokToday()} className="btn outline" onDone={(_id, m) => onChanged(m)} />}
                   {canRestore(a) && <button type="button" className="btn outline" disabled={busy} onClick={restore}>กู้คืนนัด</button>}
                   {a.status !== "cancelled" && <Link className="btn ghost" href={`/appointments/${a.id}/print?reprint=1`}>พิมพ์ใบนัดซ้ำ</Link>}
                   {canOpenChat && a.conversation_id && <Link className="btn ghost" href={`/inbox?c=${a.conversation_id}`}>ไปที่แชท</Link>}
                 </div>
-                {!editable && a.status !== "cancelled" && <p className="muted small">นัดนี้{STATUS_LABEL[a.status]}แล้ว ดูได้อย่างเดียว</p>}
+                {!editable && a.status !== "cancelled" && <p className="muted small">นัดนี้{STATUS_LABEL[a.status]}แล้ว{a.status === "no_show" ? " เลื่อนวันได้ นอกนั้นดูได้อย่างเดียว" : " ดูได้อย่างเดียว"}</p>}
               </>
             )}
 

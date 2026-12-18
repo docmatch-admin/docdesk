@@ -5,8 +5,6 @@ import { useEffect, useState } from "react";
 import type { AttendanceRange, AttendanceSummary } from "@/lib/attendance-rules";
 import { thaiShortDate } from "@/lib/appointment-rules";
 import { shortHn } from "./new-appointment";
-import { MissedReschedule } from "./missed-reschedule";
-import { bangkokToday } from "@/lib/appointment-rules";
 
 const RANGES: [AttendanceRange, string][] = [["7", "7 วัน"], ["30", "30 วัน"], ["month", "เดือนนี้"]];
 const PREV_LABEL: Record<AttendanceRange, string> = { "7": "7 วันก่อน", "30": "30 วันก่อน", month: "เดือนก่อน" };
@@ -23,13 +21,11 @@ const shortPurpose = (purpose: string, series: string | null) =>
  * แผงสรุปการมาตามนัด (ขวาของตารางนัด · จอแคบอยู่เหนือตาราง)
  * นับเฉพาะวันที่ผ่านแล้ว วันนี้ "รอตัดสิน" เพราะระบบตัดสินมา/ขาดหลัง 21:00
  */
-export function AttendancePanel({ reloadKey, onShowMissed, onOpen, onMoved }: {
+export function AttendancePanel({ reloadKey, onShowMissed, onOpen }: {
   /** เปลี่ยนเมื่อรายการนัดโหลดใหม่ (ติ๊กโทรแล้ว ฯลฯ) */
   reloadKey: number;
   onShowMissed: () => void;
   onOpen: (id: string) => void;
-  /** เลื่อนนัดสำเร็จ: แจ้งหน้ารายการให้โหลดใหม่ */
-  onMoved: (id: string, message: string) => void;
 }) {
   const [range, setRange] = useState<AttendanceRange>("30");
   const [data, setData] = useState<AttendanceSummary | null>(null);
@@ -115,7 +111,6 @@ export function AttendancePanel({ reloadKey, onShowMissed, onOpen, onMoved }: {
                   </button>
                   <div className="att-missed-actions">
                     {m.phone ? <a className="btn ghost small" href={`tel:${m.phone.replace(/\D/g, "")}`}>โทร</a> : <span className="btn ghost small disabled" aria-disabled="true">โทร</span>}
-                    <MissedReschedule id={m.id} name={m.name} today={bangkokToday()} onDone={onMoved} />
                   </div>
                 </div>
               ))}

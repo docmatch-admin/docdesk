@@ -2854,11 +2854,8 @@ button.lab-card { cursor: pointer; }
 
 /* เลื่อนนัดจากรายการขาดนัด */
 .missed-rs { position: relative; display: block; margin-top: 4px; }
-.appt-table .missed-rs .btn { min-height: 26px; padding: 2px 10px; }
 .missed-rs-pop { position: absolute; left: 0; top: calc(100% + 6px); z-index: 40; width: 236px; display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 32px rgba(15, 27, 61, .18); text-align: left; }
 .missed-rs-pop input[type="date"] { width: 100%; }
 .missed-rs-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.att-missed-row .missed-rs { display: inline-block; margin-top: 0; }
-.att-missed-row .missed-rs-pop { left: auto; right: 0; }
-.att-missed-actions { display: flex; gap: 6px; flex: none; }
+.drawer-actions .missed-rs { display: inline-block; margin: 0; }
 .appt-row-kept { background: var(--accent-soft, rgba(74, 99, 224, .08)); }

@@ -6,8 +6,8 @@ import { useEffect, useRef, useState } from "react";
  * ปุ่ม "เลื่อนนัด" ของนัดที่ขาด: เลือกวันใหม่ในป๊อปอัปเล็ก ไม่ต้องเปลี่ยนหน้า
  * บันทึกแล้วนัดกลับเป็นนัดปกติ (ออกจากรายการขาดนัด) และส่งข้อความเปลี่ยนนัดให้คนไข้ตามปกติ
  */
-export function MissedReschedule({ id, name, today, onDone }: {
-  id: string; name: string; today: string; onDone: (id: string, message: string) => void;
+export function MissedReschedule({ id, name, today, onDone, className = "btn ghost small" }: {
+  id: string; name: string; today: string; onDone: (id: string, message: string) => void; className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState("");
@@ -38,7 +38,7 @@ export function MissedReschedule({ id, name, today, onDone }: {
 
   return (
     <span className="missed-rs" ref={box} onClick={(e) => e.stopPropagation()}>
-      <button type="button" className="btn ghost small" aria-expanded={open} onClick={() => { setOpen((v) => !v); setErr(""); }}>เลื่อนนัด</button>
+      <button type="button" className={className} aria-expanded={open} onClick={() => { setOpen((v) => !v); setErr(""); }}>เลื่อนนัด</button>
       {open && (
         <div className="missed-rs-pop" role="dialog" aria-label={`เลื่อนนัด ${name}`}>
           <label className="raw small">วันนัดใหม่
