@@ -260,16 +260,25 @@ export function adherence(meds: MedLite[], logs: DayLog[], today: string, clock:
 // ---------------------------------------------------------------------------
 // หน้ารายการ
 // ---------------------------------------------------------------------------
-export type HbStaffTab = "wait" | "vaccine" | "self" | "all";
+export type HbStaffTab = "wait" | "vaccine" | "users" | "self" | "all";
 export const HB_STAFF_TABS: { key: HbStaffTab; label: string }[] = [
-  { key: "wait", label: "รอบันทึกยา" }, { key: "vaccine", label: "รอบันทึกวัคซีน" }, { key: "self", label: "บันทึกเอง (ไม่มี HN)" }, { key: "all", label: "คนไข้ทั้งหมด" },
+  { key: "wait", label: "รอบันทึกยา" }, { key: "vaccine", label: "รอบันทึกวัคซีน" }, { key: "users", label: "คนที่ใช้สมุด" }, { key: "self", label: "บันทึกเอง (ไม่มี HN)" }, { key: "all", label: "คนไข้ทั้งหมด" },
 ];
 export const parseHbTab = (v: unknown): HbStaffTab => (HB_STAFF_TABS.some((t) => t.key === v) ? (v as HbStaffTab) : "wait");
 export const HB_PAGE_SIZE = 12;
 /** เรียงแท็บคนไข้ทั้งหมด: ใช้สมุดล่าสุด (ค่าเริ่มต้น) · ชื่อ · HN · ผูก LINE */
-export type HbSort = "active" | "name" | "hn" | "linked";
-export const HB_SORT_DEFAULT_DIR: Record<HbSort, "asc" | "desc"> = { active: "desc", name: "asc", hn: "asc", linked: "desc" };
-export const parseHbSort = (v: unknown): HbSort => (v === "name" || v === "hn" || v === "linked" ? v : "active");
+export type HbSort = "active" | "name" | "hn" | "linked" | "date" | "status" | "used";
+export const HB_SORT_DEFAULT_DIR: Record<HbSort, "asc" | "desc"> = { active: "desc", name: "asc", hn: "asc", linked: "desc", date: "desc", status: "asc", used: "desc" };
+/** การเรียงที่แต่ละแท็บรับ · ตัวแรกคือค่าเริ่มต้น (รอบันทึก: วันล่าสุดก่อน · คนที่ใช้สมุด: ใช้ล่าสุดก่อน) */
+export const HB_TAB_SORTS: Record<HbStaffTab, HbSort[]> = {
+  wait: ["date", "name", "status"], vaccine: ["date", "name", "status"], users: ["used", "name"], self: [], all: ["active", "name", "hn", "linked"],
+};
+export const parseHbSort = (v: unknown, tab: HbStaffTab = "all"): HbSort => {
+  const ok = HB_TAB_SORTS[tab];
+  return ok.includes(v as HbSort) ? (v as HbSort) : ok[0] ?? "active";
+};
+/** รายการรอบันทึกยา/วัคซีนย้อนหลัง (วัน) */
+export const HB_WAIT_DAYS = 30;
 /** จำนวนแถวต่อหน้าที่หน้าเว็บขอ (ให้พอดีจอ) · นอกช่วง/ไม่ส่ง = 12 */
 export const clampHbPageSize = (v: unknown) => {
   const n = Math.floor(Number(v));

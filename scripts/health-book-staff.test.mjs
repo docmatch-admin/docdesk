@@ -111,12 +111,12 @@ test("รับประทานยาครบ: นับเฉพาะมื
 
 test("รอบันทึกยา: เฉพาะคนไข้ที่ผูกแชท LINE · ไม่นับ visit ที่มีแต่วัคซีน · ยาชื่อตัวใหญ่ · ซ่อนวัคซีนจากรายการยา", async () => {
   const r = await S.listBook({ tab: "wait" }, NOW);
-  assert.equal(r.date, "2026-12-17");
-  assert.deepEqual(r.rows.map((x) => x.vn), ["V1"], "V2 ผูกแชท Facebook · V3 มีแต่วัคซีนและเป็นเมื่อวาน");
+  assert.equal(r.from, "2026-11-18", "ย้อนหลัง 30 วัน");
+  assert.deepEqual(r.rows.map((x) => x.vn), ["V1"], "V2 ผูกแชท Facebook · V3 มีแต่วัคซีน");
   assert.deepEqual(r.rows[0].drugs, ["AMOXICILLIN 500 MG", "PARACETAMOL 500 MG"]);
   assert.equal(r.rows[0].review, null);
-  assert.equal(r.summary.waitToday, 1);
-  assert.equal(r.summary.vaxWaitToday, 1);
+  assert.equal(r.summary.waitMeds, 1);
+  assert.equal(r.summary.waitVax, 2, "V1 วันนี้ + V3 เมื่อวาน");
   assert.equal(await S.hbWaitCount(NOW), 2, "เมนูนับทั้งยาและวัคซีนที่รอบันทึก");
 });
 
@@ -136,7 +136,7 @@ test("บันทึกยาจาก visit: เริ่มวันที่
   assert.equal(state.tables.hb_meds.length, 2);
   const list = await S.listBook({ tab: "wait" }, NOW);
   assert.equal(R.reviewLabel(list.rows[0].review), "บันทึกแล้ว 2 รายการ");
-  assert.equal(list.summary.waitToday, 0);
+  assert.equal(list.summary.waitMeds, 0);
   // สมุดของคนไข้ (LIFF)
   const meds = await P.medsData("U1", "hn:000005077", NOW);
   assert.ok(JSON.stringify(meds).includes("AMOXICILLIN 500 MG"));
@@ -281,9 +281,9 @@ test("สมุดคนไข้ (เจ้าหน้าที่): ผลแ
 test("รอบันทึกวัคซีน: เหมือนหน้ายา · เติมค่าให้ · เจ้าหน้าที่บันทึกเอง · ไม่บันทึก/แก้ได้ · ชื่อมีคำว่า VACCINE รู้เองแม้ไม่มีรหัส", async () => {
   state.tables.appointments.push({ id: "a1", hn: "000005077", appoint_date: "2026-12-20", purpose: "วัคซีนพิษสุนัขบ้า เข็ม 2", status: "scheduled" });
   let r = await S.listBook({ tab: "vaccine" }, NOW);
-  assert.deepEqual(r.rows.map((x) => [x.vn, x.vaccines, x.review]), [["V1", ["RABIES VACCINE"], null]]);
-  r = await S.listBook({ tab: "vaccine", date: "2026-12-16" }, NOW);
-  assert.deepEqual(r.rows.map((x) => x.vn), ["V3"]);
+  assert.deepEqual(r.rows.map((x) => [x.vn, x.vaccines, x.review]), [["V1", ["RABIES VACCINE"], null], ["V3", ["RABIES VACCINE"], null]], "ทุก visit 30 วัน วันล่าสุดก่อน");
+  r = await S.listBook({ tab: "vaccine", sort: "date", dir: "asc" }, NOW);
+  assert.deepEqual(r.rows.map((x) => x.vn), ["V3", "V1"], "กดหัวคอลัมน์เรียงเก่าก่อนได้");
   const b = await S.patientBook("5077", NOW);
   const x = b.visits.find((v) => v.vn === "V1").vax[0];
   assert.deepEqual([x.name, x.doseNo, x.nextDue, x.recordedId], ["พิษสุนัขบ้า", 1, "2026-12-20", null], "ชื่อจากตั้งค่า · เข็ม 1 · นัดเข็มถัดไปจากระบบนัด");
@@ -294,22 +294,33 @@ test("รอบันทึกวัคซีน: เหมือนหน้า
   await assert.rejects(S.saveStaffVaccine(STAFF, "5077", { vn: "V1", icode: "VX", name: "x", doseNo: 1, givenOn: "2026-12-17" }), (e) => e.status === 409);
   await assert.rejects(S.saveStaffVaccine(STAFF, "5077", { vn: "V2", icode: "P1", name: "x", doseNo: 1, givenOn: "2026-12-17" }), (e) => e.status === 404);
   r = await S.listBook({ tab: "vaccine" }, NOW);
-  assert.deepEqual(r.rows[0].review, { status: "recorded", count: 1 });
-  assert.equal(r.summary.vaxWaitToday, 0);
+  assert.deepEqual(r.rows.find((x) => x.vn === "V1").review, { status: "recorded", count: 1 });
+  assert.equal(r.summary.waitVax, 1);
   // เข็มถัดไปของชื่อเดียวกัน = เข็ม 2 สำหรับ visit หลังจากนี้
   // ไม่ต้องบันทึก + แก้
   await S.markNoVaccines(STAFF, "5077", "V3");
-  r = await S.listBook({ tab: "vaccine", date: "2026-12-16" }, NOW);
-  assert.equal(r.rows[0].review.status, "none");
+  r = await S.listBook({ tab: "vaccine" }, NOW);
+  assert.equal(r.rows.find((x) => x.vn === "V3").review.status, "none");
   await S.reopenVaccines("5077", "V3");
-  r = await S.listBook({ tab: "vaccine", date: "2026-12-16" }, NOW);
-  assert.equal(r.rows[0].review, null);
+  r = await S.listBook({ tab: "vaccine" }, NOW);
+  assert.equal(r.rows.find((x) => x.vn === "V3").review, null);
   // ลบเข็มที่มาจาก visit = กลับไปรอบันทึก
   await S.saveStaffVaccine(STAFF, "5077", { id: state.tables.hb_vaccines[0].id, remove: true, name: "x", givenOn: "2026-12-17", doseNo: 1 });
   r = await S.listBook({ tab: "vaccine" }, NOW);
-  assert.equal(r.rows[0].review, null);
+  assert.equal(r.rows.find((x) => x.vn === "V1").review, null);
   // ไม่มีรหัสในตั้งค่า: รู้จากชื่อ
   state.tables.settings[0].value = [];
   r = await S.listBook({ tab: "vaccine" }, NOW);
-  assert.deepEqual(r.rows.map((x) => x.vn), ["V1"]);
+  assert.deepEqual(r.rows.map((x) => x.vn), ["V1", "V3"]);
+});
+
+test("คนที่ใช้สมุด: บัญชี LINE ที่เปิดสมุด · สมุดของใคร (HN ที่ผูก + คนที่เพิ่มเอง) · ใช้ล่าสุดก่อน", async () => {
+  state.tables.hb_prefs.push({ line_user_id: "U1", updated_at: "2026-12-10T00:00:00Z" }, { line_user_id: "U9", updated_at: "2026-12-15T00:00:00Z" });
+  state.tables.hb_people.push({ id: "p1", line_user_id: "U1", name: "แม่", relation: "parent", created_at: "2026-12-01T00:00:00Z" });
+  const r = await S.listBook({ tab: "users" }, NOW);
+  assert.deepEqual(r.rows.map((x) => x.uid), ["U9", "U1"]);
+  const u1 = r.rows.find((x) => x.uid === "U1");
+  assert.equal(u1.name, "Somjai");
+  assert.deepEqual(u1.books.map((b) => b.label).sort(), ["ตัวเอง: สมใจ รักดี", "พ่อแม่: แม่"].sort());
+  assert.equal(r.summary.users, 2);
 });

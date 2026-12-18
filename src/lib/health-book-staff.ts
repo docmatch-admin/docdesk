@@ -8,8 +8,8 @@ import {
   type MedLite, type Thresholds, type VitalLevel,
 } from "./health-book-rules";
 import {
-  addDays, adherence, checkPlan, clampHbPageSize, endDateOf, HB_PAGE_SIZE, HB_SORT_DEFAULT_DIR, parseHbSort, normalizePlan, isVaccineLine, normalizeVaccineCodes, PENDING_DAYS, usageText, vaccineNameFor,
-  type Adherence, type HbStaffTab, type Meal, type Plan, type VaccineCode, type VaxReview, type VisitReview,
+  addDays, adherence, checkPlan, clampHbPageSize, endDateOf, HB_PAGE_SIZE, HB_SORT_DEFAULT_DIR, parseHbSort, normalizePlan, HB_WAIT_DAYS, isVaccineLine, normalizeVaccineCodes, PENDING_DAYS, usageText, vaccineNameFor,
+  type Adherence, type HbSort, type HbStaffTab, type Meal, type Plan, type VaccineCode, type VaxReview, type VisitReview,
 } from "./health-book-staff-rules";
 
 /**
@@ -121,11 +121,38 @@ async function patientNames(hns: string[]): Promise<Map<string, string>> {
 interface VisitDbRow { vn: string; hn: string; patient_name?: string | null; visit_date: string; visit_time: string | null; doctor_name: string | null; diagnosis?: string | null; rights?: string | null; age_y?: number | null; bps?: number | null; bpd?: number | null; temp?: number | null; bw?: number | null; bmi?: number | null }
 export interface VisitDrugLine { icode: string; name: string; qty: number | null; unit: string | null; usage: string | null; vaccine: boolean; recorded: boolean; vaxName?: string }
 
+/** ดึงทุกแถว: แบ่งรายการ id เป็นชุด (URL ไม่ยาวเกิน) และอ่านทีละ 1000 แถว (เพดานของฐานข้อมูล) */
+async function allRows<T>(ids: string[], q: (part: string[], from: number, to: number) => PromiseLike<{ data: unknown }>): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < ids.length; i += 150) {
+    const part = ids.slice(i, i + 150);
+    for (let a = 0; ; a += 1000) {
+      const { data } = await q(part, a, a + 999);
+      const rows = (data ?? []) as T[];
+      out.push(...rows);
+      if (rows.length < 1000) break;
+    }
+  }
+  return out;
+}
+
+/** visit ของ HN ที่ผูกแชท LINE ในช่วงวัน (เริ่มจาก HN ที่ผูก ไม่ดึง visit ทั้งคลินิก) */
+async function linkedVisitsBetween(from: string, to: string): Promise<VisitDbRow[]> {
+  const links = await lineLinks();
+  const vars = [...new Set(links.flatMap((l) => hnVariants(l.hn)))];
+  const linked = new Set(links.map((l) => l.hn));
+  const rows = await allRows<VisitDbRow>(vars, (part, a, b) =>
+    db().from("his_visit_cache").select("vn, hn, patient_name, visit_date, visit_time, doctor_name").in("hn", part).gte("visit_date", from).lte("visit_date", to).order("vn").range(a, b));
+  const seen = new Set<string>();
+  return rows.filter((v) => { const hn = normalizeHn(v.hn); if (!hn || !linked.has(hn) || seen.has(v.vn)) return false; seen.add(v.vn); return true; });
+}
+
 async function drugLines(vns: string[], codes: VaccineCode[]): Promise<Map<string, VisitDrugLine[]>> {
   const out = new Map<string, VisitDrugLine[]>();
   if (!vns.length) return out;
-  const { data } = await db().from("his_visit_drug_cache").select("vn, icode, drug_name, qty, unit, usage_text").in("vn", vns).order("drug_name");
-  for (const d of (data ?? []) as { vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }[]) {
+  const data = await allRows<{ vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }>(vns, (part, a, b) =>
+    db().from("his_visit_drug_cache").select("vn, icode, drug_name, qty, unit, usage_text").in("vn", part).order("drug_name").order("vn").order("icode").range(a, b));
+  for (const d of data as { vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }[]) {
     const list = out.get(d.vn) ?? [];
     list.push({ icode: d.icode, name: normalizeDrugName(d.drug_name), qty: d.qty == null ? null : Number(d.qty), unit: cleanHisText(d.unit) || null, usage: d.usage_text, vaccine: isVaccineLine(d.icode, d.drug_name, codes), recorded: false, ...(isVaccineLine(d.icode, d.drug_name, codes) ? { vaxName: vaccineNameFor(d.icode, normalizeDrugName(d.drug_name), codes) } : {}) });
     out.set(d.vn, list);
@@ -158,12 +185,9 @@ const medLines = (lines: VisitDrugLine[] | undefined) => (lines ?? []).filter((l
 // ---------------------------------------------------------------------------
 export interface WaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; drugs: string[]; review: VisitReview }
 
-async function visitsOnDay(day: string, codes: VaccineCode[]): Promise<WaitRow[]> {
-  const { data } = await db().from("his_visit_cache").select("vn, hn, patient_name, visit_date, visit_time, doctor_name").eq("visit_date", day);
-  const visits = (data ?? []) as VisitDbRow[];
-  if (!visits.length) return [];
-  const linked = new Set((await lineLinks(visits.map((v) => v.hn))).map((l) => l.hn));
-  const mine = visits.filter((v) => { const hn = normalizeHn(v.hn); return !!hn && linked.has(hn); });
+async function visitsOnDay(day: string, codes: VaccineCode[], to = day): Promise<WaitRow[]> {
+  const mine = await linkedVisitsBetween(day, to);
+  if (!mine.length) return [];
   const [lines, reviews] = await Promise.all([drugLines(mine.map((v) => v.vn), codes), reviewsOf(mine.map((v) => v.vn))]);
   return mine.flatMap((v) => {
     const meds = medLines(lines.get(v.vn));
@@ -174,12 +198,9 @@ async function visitsOnDay(day: string, codes: VaccineCode[]): Promise<WaitRow[]
 
 export interface VaxWaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; vaccines: string[]; review: VaxReview }
 /** visit ของวันนั้นที่มีวัคซีนในใบสั่งยา (เฉพาะ HN ที่ผูก LINE เหมือนหน้ายา) · ยังไม่บันทึกขึ้นก่อน */
-async function vaxVisitsOnDay(day: string, codes: VaccineCode[]): Promise<VaxWaitRow[]> {
-  const { data } = await db().from("his_visit_cache").select("vn, hn, patient_name, visit_date, visit_time, doctor_name").eq("visit_date", day);
-  const visits = (data ?? []) as VisitDbRow[];
-  if (!visits.length) return [];
-  const linked = new Set((await lineLinks(visits.map((v) => v.hn))).map((l) => l.hn));
-  const mine = visits.filter((v) => { const hn = normalizeHn(v.hn); return !!hn && linked.has(hn); });
+async function vaxVisitsOnDay(day: string, codes: VaccineCode[], to = day): Promise<VaxWaitRow[]> {
+  const mine = await linkedVisitsBetween(day, to);
+  if (!mine.length) return [];
   const [lines, reviews] = await Promise.all([drugLines(mine.map((v) => v.vn), codes), vaxReviewsOf(mine.map((v) => v.vn))]);
   return mine.flatMap((v) => {
     const vx = vaxLines(lines.get(v.vn));
@@ -200,14 +221,16 @@ const pageOfSize = <T,>(rows: T[], page: number, size = HB_PAGE_SIZE) => {
   return { rows: rows.slice((p - 1) * size, p * size), total: rows.length, page: p, pageSize: size };
 };
 
-export interface HbSummary { waitToday: number; vaxWaitToday: number; users: number }
-async function summary(today: string, codes: VaccineCode[], todayRows?: WaitRow[], todayVax?: VaxWaitRow[]): Promise<HbSummary> {
+export interface HbSummary { waitMeds: number; waitVax: number; users: number }
+/** การ์ดบนหน้า: งานที่ยังรอบันทึกในช่วง HB_WAIT_DAYS วัน · คนที่ใช้สมุด */
+async function summary(today: string, codes: VaccineCode[], medRows?: WaitRow[], vaxRows?: VaxWaitRow[]): Promise<HbSummary> {
+  const from = addDays(today, -(HB_WAIT_DAYS - 1));
   const [rows, vax, { count: users }] = await Promise.all([
-    todayRows ? Promise.resolve(todayRows) : visitsOnDay(today, codes),
-    todayVax ? Promise.resolve(todayVax) : vaxVisitsOnDay(today, codes),
+    medRows ? Promise.resolve(medRows) : visitsOnDay(from, codes, today),
+    vaxRows ? Promise.resolve(vaxRows) : vaxVisitsOnDay(from, codes, today),
     db().from("hb_prefs").select("line_user_id", { count: "exact", head: true }),
   ]);
-  return { waitToday: rows.filter((r) => !r.review).length, vaxWaitToday: vax.filter((r) => !r.review).length, users: users ?? 0 };
+  return { waitMeds: rows.filter((r) => !r.review).length, waitVax: vax.filter((r) => !r.review).length, users: users ?? 0 };
 }
 
 /** badge ที่เมนู: visit วันนี้ที่รอบันทึกยา */
@@ -224,18 +247,23 @@ export async function listBook(o: { tab: HbStaffTab; date?: string | null; q?: s
   const codes = await vaccineCodes();
   const q = (o.q ?? "").slice(0, 60);
   const page = o.page ?? 1;
-  if (o.tab === "wait") {
-    const day = isDate(o.date) ? o.date : today;
-    const rows = await visitsOnDay(day, codes);
-    const s = await summary(today, codes, day === today ? rows : undefined);
-    return { tab: o.tab, date: day, summary: s, ...pageOf(rows.filter((r) => matchQ(q, r.name, r.hn)), page) };
+  // รอบันทึกยา/วัคซีน: ทุก visit ใน HB_WAIT_DAYS วัน · ค่าเริ่มต้นวันล่าสุดก่อน · กดหัวคอลัมน์เรียงได้
+  if (o.tab === "wait" || o.tab === "vaccine") {
+    const from = addDays(today, -(HB_WAIT_DAYS - 1));
+    const sort = parseHbSort(o.sort, o.tab);
+    const dir = o.dir === "asc" || o.dir === "desc" ? o.dir : HB_SORT_DEFAULT_DIR[sort];
+    const [meds, vax] = await Promise.all([visitsOnDay(from, codes, today), vaxVisitsOnDay(from, codes, today)]);
+    const sum = await summary(today, codes, meds, vax);
+    const list: (WaitRow | VaxWaitRow)[] = o.tab === "wait" ? meds : vax;
+    const when = (r: WaitRow | VaxWaitRow) => `${r.date} ${r.time ?? ""}`;
+    const cmp = { date: (a: WaitRow | VaxWaitRow, b: WaitRow | VaxWaitRow) => when(a).localeCompare(when(b)),
+      name: (a: WaitRow | VaxWaitRow, b: WaitRow | VaxWaitRow) => sortName(a.name).localeCompare(sortName(b.name), "th"),
+      status: (a: WaitRow | VaxWaitRow, b: WaitRow | VaxWaitRow) => Number(!!a.review) - Number(!!b.review) } as Record<HbSort, (a: WaitRow | VaxWaitRow, b: WaitRow | VaxWaitRow) => number>;
+    const rows = list.filter((r) => matchQ(q, r.name, r.hn, ...("drugs" in r ? r.drugs : r.vaccines)))
+      .sort((a, b) => (dir === "asc" ? 1 : -1) * cmp[sort](a, b) || when(b).localeCompare(when(a)));
+    return { tab: o.tab, sort, dir, from, summary: sum, ...pageOf(rows, page) };
   }
-  if (o.tab === "vaccine") {
-    const day = isDate(o.date) ? o.date : today;
-    const rows = await vaxVisitsOnDay(day, codes);
-    const sum = await summary(today, codes, undefined, day === today ? rows : undefined);
-    return { tab: o.tab, date: day, summary: sum, ...pageOf(rows.filter((r) => matchQ(q, r.name, r.hn, ...r.vaccines)), page) };
-  }
+  if (o.tab === "users") return { tab: o.tab, ...(await bookUsers(q, page, size, o.sort, o.dir)), summary: await summary(today, codes) };
   if (o.tab === "self") {
     const { data } = await db().from("hb_people").select("id, line_user_id, name, relation, created_at").order("created_at", { ascending: false });
     const all = (data ?? []) as { id: string; line_user_id: string; name: string; relation: string; created_at: string }[];
@@ -276,14 +304,14 @@ export async function listBook(o: { tab: HbStaffTab; date?: string | null; q?: s
     const act = activity.get(subjectOfHn(r.hn)) ?? null;
     return { hn: r.hn, name, accounts: r.accounts.size, linkedAt: r.linkedAt, activeAt: act && act > r.linkedAt ? act : r.linkedAt, usedAt: act };
   }).filter((r) => matchQ(q, r.name, r.hn));
-  const sort = parseHbSort(o.sort);
+  const sort = parseHbSort(o.sort, "all");
   const dir = o.dir === "asc" || o.dir === "desc" ? o.dir : HB_SORT_DEFAULT_DIR[sort];
-  const cmp = {
+  const cmp = ({
     active: (a: typeof rowsAll[number], b: typeof rowsAll[number]) => a.activeAt.localeCompare(b.activeAt),
     linked: (a: typeof rowsAll[number], b: typeof rowsAll[number]) => a.linkedAt.localeCompare(b.linkedAt),
     hn: (a: typeof rowsAll[number], b: typeof rowsAll[number]) => a.hn.localeCompare(b.hn),
     name: (a: typeof rowsAll[number], b: typeof rowsAll[number]) => sortName(a.name).localeCompare(sortName(b.name), "th"),
-  }[sort];
+  } as Record<string, (a: typeof rowsAll[number], b: typeof rowsAll[number]) => number>)[sort] ?? (() => 0);
   rowsAll.sort((a, b) => (dir === "asc" ? 1 : -1) * cmp(a, b) || a.hn.localeCompare(b.hn));
   const paged = pageOf(rowsAll, page);
   const subjects = paged.rows.map((r) => subjectOfHn(r.hn));
@@ -294,6 +322,50 @@ export async function listBook(o: { tab: HbStaffTab; date?: string | null; q?: s
     tab: o.tab, sort, dir, summary: await summary(today, codes), ...paged,
     rows: paged.rows.map((r) => ({ hn: r.hn, name: r.name, accounts: r.accounts, linkedAt: r.linkedAt, usedAt: r.usedAt, meds: medCount.get(subjectOfHn(r.hn)) ?? 0 })),
   };
+}
+
+// ---------------------------------------------------------------------------
+// คนที่ใช้สมุด: บัญชี LINE ที่เปิดสมุดแล้ว (hb_prefs) · สมุดของใครบ้าง · ใช้ล่าสุด
+// ---------------------------------------------------------------------------
+export interface BookUserRow { uid: string; name: string | null; avatar: string | null; books: { label: string; hn: string | null; personId: string | null }[]; usedAt: string }
+async function bookUsers(q: string, page: number, size: number, rawSort: unknown, rawDir: unknown) {
+  const { data: pr } = await db().from("hb_prefs").select("line_user_id, updated_at");
+  const prefs = (pr ?? []) as { line_user_id: string; updated_at: string }[];
+  const uids = prefs.map((p) => p.line_user_id);
+  const { data: chs } = await db().from("channels").select("id").eq("type", "line");
+  const lineCh = ((chs ?? []) as { id: string }[]).map((c) => c.id);
+  const contacts = lineCh.length ? await allRows<{ id: string; external_id: string }>(uids, (part, a, b) => db().from("contacts").select("id, external_id").in("external_id", part).in("channel_id", lineCh).order("id").range(a, b)) : [];
+  const convs = await allRows<{ id: string; contact_id: string }>(contacts.map((c) => c.id), (part, a, b) => db().from("conversations").select("id, contact_id").in("contact_id", part).order("id").range(a, b));
+  const links = await allRows<{ conversation_id: string; hn: string; role: string | null; patient_name: string | null }>(convs.map((c) => c.id), (part, a, b) => db().from("patient_links").select("conversation_id, hn, role, patient_name").in("conversation_id", part).order("conversation_id").range(a, b));
+  const people = await allRows<{ id: string; line_user_id: string; name: string; relation: string }>(uids, (part, a, b) => db().from("hb_people").select("id, line_user_id, name, relation").in("line_user_id", part).order("id").range(a, b));
+  const uidOfContact = new Map(contacts.map((c) => [c.id, c.external_id]));
+  const uidOfConv = new Map(convs.map((c) => [c.id, uidOfContact.get(c.contact_id)!]));
+  const books = new Map<string, BookUserRow["books"]>();
+  const add = (uid: string, b: BookUserRow["books"][number]) => { const l = books.get(uid) ?? []; if (!l.some((x) => x.hn === b.hn && x.personId === b.personId)) l.push(b); books.set(uid, l); };
+  const hnNames = await patientNames([...new Set(links.map((l) => normalizeHn(l.hn)).filter((h): h is string => !!h))]);
+  for (const l of links) {
+    const uid = uidOfConv.get(l.conversation_id); const hn = normalizeHn(l.hn);
+    if (uid && hn) add(uid, { label: `${l.role === "relative" ? "ญาติ" : "ตัวเอง"}: ${hnNames.get(hn) ?? l.patient_name ?? `HN ${shortHn(hn)}`}`, hn, personId: null });
+  }
+  const REL: Record<string, string> = { self: "ตัวเอง", child: "ลูก", parent: "พ่อแม่", spouse: "คู่สมรส", other: "ครอบครัว" };
+  for (const p of people) add(p.line_user_id, { label: `${REL[p.relation] ?? "ครอบครัว"}: ${p.name}`, hn: null, personId: p.id });
+  const subjectsOf = (uid: string) => (books.get(uid) ?? []).map((b) => (b.hn ? subjectOfHn(b.hn) : `p:${b.personId}`));
+  const activity = await lastActivity([...new Set(uids.flatMap(subjectsOf))]);
+  const known = q ? await lineIdentities(uids, false) : new Map<string, LineIdentity>();
+  let rows = prefs.map((p) => {
+    const used = [p.updated_at, ...subjectsOf(p.line_user_id).map((x) => activity.get(x) ?? "")].sort().at(-1)!;
+    return { uid: p.line_user_id, name: null as string | null, avatar: null as string | null, books: books.get(p.line_user_id) ?? [], usedAt: used };
+  }).filter((r) => matchQ(q, known.get(r.uid)?.name, ...r.books.map((b) => b.label), ...r.books.map((b) => b.hn)));
+  const sort = parseHbSort(rawSort, "users");
+  const dir = rawDir === "asc" || rawDir === "desc" ? rawDir : HB_SORT_DEFAULT_DIR[sort];
+  if (sort === "name") {
+    const ids = q ? known : await lineIdentities(rows.map((r) => r.uid), false);
+    rows = rows.map((r) => ({ ...r, name: ids.get(r.uid)?.name ?? null }));
+    rows.sort((a, b) => (dir === "asc" ? 1 : -1) * sortName(a.name ?? "").localeCompare(sortName(b.name ?? ""), "th"));
+  } else rows.sort((a, b) => (dir === "asc" ? 1 : -1) * a.usedAt.localeCompare(b.usedAt));
+  const paged = pageOfSize(rows, page, size);
+  const ids = await lineIdentities(paged.rows.map((r) => r.uid), true);
+  return { sort, dir, ...paged, rows: paged.rows.map((r) => ({ ...r, name: ids.get(r.uid)?.name ?? null, avatar: ids.get(r.uid)?.avatar ?? null })) };
 }
 
 /** ตัวตน LINE ของบัญชี: ชื่อ/รูปจากแชทใน DocDesk ก่อน · ไม่มีแชท (ไม่เคยทัก OA) ถาม LINE (เฉพาะคนที่เป็นเพื่อน OA) · เก็บผลไว้ 10 นาที */

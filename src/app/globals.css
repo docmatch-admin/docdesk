@@ -2839,3 +2839,4 @@ button.lab-card { cursor: pointer; }
 .hb-vax-row { display: flex; align-items: center; gap: 8px; min-height: 40px; }
 .hb-vax-row .one { flex: 1; min-width: 0; }
 .hb-vax-row { cursor: default; padding-left: 44px; padding-right: 12px; }
+.hb-books { display: flex; flex-wrap: wrap; gap: 4px 12px; }
