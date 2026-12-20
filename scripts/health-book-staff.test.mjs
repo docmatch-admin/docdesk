@@ -404,3 +404,15 @@ test("ชื่อวัคซีน: ชุดนัดชื่อกว้า
   const v = await P.vaccinesData("U1", "hn:000005077", NOW);
   assert.ok(v.groups.every((g) => g.name === "พิษสุนัขบ้า"), "คนไข้เห็นชื่อไทยกลุ่มเดียว");
 });
+
+test("ภาษาสมุด = ภาษาที่ตั้งในแชท · เปลี่ยนในสมุดแล้วแชทเปลี่ยนตาม (ข้อความนัดใช้ภาษาเดียวกัน)", async () => {
+  const ct = state.tables.contacts.find((c) => c.id === "ct1");
+  ct.language = "th";
+  assert.equal((await P.updatePrefs("U1", {})).lang, "th");
+  ct.language = "zh";
+  assert.equal((await P.updatePrefs("U1", {})).lang, "en", "ภาษาอื่น = อังกฤษ");
+  assert.equal((await P.updatePrefs("U1", { lang: "en" })).lang, "en");
+  assert.equal(ct.language, "zh", "เลือกอังกฤษซ้ำ ไม่ทับภาษาเดิมของแชท");
+  assert.equal((await P.updatePrefs("U1", { lang: "th" })).lang, "th");
+  assert.deepEqual([ct.language, ct.language_locked], ["th", true]);
+});

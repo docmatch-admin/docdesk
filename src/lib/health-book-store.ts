@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { pickLanguage } from "./appointment-rules";
 import { supabaseAdmin } from "./supabase/admin";
 import { hnVariants, normalizeHn } from "./patient-link-store";
 import { bangkokClock, bangkokToday } from "./appointment-rules";
@@ -128,9 +129,18 @@ async function personFor(userId: string, subject: unknown): Promise<Person> {
 // ---------------------------------------------------------------------------
 // ค่าที่คนไข้ตั้ง + เกณฑ์
 // ---------------------------------------------------------------------------
-export interface Prefs { activeSubject: string | null; homeCards: { id: string; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean }
+export interface Prefs { activeSubject: string | null; homeCards: { id: string; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean; lang: "th" | "en" }
+/** ภาษาของสมุด = ภาษาที่ตั้งไว้ในแชท (contacts.language) ตัวเดียวกับข้อความนัด/ผลแล็บ · ไทยหรือยังไม่ตั้ง = ไทย ภาษาอื่น = อังกฤษ */
+async function contactLang(userId: string): Promise<"th" | "en"> {
+  const { data } = await supabaseAdmin().from("contacts").select("language").eq("external_id", userId);
+  const langs = ((data ?? []) as { language: string | null }[]).map((c) => c.language);
+  return pickLanguage(langs.find((l) => l && l !== "th") ?? langs[0] ?? null);
+}
 async function prefsOf(userId: string): Promise<Prefs> {
-  const { data } = await supabaseAdmin().from("hb_prefs").select("active_subject, home_cards, text_size, theme, reminders").eq("line_user_id", userId).maybeSingle();
+  const [{ data }, lang] = await Promise.all([
+    supabaseAdmin().from("hb_prefs").select("active_subject, home_cards, text_size, theme, reminders").eq("line_user_id", userId).maybeSingle(),
+    contactLang(userId),
+  ]);
   const r = data as { active_subject: string | null; home_cards: unknown; text_size: string; theme: string; reminders: boolean } | null;
   return {
     activeSubject: r?.active_subject ?? null,
@@ -138,6 +148,7 @@ async function prefsOf(userId: string): Promise<Prefs> {
     textSize: r?.text_size === "normal" ? "normal" : "large",
     theme: r?.theme === "light" || r?.theme === "dark" ? r.theme : "system",
     reminders: r?.reminders ?? true,
+    lang,
   };
 }
 
@@ -149,6 +160,10 @@ export async function updatePrefs(userId: string, p: Record<string, unknown>) {
   if (typeof p.reminders === "boolean") row.reminders = p.reminders;
   if (p.activeSubject !== undefined) row.active_subject = (await personFor(userId, p.activeSubject)).subject;
   await supabaseAdmin().from("hb_prefs").upsert(row, { onConflict: "line_user_id" });
+  // คนไข้เปลี่ยนภาษาในสมุด = เปลี่ยนภาษาของแชทด้วย ทั้งระบบใช้ภาษาเดียวกัน (ข้อความนัด ผลแล็บ ฯลฯ)
+  if ((p.lang === "th" || p.lang === "en") && p.lang !== (await contactLang(userId))) {
+    await supabaseAdmin().from("contacts").update({ language: p.lang, language_locked: true }).eq("external_id", userId);
+  }
   return prefsOf(userId);
 }
 

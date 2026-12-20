@@ -12,7 +12,7 @@ import { mealText, normalizeDrugName, shortHn, thLongDate, thMonthYear, thShortD
 type Level = "ok" | "high" | "veryHigh" | "low";
 type LabLevel = "ok" | "high" | "veryHigh" | "low" | "abn";
 interface Person { subject: string; name: string; sub: string; hn: string | null; initial: string; self: boolean; relation: string }
-interface Prefs { activeSubject: string | null; homeCards: { id: "meds" | "lab" | "appt" | "bp" | "sugar" | "vaccine" | "labtrend"; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean }
+interface Prefs { activeSubject: string | null; homeCards: { id: "meds" | "lab" | "appt" | "bp" | "sugar" | "vaccine" | "labtrend"; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean; lang: HealthLang }
 interface DoseItem { medId: string; name: string; dose: string | null; taken: boolean; takenAt: string | null }
 interface Slot { time: string; label: string; meal: "before" | "after" | null; items: DoseItem[]; state: "done" | "now" | "next"; doneAt: string | null }
 interface Vital { id: string; kind: "bp" | "sugar"; sys: number | null; dia: number | null; pulse: number | null; glucose: number | null; meal: "before" | "after" | null; at: string; source: string; level: Level; label: string; mine: boolean }
@@ -46,7 +46,7 @@ type Api = <T>(action: string, body?: Record<string, unknown>) => Promise<T>;
 // ---------------------------------------------------------------------------
 const LIFF_SDK = "https://static.line-scdn.net/liff/edge/2/sdk.js";
 interface Liff {
-  init(o: { liffId: string }): Promise<void>; isLoggedIn(): boolean; login(o?: { redirectUri?: string }): void; getIDToken(): string | null; getLanguage(): string;
+  init(o: { liffId: string }): Promise<void>; isLoggedIn(): boolean; login(o?: { redirectUri?: string }): void; getIDToken(): string | null;
   isInClient(): boolean; openWindow(o: { url: string; external: boolean }): void; closeWindow(): void; getProfile(): Promise<{ displayName: string }>;
 }
 const win = () => window as unknown as { liff?: Liff };
@@ -137,7 +137,8 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
   const [theme, setTheme] = useState<Prefs["theme"]>("system");
   const [size, setSize] = useState<Prefs["textSize"]>("large");
   const [lang, setLangState] = useState<HealthLang>("th");
-  const setLang = useCallback((l: HealthLang) => { setLangState(l); try { localStorage.setItem("hb-lang", l); } catch { /* ไม่มีที่เก็บ */ } }, []);
+  // ภาษา = ภาษาที่ตั้งไว้ในแชท (มาจากเซิร์ฟเวอร์ใน prefs) · เก็บในเครื่องไว้แค่ให้หน้ากำลังโหลดเป็นภาษาเดิม
+  const keepLang = useCallback((l: HealthLang) => { setLangState(l); try { localStorage.setItem("hb-lang", l); } catch { /* ไม่มีที่เก็บ */ } }, []);
   const screen = stack[stack.length - 1];
 
   const api: Api = useCallback(async <T,>(action: string, body: Record<string, unknown> = {}) => {
@@ -157,7 +158,7 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
   const loadHome = useCallback(async (subject?: string) => {
     const h = await api<Home>("home", subject ? { subject } : {});
     setHome(h);
-    setTheme(h.prefs.theme); setSize(h.prefs.textSize);
+    setTheme(h.prefs.theme); setSize(h.prefs.textSize); keepLang(h.prefs.lang);
     try { localStorage.setItem("hb-look", JSON.stringify({ theme: h.prefs.theme, size: h.prefs.textSize })); } catch { /* ไม่มีที่เก็บ */ }
     return h;
   }, [api]);
@@ -182,8 +183,6 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
           await liff.init({ liffId });
           if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
           liffRef.current = liff;
-          // ยังไม่เคยเลือกภาษา: ตามภาษาแอป LINE ของคนไข้ (ไทย = ไทย ภาษาอื่น = อังกฤษ)
-          try { if (!localStorage.getItem("hb-lang") && !/^th/i.test(liff.getLanguage())) setLangState("en"); } catch { /* ไม่มีที่เก็บ */ }
         }
         await loadHome();
         if (startAt) setStack([startAt]);
@@ -212,12 +211,14 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
   const savePrefs = useCallback(async (p: Partial<Prefs>) => {
     if (p.theme) setTheme(p.theme);
     if (p.textSize) setSize(p.textSize);
+    if (p.lang) keepLang(p.lang);
     try {
       const prefs = await api<Prefs>("prefs", p as Record<string, unknown>);
       setHome((h) => (h ? { ...h, prefs } : h));
+      keepLang(prefs.lang);
       localStorage.setItem("hb-look", JSON.stringify({ theme: prefs.theme, size: prefs.textSize }));
     } catch (e) { fail(e); }
-  }, [api, fail]);
+  }, [api, fail, keepLang]);
   const switchTo = useCallback(async (sub: string) => {
     setSheet(null);
     try { await api("prefs", { activeSubject: sub }); await loadHome(sub); } catch (e) { fail(e); }
@@ -228,7 +229,7 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
   if (typeof boot === "object") return <Root lang={lang} className={rootCls}><div className={s.center}><Logo big /><span>{boot.error}</span></div></Root>;
   if (!home) return null;
 
-  const ctx: Ctx = { api, subject, home, push, back, flash, fail, loadHome, setSheet, savePrefs, liff: liffRef.current, demo, lang, setLang };
+  const ctx: Ctx = { api, subject, home, push, back, flash, fail, loadHome, setSheet, savePrefs, liff: liffRef.current, demo, lang, setLang: (l: HealthLang) => { void savePrefs({ lang: l }); } };
   let body: ReactNode;
   if (home.isNew || !home.active) body = <Onboard ctx={ctx} />;
   else switch (screen.n) {

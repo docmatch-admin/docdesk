@@ -14,7 +14,7 @@ const people = [
   { subject: "hn:000005210", name: "ด.ช.ภูมิ รักดี", sub: "ครอบครัว HN 5210", hn: "000005210", initial: "ภ", self: false, relation: "other" },
   { subject: "p:00000000-0000-0000-0000-000000000001", name: "ด.ญ.ใบเตย รักดี", sub: "ลูก บันทึกเอง", hn: null, initial: "บ", self: false, relation: "child" },
 ];
-let prefs = { activeSubject: people[0].subject, homeCards: [{ id: "meds", on: true }, { id: "lab", on: true }, { id: "appt", on: true }, { id: "bp", on: true }, { id: "sugar", on: true }, { id: "vaccine", on: true }], textSize: "large", theme: "system", reminders: true };
+let prefs = { activeSubject: people[0].subject, homeCards: [{ id: "meds", on: true }, { id: "lab", on: true }, { id: "appt", on: true }, { id: "bp", on: true }, { id: "sugar", on: true }, { id: "vaccine", on: true }], textSize: "large", theme: "system", reminders: true, lang: "th" };
 type M = MedLite & { source: "clinic" | "self"; remind: boolean; subject: string; method?: string | null; note?: string | null };
 const meds: M[] = [
   { id: "m1", subject: people[0].subject, name: "METFORMIN 500 MG", dose: "1 เม็ด", times: ["08:00", "12:00", "18:00"], meal: "after", start_date: add(T, -30), end_date: null, active: true, source: "clinic", remind: true },
@@ -83,7 +83,7 @@ export async function demoApi(action: string, b: Record<string, unknown>): Promi
       const vd = vaxData(active.subject);
       return { people, prefs, active, isNew: false, today: today(), clock: clock(), slots: sl, takenCount: 0, doseCount: 0, hasMeds: medsOf(active.subject).length > 0, bp: last("bp"), sugar: last("sugar"), vaccine: vd.next, lab: active.hn ? { id: "lab1", date: add(T, -1), isNew: true, watch: 0 } : null, appt: active.subject === people[0].subject ? { date: add(T, 9), time: "09:00–10:00", purpose: "ฟังผลเลือด" } : null };
     }
-    case "prefs": prefs = { ...prefs, ...Object.fromEntries(Object.entries(b).filter(([k]) => ["homeCards", "textSize", "theme", "reminders", "activeSubject"].includes(k))) } as typeof prefs; return prefs;
+    case "prefs": prefs = { ...prefs, ...Object.fromEntries(Object.entries(b).filter(([k]) => ["homeCards", "textSize", "theme", "reminders", "activeSubject", "lang"].includes(k))) } as typeof prefs; return prefs;
     case "meds": return medsData(sub);
     case "requestMed": if (b.icode) clinicAsked.add(String(b.icode)); return medsData(sub);
     case "dose": {
