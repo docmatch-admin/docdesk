@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import s from "./health.module.css";
+import { toEnglish, usageToEnglish, type HealthLang } from "@/lib/health-i18n";
 import { Btn, CHead, Card, Chart, Icon, Level, LEVEL_COLOR, Logo, Nav, Seg, Status, Switch, Tile, Top, type NavTab, type Tone } from "./ui";
 import { mealText, normalizeDrugName, shortHn, thLongDate, thMonthYear, thShortDate, SLOT_PRESETS } from "@/lib/health-book-rules";
 
@@ -45,7 +46,7 @@ type Api = <T>(action: string, body?: Record<string, unknown>) => Promise<T>;
 // ---------------------------------------------------------------------------
 const LIFF_SDK = "https://static.line-scdn.net/liff/edge/2/sdk.js";
 interface Liff {
-  init(o: { liffId: string }): Promise<void>; isLoggedIn(): boolean; login(o?: { redirectUri?: string }): void; getIDToken(): string | null;
+  init(o: { liffId: string }): Promise<void>; isLoggedIn(): boolean; login(o?: { redirectUri?: string }): void; getIDToken(): string | null; getLanguage(): string;
   isInClient(): boolean; openWindow(o: { url: string; external: boolean }): void; closeWindow(): void; getProfile(): Promise<{ displayName: string }>;
 }
 const win = () => window as unknown as { liff?: Liff };
@@ -89,6 +90,43 @@ type Screen =
   | { n: "visit"; vn: string } | { n: "lab"; id: string } | { n: "vaccines" } | { n: "vaccineAdd" } | { n: "me" } | { n: "familyAdd" } | { n: "appts" } | { n: "labs" } | { n: "trend"; name: string; unit: string };
 const TAB_OF: Record<Screen["n"], NavTab | "none" | null> = { trend: "history", appts: "none", labs: "history", home: "home", homeEdit: null, meds: "meds", medAdd: null, vitals: "vitals", history: "history", visit: "history", lab: "history", vaccines: "history", vaccineAdd: null, me: "me", familyAdd: null };
 
+const TEXT_ATTRS = ["aria-label", "placeholder", "title", "alt"] as const;
+/** แปลข้อความและ attribute ใต้ root เป็นอังกฤษ ตามที่ React วาดและอัปเดต (ภาษาไทยเดิมอยู่ในโค้ด) */
+function useEnglishDom(ref: { current: HTMLElement | null }, on: boolean) {
+  useEffect(() => {
+    const root = ref.current;
+    if (!on || !root) return;
+    const inUsage = (n: Node) => !!(n.parentElement?.closest("[data-usage]"));
+    const textOf = (n: Text) => { const v = inUsage(n) ? usageToEnglish(n.data) : toEnglish(n.data); if (v !== n.data) n.data = v; };
+    const attrsOf = (el: Element) => { for (const a of TEXT_ATTRS) { const v = el.getAttribute(a); if (v) { const e = toEnglish(v); if (e !== v) el.setAttribute(a, e); } } };
+    const walk = (node: Node) => {
+      if (node.nodeType === 3) return textOf(node as Text);
+      if (node.nodeType !== 1) return;
+      const el = node as Element;
+      if (el.tagName === "SCRIPT" || el.tagName === "STYLE") return;
+      if (el.closest("[data-usage]")) return el.childNodes.forEach(walk);
+      attrsOf(el);
+      el.childNodes.forEach(walk);
+    };
+    walk(root);
+    const mo = new MutationObserver((list) => {
+      for (const m of list) {
+        if (m.type === "characterData") textOf(m.target as Text);
+        else if (m.type === "attributes") attrsOf(m.target as Element);
+        else m.addedNodes.forEach(walk);
+      }
+    });
+    mo.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: [...TEXT_ATTRS] });
+    return () => mo.disconnect();
+  }, [ref, on]);
+}
+/** กรอบนอกสุดของแอป: ภาษาอังกฤษ = แปลทั้งหน้า · เปลี่ยนภาษาแล้ววาดใหม่ทั้งหมด (key) */
+function Root({ lang, className, children }: { lang: HealthLang; className: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEnglishDom(ref, lang === "en");
+  return <div key={lang} ref={ref} lang={lang} className={className}>{children}</div>;
+}
+
 export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
   const liffRef = useRef<Liff | null>(null);
   const [boot, setBoot] = useState<"loading" | "ready" | { error: string }>("loading");
@@ -98,6 +136,8 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
   const [toast, setToast] = useState<string | null>(null);
   const [theme, setTheme] = useState<Prefs["theme"]>("system");
   const [size, setSize] = useState<Prefs["textSize"]>("large");
+  const [lang, setLangState] = useState<HealthLang>("th");
+  const setLang = useCallback((l: HealthLang) => { setLangState(l); try { localStorage.setItem("hb-lang", l); } catch { /* ไม่มีที่เก็บ */ } }, []);
   const screen = stack[stack.length - 1];
 
   const api: Api = useCallback(async <T,>(action: string, body: Record<string, unknown> = {}) => {
@@ -129,6 +169,7 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
       if (look?.theme) setTheme(look.theme);
       if (look?.size) setSize(look.size);
     } catch { /* ไม่มีที่เก็บ */ }
+    try { const l = localStorage.getItem("hb-lang"); if (l === "th" || l === "en") setLangState(l); } catch { /* ไม่มีที่เก็บ */ }
     // ?s= ตรง หรือมาจาก LIFF (liff.state="?s=appts") ก่อน SDK พาไปหน้าจริง
     const sp = new URLSearchParams(location.search);
     const q = sp.get("s") ?? new URLSearchParams((sp.get("liff.state") ?? "").replace(/^[^?]*\?/, "")).get("s");
@@ -141,6 +182,8 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
           await liff.init({ liffId });
           if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
           liffRef.current = liff;
+          // ยังไม่เคยเลือกภาษา: ตามภาษาแอป LINE ของคนไข้ (ไทย = ไทย ภาษาอื่น = อังกฤษ)
+          try { if (!localStorage.getItem("hb-lang") && !/^th/i.test(liff.getLanguage())) setLangState("en"); } catch { /* ไม่มีที่เก็บ */ }
         }
         await loadHome();
         if (startAt) setStack([startAt]);
@@ -181,11 +224,11 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
   }, [api, fail, loadHome]);
 
   const rootCls = [s.root, theme === "dark" ? s.dark : theme === "system" ? s.system : "", size === "normal" ? s.small : ""].join(" ");
-  if (boot === "loading") return <div className={rootCls}><div className={s.center}><Logo big /><span>กำลังเปิดสมุดสุขภาพ…</span></div></div>;
-  if (typeof boot === "object") return <div className={rootCls}><div className={s.center}><Logo big /><span>{boot.error}</span></div></div>;
+  if (boot === "loading") return <Root lang={lang} className={rootCls}><div className={s.center}><Logo big /><span>กำลังเปิดสมุดสุขภาพ…</span></div></Root>;
+  if (typeof boot === "object") return <Root lang={lang} className={rootCls}><div className={s.center}><Logo big /><span>{boot.error}</span></div></Root>;
   if (!home) return null;
 
-  const ctx: Ctx = { api, subject, home, push, back, flash, fail, loadHome, setSheet, savePrefs, liff: liffRef.current, demo };
+  const ctx: Ctx = { api, subject, home, push, back, flash, fail, loadHome, setSheet, savePrefs, liff: liffRef.current, demo, lang, setLang };
   let body: ReactNode;
   if (home.isNew || !home.active) body = <Onboard ctx={ctx} />;
   else switch (screen.n) {
@@ -207,7 +250,7 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
   }
   const navTab = home.isNew ? null : TAB_OF[screen.n];
   return (
-    <div className={rootCls}>
+    <Root lang={lang} className={rootCls}>
       <div className={s.page}>{body}</div>
       {navTab ? <Nav active={navTab === "none" ? null : navTab} go={tab} /> : null}
       {sheet === "switch" ? (
@@ -240,13 +283,13 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
         </InfoSheet>
       ) : null}
       {toast ? <div className={s.toast} role="status">{toast}</div> : null}
-    </div>
+    </Root>
   );
 }
 
 interface Ctx {
   api: Api; subject: string; home: Home; push: (s: Screen) => void; back: () => void; flash: (m: string) => void; fail: (e: unknown) => void;
-  loadHome: (subject?: string) => Promise<Home>; setSheet: (v: null | "switch" | "link" | "profile") => void; savePrefs: (p: Partial<Prefs>) => Promise<void>; liff: Liff | null; demo: boolean;
+  loadHome: (subject?: string) => Promise<Home>; setSheet: (v: null | "switch" | "link" | "profile") => void; savePrefs: (p: Partial<Prefs>) => Promise<void>; liff: Liff | null; demo: boolean; lang: HealthLang; setLang: (l: HealthLang) => void;
 }
 
 function InfoSheet({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
@@ -481,7 +524,7 @@ function HomeScreen({ ctx }: { ctx: Ctx }) {
       blocks.push(
         <button key="vac" type="button" className={s.linkRow} onClick={() => ctx.push({ n: "vaccines" })} style={{ border: 0, width: "calc(100% - 32px)", textAlign: "left", cursor: "pointer", fontFamily: "inherit", fontSize: 17 }}>
           <Tile n="syringe" tone="vac" />
-          <span><b style={{ display: "block", fontWeight: 600 }}>วัคซีน{h.vaccine.name} เข็ม {h.vaccine.doseNo}</b><span className={`${s.sm} ${s.muted}`}>{WD[weekdayOf(h.vaccine.due)]} {thShortDate(h.vaccine.due, today)} <b style={{ color: "var(--vac)", fontWeight: 600 }}>{days === 0 ? "วันนี้" : `อีก ${days} วัน`}</b></span></span>
+          <span><b style={{ display: "block", fontWeight: 600 }}>{"วัคซีน\u200b"}{h.vaccine.name} เข็ม {h.vaccine.doseNo}</b><span className={`${s.sm} ${s.muted}`}>{WD[weekdayOf(h.vaccine.due)]} {thShortDate(h.vaccine.due, today)} <b style={{ color: "var(--vac)", fontWeight: 600 }}>{days === 0 ? "วันนี้" : `อีก ${days} วัน`}</b></span></span>
           <Icon n="chev" color="var(--q)" />
         </button>,
       );
@@ -649,7 +692,7 @@ function MedsScreen({ ctx }: { ctx: Ctx }) {
                   <div key={c.vn + c.icode} className={s.medrow}>
                     <div className={s.mn}>{c.name}</div>
                     <div className={`${s.sm} ${s.muted}`}>รับยา {thShortDate(c.visitDate, d.today)}{c.endDate ? ` · ถึง ${thShortDate(c.endDate, d.today)}` : ""}</div>
-                    {c.known ? <div className={s.sm} style={{ marginTop: 4 }}>{c.usage}</div> : null}
+                    {c.known ? <div className={s.sm} style={{ marginTop: 4 }} data-usage="">{c.usage}</div> : null}
                     {c.note ? <div className={`${s.sm} ${s.muted}`} style={{ marginTop: 2 }}>{c.note}</div> : null}
                     <div style={{ marginTop: 10 }}>
                       {c.known
@@ -700,7 +743,7 @@ function MedsScreen({ ctx }: { ctx: Ctx }) {
                     <div className={s.mh}>
                       <div>
                         <div className={s.mn}>{m.name}</div>
-                        <div className={`${s.sm} ${s.muted}`}>{m.usage}</div>
+                        <div className={`${s.sm} ${s.muted}`} data-usage="">{m.usage}</div>
                         {m.note ? <div className={`${s.sm} ${s.muted}`} style={{ marginTop: 4 }}>{m.note}</div> : null}
                         <div className={s.sm} style={{ marginTop: 6 }}>{m.usedToday.length ? `วันนี้ใช้ ${m.usedToday.length} ครั้ง · ล่าสุด ${m.usedToday.at(-1)}` : "วันนี้ยังไม่ได้ใช้"}</div>
                       </div>
@@ -727,7 +770,7 @@ function MedsScreen({ ctx }: { ctx: Ctx }) {
                 </>
               ) : (
                 <>
-                  <div className={`${s.sm} ${s.muted}`}>ตอนนี้: {edit.m.usage}</div>
+                  <div className={`${s.sm} ${s.muted}`}>ตอนนี้: <span data-usage="">{edit.m.usage}</span></div>
                   <div className={s.field}><label htmlFor="mask">วิธีกินที่แพทย์สั่งให้คุณ</label>
                     <textarea id="mask" className={s.input} rows={3} maxLength={300} placeholder="เช่น กินครั้งละครึ่งเม็ด วันละครั้งตอนเช้า" value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })} /></div>
                   <div className={`${s.sm} ${s.muted}`}>เจ้าหน้าที่จะตรวจและแก้ให้ในสมุด</div>
@@ -991,7 +1034,7 @@ function VisitScreen({ ctx, vn }: { ctx: Ctx; vn: string }) {
           {d.drugs.length ? (
             <Card style={{ paddingBottom: 4 }}>
               <CHead n="pill" tone="med" title="ยาที่ได้รับ" right={<button type="button" className={s.link} onClick={() => ctx.push({ n: "meds" })}>ไปที่ยาของฉัน</button>} />
-              <div className={s.rows} style={{ marginTop: 4 }}>{d.drugs.map((x) => <div key={x.id} className={s.drug}><b>{x.name}</b><span className={`${s.sm} ${s.muted}`}>{x.usage}</span></div>)}</div>
+              <div className={s.rows} style={{ marginTop: 4 }}>{d.drugs.map((x) => <div key={x.id} className={s.drug}><b>{x.name}</b><span className={`${s.sm} ${s.muted}`} data-usage="">{x.usage}</span></div>)}</div>
             </Card>
           ) : null}
           {d.labs.length || d.appointment ? (
@@ -1167,6 +1210,7 @@ function MeScreen({ ctx }: { ctx: Ctx }) {
         <div className={s.rows}>
           <div className={s.setrow}><span><b>เตือนกินยาทาง LINE</b><span className={`${s.sm} ${s.muted}`}>ตามเวลาของยาแต่ละตัว</span></span><Switch on={h.prefs.reminders} label="เตือนกินยาทาง LINE" onChange={(v) => ctx.savePrefs({ reminders: v })} /></div>
           <div className={s.setrow}><span><b>ขนาดตัวอักษร</b></span><div style={{ width: 170 }}><Seg items={[{ v: "normal", t: "ปกติ" }, { v: "large", t: "ใหญ่" }]} value={h.prefs.textSize} onChange={(v) => ctx.savePrefs({ textSize: v })} /></div></div>
+          <div className={s.setrow}><span><b>ภาษา</b></span><div style={{ width: 170 }}><Seg items={[{ v: "th", t: "ไทย" }, { v: "en", t: "English" }]} value={ctx.lang} onChange={(v) => ctx.setLang(v as HealthLang)} /></div></div>
           <button type="button" className={s.rowlink} style={{ minHeight: 56 }} onClick={() => ctx.push({ n: "homeEdit" })}><span className={s.grow}><b>ปรับแต่งหน้าแรก</b><small>เลือกและเรียงการ์ดในหน้าวันนี้</small></span><Icon n="chev" color="var(--q)" /></button>
           <div style={{ padding: "10px 0 12px" }}><b style={{ display: "block", fontWeight: 600, marginBottom: 8 }}>โหมดหน้าจอ</b><Seg items={[{ v: "system", t: "ตามเครื่อง" }, { v: "light", t: "สว่าง" }, { v: "dark", t: "มืด" }]} value={h.prefs.theme} onChange={(v) => ctx.savePrefs({ theme: v })} /></div>
         </div>
