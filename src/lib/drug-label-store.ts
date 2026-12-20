@@ -1,0 +1,197 @@
+import { supabaseAdmin } from "./supabase/admin";
+import { callModel } from "./ai";
+import { loadAppointmentSettings } from "./appointment-store";
+import { drugExpiries, type DrugExpiry } from "./drug-expiry";
+import { hnVariants, normalizeHn } from "./patient-link-store";
+import { cleanHisText, normalizeDrugName, shortHn, subjectOfHn } from "./health-book-rules";
+import {
+  checkLabelInput, formFromUnit, LABEL_AI_SYSTEM, labelAiUser, normalizeExp, parseLabelDraft, validExp,
+  type DrugLabelInfo, type LabelHeader, type LabelLang, type LabelMed,
+} from "./drug-label-rules";
+
+/**
+ * ฉลากยาของยาในสมุด (ยาที่คลินิกสั่งและเจ้าหน้าที่ติ๊กว่าจ่ายจริงแล้วเท่านั้น)
+ * ข้อมูลฉลากเก็บรายตัวยา (รหัสยา iService) · ยาที่ยังไม่มีข้อมูล AI ร่างให้ครั้งแรก แล้วรอเจ้าหน้าที่ยืนยัน
+ * AI ได้แค่ชื่อยาและหน่วย ไม่มีข้อมูลคนไข้
+ */
+export class LabelError extends Error {
+  status: number;
+  constructor(message: string, status = 400) { super(message); this.status = status; }
+}
+
+const db = () => supabaseAdmin();
+const DEFAULT_CLINIC_TH = "แฮปปี้เวลล์ คลินิกเวชกรรม";
+export const LABEL_CLINIC_KEY = "health_book_label_clinic";
+const isId = (v: unknown): v is string => typeof v === "string" && /^[\w-]{1,64}$/.test(v);
+
+function hnOrThrow(raw: unknown): string {
+  const hn = typeof raw === "string" ? normalizeHn(raw) : null;
+  if (!hn) throw new LabelError("HN ไม่ถูกต้อง", 404);
+  return hn;
+}
+
+/** ชื่อคลินิกภาษาไทยบนฉลาก (ตั้งค่า > สมุดสุขภาพ) */
+export async function labelClinicTh(): Promise<string> {
+  const { data } = await db().from("settings").select("value").eq("key", LABEL_CLINIC_KEY).maybeSingle();
+  const v = (data as { value?: { th?: unknown } } | null)?.value?.th;
+  return typeof v === "string" && v.trim() ? v.trim() : DEFAULT_CLINIC_TH;
+}
+
+interface LabelDb {
+  icode: string; name: string; th_name: string; form_th: string; form_en: string; ind_th: string; ind_en: string;
+  warn_th: string; warn_en: string; repack: boolean; last_exp: string | null; confirmed: boolean;
+}
+const LABEL_COLS = "icode, name, th_name, form_th, form_en, ind_th, ind_en, warn_th, warn_en, repack, last_exp, confirmed";
+const viewInfo = (r: LabelDb): DrugLabelInfo => ({
+  icode: r.icode, name: r.name, thName: r.th_name, formTh: r.form_th, formEn: r.form_en, indTh: r.ind_th, indEn: r.ind_en,
+  warnTh: r.warn_th, warnEn: r.warn_en, repack: r.repack, lastExp: r.last_exp, confirmed: r.confirmed,
+});
+
+/** AI ร่างข้อมูลฉลากของยาที่ยังไม่มี แล้วบันทึกเป็นร่าง (confirmed = false) · AI ใช้ไม่ได้ = คืนช่องว่างให้เจ้าหน้าที่กรอกเอง (ไม่บันทึก) */
+async function draftLabel(icode: string, name: string, unit: string | null): Promise<DrugLabelInfo> {
+  const form = formFromUnit(unit);
+  try {
+    const d = parseLabelDraft(await callModel<unknown>({ task: "draft", system: LABEL_AI_SYSTEM, user: labelAiUser(name, unit), temperature: 0.1 }));
+    const row = {
+      icode, name, th_name: d.thName, form_th: d.formTh || form.th, form_en: d.formEn || form.en, ind_th: d.indTh, ind_en: d.indEn,
+      warn_th: d.warnTh, warn_en: d.warnEn, repack: false, confirmed: false, updated_at: new Date().toISOString(),
+    };
+    // ยาตัวเดียวกันอาจถูกร่างพร้อมกันจากสองหน้าจอ: ถ้ามีแล้วใช้ของที่มี
+    const { data } = await db().from("hb_drug_labels").upsert(row, { onConflict: "icode", ignoreDuplicates: true }).select(LABEL_COLS).maybeSingle();
+    if (data) return viewInfo(data as LabelDb);
+    const { data: had } = await db().from("hb_drug_labels").select(LABEL_COLS).eq("icode", icode).maybeSingle();
+    if (had) return viewInfo(had as LabelDb);
+  } catch (e) {
+    console.error("drug label AI draft failed", icode, e instanceof Error ? e.message : e);
+  }
+  return { icode, name, thName: "", formTh: form.th, formEn: form.en, indTh: "", indEn: "", warnTh: "", warnEn: "", repack: false, lastExp: null, confirmed: false };
+}
+
+/** stock = วันหมดอายุของล็อตที่จ่ายตาม FEFO จากระบบจัดซื้อยา (ไม่มี = null) */
+export interface LabelItem { med: LabelMed; info: DrugLabelInfo | null; date: string; stock: DrugExpiry | null }
+export interface LabelSheet { header: Omit<LabelHeader, "date">; lang: LabelLang; items: LabelItem[] }
+
+/**
+ * ยาที่จะพิมพ์ฉลาก: ทั้ง visit (vn) หรือยาที่เลือก (ids) · เฉพาะยาที่คลินิกสั่งและมีรหัสยา
+ * ภาษาเริ่มต้น: อังกฤษ เมื่อแชทของคนไข้ (ผูก HN นี้) เป็นภาษาอื่นที่ไม่ใช่ไทย
+ */
+export async function labelSheet(rawHn: unknown, opts: { vn?: unknown; ids?: unknown }): Promise<LabelSheet> {
+  const hn = hnOrThrow(rawHn);
+  const vars = hnVariants(hn);
+  let q = db().from("hb_meds").select("id, name, icode, vn, dose, method, meal, times, prn, alt_day, note, start_date")
+    .eq("subject", subjectOfHn(hn)).eq("active", true).eq("source", "clinic").not("icode", "is", null);
+  if (opts.vn !== undefined) {
+    if (!isId(opts.vn)) throw new LabelError("ไม่พบ visit นี้", 404);
+    q = q.eq("vn", opts.vn);
+  } else {
+    const ids = Array.isArray(opts.ids) ? opts.ids.filter(isId).slice(0, 30) : [];
+    if (!ids.length) throw new LabelError("ไม่ได้เลือกยา");
+    q = q.in("id", ids);
+  }
+  const { data: meds } = await q.order("created_at");
+  const rows = (meds ?? []) as { id: string; name: string; icode: string; vn: string | null; dose: string | null; method: string | null; meal: "before" | "after" | null; times: string[] | null; prn: boolean; alt_day: boolean; note: string | null; start_date: string }[];
+  if (!rows.length) throw new LabelError("ยังไม่มียาที่บันทึกว่าจ่ายจริง จึงพิมพ์ฉลากไม่ได้", 404);
+  const vns = [...new Set(rows.map((r) => r.vn).filter(isId))];
+  const icodes = [...new Set(rows.map((r) => r.icode))];
+  const [{ data: lines }, { data: visits }, { data: labels }, settings, clinicTh, lang, stock] = await Promise.all([
+    vns.length ? db().from("his_visit_drug_cache").select("vn, icode, qty, unit").in("vn", vns).in("icode", icodes) : Promise.resolve({ data: [] }),
+    db().from("his_visit_cache").select("vn, patient_name, visit_date").in("hn", vars).order("visit_date", { ascending: false }).limit(20),
+    db().from("hb_drug_labels").select(LABEL_COLS).in("icode", icodes),
+    loadAppointmentSettings(),
+    labelClinicTh(),
+    defaultLang(vars),
+    drugExpiries(icodes),
+  ]);
+  const lineOf = new Map(((lines ?? []) as { vn: string; icode: string; qty: number | string | null; unit: string | null }[]).map((l) => [`${l.vn}:${l.icode}`, l]));
+  const vRows = (visits ?? []) as { vn: string; patient_name: string | null; visit_date: string }[];
+  const dateOf = new Map(vRows.map((v) => [v.vn, v.visit_date]));
+  const have = new Map(((labels ?? []) as LabelDb[]).map((r) => [r.icode, viewInfo(r)]));
+  // ยาที่ยังไม่มีข้อมูลฉลาก: AI ร่างพร้อมกัน
+  const missing = icodes.filter((ic) => !have.has(ic));
+  const drafted = await Promise.all(missing.map((ic) => {
+    const r = rows.find((x) => x.icode === ic)!;
+    const l = r.vn ? lineOf.get(`${r.vn}:${ic}`) : undefined;
+    return draftLabel(ic, normalizeDrugName(r.name), cleanHisText(l?.unit ?? "") || null);
+  }));
+  for (const d of drafted) have.set(d.icode, d);
+  const patient = cleanHisText(vRows.find((v) => v.patient_name)?.patient_name ?? "") || (await linkedName(vars)) || `HN ${shortHn(hn)}`;
+  return {
+    header: { clinicTh, clinicEn: settings.clinic_name_en?.trim() || clinicTh, phone: settings.clinic_phone?.trim() ?? "", patient, hn: shortHn(hn) },
+    lang,
+    items: rows.map((r) => {
+      const l = r.vn ? lineOf.get(`${r.vn}:${r.icode}`) : undefined;
+      return {
+        med: {
+          id: r.id, name: normalizeDrugName(r.name), icode: r.icode, vn: r.vn, dose: r.dose, method: r.method, meal: r.meal, times: r.times ?? [],
+          prn: r.prn, altDay: r.alt_day, note: r.note, qty: l?.qty == null ? null : Number(l.qty), unit: cleanHisText(l?.unit ?? "") || null,
+        },
+        info: have.get(r.icode) ?? null,
+        date: (r.vn && dateOf.get(r.vn)) || r.start_date,
+        stock: stock.get(r.icode) ?? null,
+      };
+    }),
+  };
+}
+
+async function linkedName(vars: string[]): Promise<string | null> {
+  const { data } = await db().from("patient_links").select("patient_name").in("hn", vars).not("patient_name", "is", null).limit(1);
+  return ((data ?? []) as { patient_name: string | null }[])[0]?.patient_name?.trim() || null;
+}
+async function defaultLang(vars: string[]): Promise<LabelLang> {
+  const { data: links } = await db().from("patient_links").select("conversation_id, role").in("hn", vars);
+  const own = ((links ?? []) as { conversation_id: string; role: string | null }[]).filter((l) => l.role !== "relative").map((l) => l.conversation_id);
+  if (!own.length) return "th";
+  const { data: convs } = await db().from("conversations").select("contact_id").in("id", own);
+  const cIds = [...new Set(((convs ?? []) as { contact_id: string }[]).map((c) => c.contact_id))];
+  if (!cIds.length) return "th";
+  const { data: contacts } = await db().from("contacts").select("language").in("id", cIds);
+  return ((contacts ?? []) as { language: string | null }[]).some((c) => c.language && c.language !== "th") ? "en" : "th";
+}
+
+/** แก้ข้อมูลฉลากของยา · confirm = เจ้าหน้าที่ตรวจข้อมูลที่ AI ร่างแล้ว */
+export async function saveDrugLabel(staffId: string, icode: unknown, b: Record<string, unknown>, confirm: boolean): Promise<DrugLabelInfo> {
+  if (!isId(icode)) throw new LabelError("ไม่พบยานี้", 404);
+  const checked = checkLabelInput(b);
+  if ("error" in checked) throw new LabelError(checked.error);
+  const { data: cur } = await db().from("hb_drug_labels").select(LABEL_COLS).eq("icode", icode).maybeSingle();
+  let name = (cur as LabelDb | null)?.name;
+  if (!name) {
+    const { data: m } = await db().from("hb_meds").select("name").eq("icode", icode).limit(1);
+    name = ((m ?? []) as { name: string }[])[0]?.name;
+  }
+  if (!name) throw new LabelError("ไม่พบยานี้", 404);
+  const v = checked.value;
+  const row: Record<string, unknown> = {
+    icode, name: normalizeDrugName(name), updated_by: staffId, updated_at: new Date().toISOString(),
+    ...(v.thName !== undefined ? { th_name: v.thName } : {}), ...(v.formTh !== undefined ? { form_th: v.formTh } : {}), ...(v.formEn !== undefined ? { form_en: v.formEn } : {}),
+    ...(v.indTh !== undefined ? { ind_th: v.indTh } : {}), ...(v.indEn !== undefined ? { ind_en: v.indEn } : {}),
+    ...(v.warnTh !== undefined ? { warn_th: v.warnTh } : {}), ...(v.warnEn !== undefined ? { warn_en: v.warnEn } : {}),
+    ...(v.repack !== undefined ? { repack: v.repack } : {}), ...(v.lastExp !== undefined ? { last_exp: v.lastExp } : {}),
+  };
+  if (confirm) {
+    const next = { ...(cur ? viewInfo(cur as LabelDb) : {}), ...v } as Partial<DrugLabelInfo>;
+    if (!next.thName?.trim()) throw new LabelError("ใส่ชื่อสามัญภาษาไทยก่อนยืนยัน");
+    if (!next.formTh?.trim()) throw new LabelError("ใส่รูปแบบยาก่อนยืนยัน");
+    if (!next.indTh?.trim()) throw new LabelError("ใส่ข้อบ่งใช้ก่อนยืนยัน");
+    if (!next.warnTh?.trim()) throw new LabelError("ใส่คำเตือนอย่างน้อย 1 ข้อก่อนยืนยัน");
+    row.confirmed = true;
+  }
+  const { data, error } = await db().from("hb_drug_labels").upsert(row, { onConflict: "icode" }).select(LABEL_COLS).maybeSingle();
+  if (error || !data) throw new LabelError("บันทึกไม่สำเร็จ", 500);
+  return viewInfo(data as LabelDb);
+}
+
+/** บันทึกว่าพิมพ์แล้ว · จำวันหมดอายุล่าสุดของยาแบ่งบรรจุ */
+export async function logLabelPrint(staffId: string, rawHn: unknown, b: Record<string, unknown>) {
+  const hn = hnOrThrow(rawHn);
+  const ids = Array.isArray(b.ids) ? b.ids.filter(isId).slice(0, 30) : [];
+  if (!ids.length) throw new LabelError("ไม่ได้เลือกยา");
+  const lang: LabelLang = b.lang === "en" ? "en" : "th";
+  const exps = (b.exps && typeof b.exps === "object" ? b.exps : {}) as Record<string, unknown>;
+  const now = new Date().toISOString();
+  await Promise.all(Object.entries(exps).flatMap(([icode, exp]) => {
+    const e = typeof exp === "string" ? normalizeExp(exp) : "";
+    return isId(icode) && validExp(e) ? [db().from("hb_drug_labels").update({ last_exp: e, updated_by: staffId, updated_at: now }).eq("icode", icode)] : [];
+  }));
+  await db().from("hb_label_prints").insert({ hn, vn: isId(b.vn) ? b.vn : null, med_ids: ids, lang, printed_by: staffId, printed_at: now });
+}

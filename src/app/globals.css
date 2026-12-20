@@ -2859,3 +2859,53 @@ button.lab-card { cursor: pointer; }
 .missed-rs-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .drawer-actions .missed-rs { display: inline-block; margin: 0; }
 .appt-row-kept { background: var(--accent-soft, rgba(74, 99, 224, .08)); }
+
+/* ---------- ฉลากยา (สมุดสุขภาพ): drawer + ฉลาก 80 × 50 มม. แนวนอน ขาวดำ ---------- */
+.hb-med-acts .icon-btn + .icon-btn { margin-left: 4px; }
+.lbl-drawer { width: min(480px, 100vw); }
+.lbl-lang { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lbl-list { display: flex; flex-direction: column; gap: 8px; }
+.lbl-item { border: 1px solid var(--line); border-radius: 10px; }
+.lbl-item.need { border-color: var(--warning-ink); }
+.lbl-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 12px; font-size: 14px; font-weight: 400; cursor: pointer; margin: 0; }
+.lbl-row input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent-solid); }
+.lbl-row .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.lbl-sum { display: block; width: 100%; padding: 7px 12px 7px 44px; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.lbl-sum:hover { background: var(--bg); }
+.lbl-body { border-top: 1px solid var(--line); padding: 10px 12px 12px; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px 10px; align-items: center; font-size: 13px; }
+.lbl-body > span { color: var(--muted); }
+.lbl-body input:not([type=checkbox]), .lbl-body textarea { width: 100%; font-size: 13px; }
+.lbl-body textarea { min-height: 56px; resize: vertical; padding: 8px 10px; line-height: 1.45; }
+.lbl-body input.bad { border-color: var(--danger-ink); }
+.lbl-body .full { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
+.lbl-exp { display: flex; gap: 10px; align-items: center; }
+.lbl-exp input:not([type=checkbox]) { width: 120px; }
+.lbl-chk { flex-direction: row; align-items: center; gap: 6px; font-weight: 400; white-space: nowrap; margin: 0; cursor: pointer; }
+.lbl-chk input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent-solid); }
+.lbl-prev-head { margin-top: 4px; }
+.lbl-paper { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.lbl-paper .rl { box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
+.lbl-foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.lbl-foot .muted { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@supports (corner-shape: squircle) { .lbl-item, .lbl-paper { border-radius: 15px; corner-shape: squircle; } }
+
+.rl { width: 80mm; height: 50mm; box-sizing: border-box; padding: 2mm 2.6mm; display: flex; flex-direction: column; gap: .55mm; overflow: hidden; background: #fff; color: #000; font-family: var(--font-plex), "IBM Plex Sans Thai", "Sarabun", "Tahoma", sans-serif; font-size: 7.9pt; line-height: 1.22; font-weight: 500; }
+.rl * { color: #000; }
+.rl b { font-weight: 700; }
+.rl-row { display: flex; justify-content: space-between; align-items: baseline; gap: 2mm; min-width: 0; }
+.rl-row > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rl-top { font-size: 7.3pt; }
+.rl-pt { font-size: 9pt; }
+.rl-drug { font-size: 12pt; letter-spacing: .2px; }
+.rl-qty { font-size: 10.4pt; flex-shrink: 0; }
+.rl-hr { border: 0; border-top: .8px dashed #000; margin: .3mm 0; width: 100%; }
+.rl-how { font-size: 10.6pt; font-weight: 700; line-height: 1.2; }
+.rl-note { font-weight: 700; }
+.rl-warn { border: 1px solid #000; padding: .5mm 1.2mm; font-size: 7.5pt; line-height: 1.22; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+body > .rl-print { display: none; }
+@media print {
+  body > .rl-print { display: block; }
+  body:has(> .rl-print) > *:not(.rl-print) { display: none !important; }
+  .rl-print .rl { break-after: page; page-break-after: always; box-shadow: none; }
+  .rl-print .rl:last-child { break-after: auto; page-break-after: auto; }
+}

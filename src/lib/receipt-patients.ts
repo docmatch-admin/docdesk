@@ -3,9 +3,9 @@
 // เติมชื่อเฉพาะแถวที่ยังไม่มีชื่อ หรือชื่อเดิมมาจากแหล่งนี้ (name_source = 'receipt') — ไม่ทับชื่อจาก iService / ที่เจ้าหน้าที่แก้
 import { supabaseAdmin } from "./supabase/admin";
 
-const RCPT_URL = process.env.RCPT_SUPABASE_URL ?? "https://brfddpdynusxiiqopark.supabase.co";
+export const RCPT_URL = process.env.RCPT_SUPABASE_URL ?? "https://brfddpdynusxiiqopark.supabase.co";
 // publishable key (เปิดเผยได้) · ค่าลับคือ RCPT_PATIENT_TOKEN ที่ RPC ตรวจเอง
-const RCPT_KEY = process.env.RCPT_PUBLISHABLE_KEY ?? "sb_publishable_CgCtkWyo6mUkJy7RGPEBQQ_h2eC1A4j";
+export const RCPT_KEY = process.env.RCPT_PUBLISHABLE_KEY ?? "sb_publishable_CgCtkWyo6mUkJy7RGPEBQQ_h2eC1A4j";
 export const RECEIPT_SOURCE = "receipt";
 const BATCH = 500;
 

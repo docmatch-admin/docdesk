@@ -10,6 +10,7 @@ import {
   thDateFull, thDateShort, TIME_PRESETS, usageText, whenShort, type Plan as RxPlan,
 } from "@/lib/health-book-staff-rules";
 import { LabValuesModal } from "./lab-values-modal";
+import { LabelDrawer, type LabelSource } from "./label-drawer";
 import { VisitHistoryBlock } from "../../inbox/visit-history";
 import type { BookMed, BookVaccine, BookVisit, BookVisitVax, BookVital, PatientBook, VisitDrugLine } from "@/lib/health-book-staff";
 
@@ -31,6 +32,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
   const [err, setErr] = useState<string | null>(null);
   const [labId, setLabId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [labels, setLabels] = useState<LabelSource | null>(null);
 
   const flash = (t: string) => { setToast(t); setTimeout(() => setToast(null), 3000); };
   const load = useCallback(async () => {
@@ -115,10 +117,11 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
                   onReopen={() => post({ action: "reopen", vn: v.vn })}
                   onVax={(x) => { setErr(null); setModal({ kind: "vaccine", v: null, from: { vn: v.vn, icode: x.icode, drugName: x.drugName }, name: x.name, doseNo: String(x.doseNo), doseTotal: "", givenOn: v.date, nextDue: x.nextDue ?? "" }); }}
                   onNoVax={() => post({ action: "noVaccines", vn: v.vn }).then((ok) => ok && flash("บันทึกแล้ว: ไม่ต้องบันทึกวัคซีน"))}
-                  onReopenVax={() => post({ action: "reopenVaccines", vn: v.vn })} />
+                  onReopenVax={() => post({ action: "reopenVaccines", vn: v.vn })}
+                  onLabels={() => setLabels({ vn: v.vn })} />
               ))}
             </section>
-            <MedsCard meds={book.meds} today={today} onCloseAsk={(id) => post({ action: "closeAsk", id }).then((ok) => ok && flash("ปิดคำขอแล้ว"))}
+            <MedsCard meds={book.meds} today={today} onLabel={(m) => setLabels({ ids: [m.id] })} onCloseAsk={(id) => post({ action: "closeAsk", id }).then((ok) => ok && flash("ปิดคำขอแล้ว"))}
               onAdd={() => { setErr(null); setModal({ kind: "med", med: null, name: "", start: today, plan: { dose: "1 เม็ด", method: "รับประทาน", meal: "after", times: [], prn: false, altDay: false, note: "", days: "", auto: false, code: "", from: null } }); }}
               onEdit={(m) => { setErr(null); setModal({ kind: "med", med: m, name: m.name, start: m.start, plan: { dose: m.dose ?? "", method: m.method ?? "รับประทาน", meal: m.meal, times: m.times, prn: m.prn, altDay: m.altDay, note: m.note ?? "", days: m.end ? String(daysBetween(m.start, m.end)) : "", auto: false, code: "", from: null } }); }} />
             <section className="card hb-card hb-history"><VisitHistoryBlock history={book.history} blurred={false} /></section>
@@ -164,6 +167,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
       </div>
 
       {labId && <LabValuesModal id={labId} onClose={() => { setLabId(null); load(); }} />}
+      {labels && <LabelDrawer hn={hn} source={labels} onClose={() => setLabels(null)} />}
       {modal && (
         <div className="hb-modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setModal(null); }}>
           {modal.kind === "visit" && (
@@ -219,14 +223,16 @@ function planFor(l: VisitDrugLine, preset?: RxPlan): Plan {
 }
 
 // ---------------------------------------------------------------------------
-function VisitBox({ v, today, focused, picked, busy, onToggle, onStart, onNone, onReopen, onVax, onNoVax, onReopenVax }: {
+function VisitBox({ v, today, focused, picked, busy, onToggle, onStart, onNone, onReopen, onVax, onNoVax, onReopenVax, onLabels }: {
   v: BookVisit; today: string; focused: boolean; picked: Set<string>; busy: boolean;
   onToggle: (icode: string) => void; onStart: () => void; onNone: () => void; onReopen: () => void;
-  onVax: (x: BookVisitVax) => void; onNoVax: () => void; onReopenVax: () => void;
+  onVax: (x: BookVisitVax) => void; onNoVax: () => void; onReopenVax: () => void; onLabels: () => void;
 }) {
   void today;
   const meds = v.lines.filter((l) => !l.vaccine);
   const medsOpen = meds.length > 0 && !v.review;
+  // ฉลากยา: เฉพาะยาที่ติ๊กว่าจ่ายจริงแล้ว · ปุ่มอยู่ที่เดิมเสมอ จางเมื่อไม่มียาให้พิมพ์
+  const printable = meds.filter((l) => l.recorded).length;
   const head = (
     <div className="hb-visit-head">
       <b>{thDateFull(v.date)}</b>
@@ -253,6 +259,11 @@ function VisitBox({ v, today, focused, picked, busy, onToggle, onStart, onNone, 
             <button type="button" className="btn primary small" disabled={busy || !picked.size} onClick={onStart}>กำหนดวิธีใช้ยา{picked.size ? ` ${picked.size} รายการ` : ""}</button>
           </div>
         </>
+      )}
+      {meds.length > 0 && v.review && (
+        <div className="hb-visit-foot">
+          <button type="button" className="btn primary small" disabled={busy || !printable} onClick={onLabels}><Icon name="printer" />พิมพ์ฉลากยา{printable ? ` ${printable} รายการ` : ""}</button>
+        </div>
       )}
       {v.vax.length > 0 && (
         <div className="hb-vax">
@@ -281,13 +292,13 @@ function VisitBox({ v, today, focused, picked, busy, onToggle, onStart, onNone, 
 }
 
 // ---------------------------------------------------------------------------
-function MedsCard({ meds, today, onAdd, onEdit, onCloseAsk }: { meds: BookMed[]; today: string; onAdd: () => void; onEdit: (m: BookMed) => void; onCloseAsk: (id: string) => void }) {
+function MedsCard({ meds, today, onAdd, onEdit, onLabel, onCloseAsk }: { meds: BookMed[]; today: string; onAdd: () => void; onEdit: (m: BookMed) => void; onLabel: (m: BookMed) => void; onCloseAsk: (id: string) => void }) {
   return (
     <section className="card hb-card">
       <header><h3>ยาในสมุด</h3><button type="button" className="link-btn" onClick={onAdd}>+ เพิ่มยาเอง</button></header>
       {!meds.length ? <div className="muted small hb-empty">ยังไม่มียาในสมุด</div> : (
         <table className="hb-table">
-          <thead><tr><th>ยาและวิธีใช้</th><th>ถึงวันที่</th><th>ที่มา</th><th>เตือน LINE</th><th><span className="sr-only">แก้</span></th></tr></thead>
+          <thead><tr><th>ยาและวิธีใช้</th><th>ถึงวันที่</th><th>ที่มา</th><th>เตือน LINE</th><th><span className="sr-only">พิมพ์ฉลาก / แก้</span></th></tr></thead>
           <tbody>
             {meds.map((m) => (
               <tr key={m.id}>
@@ -301,7 +312,8 @@ function MedsCard({ meds, today, onAdd, onEdit, onCloseAsk }: { meds: BookMed[];
                 <td className="nowrap">{m.end ? thDateShort(m.end, today) : m.prn ? "เมื่อมีอาการ" : "ใช้ต่อเนื่อง"}</td>
                 <td><span className={`lab-chip ${m.source === "clinic" ? "ok" : ""}`}>{m.source === "clinic" ? "คลินิกสั่ง" : "บันทึกเอง"}</span></td>
                 <td className="muted nowrap hb-m-hide">{m.remind ? "เปิด" : "ปิด"}</td>
-                <td style={{ textAlign: "right" }}>
+                <td className="nowrap hb-med-acts" style={{ textAlign: "right" }}>
+                  <button type="button" className="icon-btn" aria-label={`พิมพ์ฉลาก ${m.name}`} title={m.source === "clinic" && m.icode ? "พิมพ์ฉลากยา" : "พิมพ์ฉลากได้เฉพาะยาที่คลินิกจ่าย"} disabled={m.source !== "clinic" || !m.icode} onClick={() => onLabel(m)}><Icon name="printer" size={16} /></button>
                   {m.source === "clinic"
                     ? <button type="button" className="icon-btn" aria-label={`แก้ ${m.name}`} onClick={() => onEdit(m)}><Icon name="pencil" size={16} /></button>
                     : null}
