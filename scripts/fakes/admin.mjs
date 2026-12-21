@@ -105,6 +105,10 @@ function trackStatus(conv, before) {
 state.clock = nextTime;
 
 function withRelations(name, row) {
+  if (name === "patient_links") {
+    const conv = state.tables.conversations?.find((c) => c.id === row.conversation_id);
+    return { ...row, conversations: conv ? withRelations("conversations", conv) : null };
+  }
   if (name !== "conversations") return row;
   return {
     ...row,

@@ -10,6 +10,9 @@ import {
 } from "@/lib/drug-label-rules";
 import type { LabelSheet } from "@/lib/drug-label-store";
 
+/** รอ AI ร่างฉลากต่อยาสูงสุด 10 วินาที · เกินหรือไม่สำเร็จ = ช่องว่างให้เจ้าหน้าที่กรอกเอง */
+const DRAFT_WAIT_MS = 10_000;
+
 /** สติกเกอร์ 80 × 50 มม. แนวนอน ไม่มีขอบ · ใส่ตอนพิมพ์ฉลากเท่านั้น (ไม่ไปทับขนาดหน้าใบเสร็จ/ใบนัด) */
 const PRINT_CSS = "@page { size: 80mm 50mm; margin: 0; } @media print { html, body { width: 80mm; margin: 0 !important; padding: 0 !important; background: #fff !important; } }";
 
@@ -57,6 +60,8 @@ export function LabelDrawer({ hn, source, onClose }: { hn: string; source: Label
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [printing, setPrinting] = useState(false);
+  /** รหัสยาที่ AI กำลังร่าง (ยาละ 1 request พร้อมกัน) */
+  const [drafting, setDrafting] = useState<Set<string>>(new Set());
 
   const query = "vn" in source ? `vn=${encodeURIComponent(source.vn)}` : `ids=${source.ids.map(encodeURIComponent).join(",")}`;
   useEffect(() => {
@@ -74,9 +79,24 @@ export function LabelDrawer({ hn, source, onClose }: { hn: string; source: Label
         const e = it.stock?.expiry ?? (it.info?.repack ? it.info.lastExp : null);
         if (e) ex[it.med.icode] = e;
       }
-      setSheet(s); setLang(s.lang); setInfos(inf); setExps(ex);
+      const wait = [...new Set(s.items.filter((it) => it.status === "drafting" && it.med.icode).map((it) => it.med.icode!))];
+      setSheet(s); setLang(s.lang); setInfos(inf); setExps(ex); setDrafting(new Set(wait));
       setDrafts(Object.fromEntries(Object.entries(inf).map(([k, v]) => [k, pickFields(v)])));
-      setOpenIc(s.items.find((it) => it.med.icode && labelMissing(inf[it.med.icode], s.lang, ex[it.med.icode] ?? "").length)?.med.icode ?? null);
+      setOpenIc(s.items.find((it) => it.med.icode && !wait.includes(it.med.icode) && labelMissing(inf[it.med.icode], s.lang, ex[it.med.icode] ?? "").length)?.med.icode ?? null);
+      // ยาที่ยังไม่มีข้อมูลฉลาก: ร่างทีละยาพร้อมกัน เสร็จแถวไหนเติมแถวนั้น (ยังไม่ยืนยัน) · ยาอื่นยืนยันได้ระหว่างรอ
+      for (const ic of wait) {
+        fetch(`/api/health-book/staff/${encodeURIComponent(hn)}/labels`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "draft", icode: ic }), signal: AbortSignal.timeout(DRAFT_WAIT_MS),
+        }).then(async (r) => (r.ok ? ((await r.json()) as { info: DrugLabelInfo }).info : null)).catch(() => null).then((info) => {
+          if (!alive) return;
+          setDrafting((cur) => { const n = new Set(cur); n.delete(ic); return n; });
+          // ร่างไม่ได้: ช่องว่าง (รูปแบบยาจากหน่วยถ้ามี) ให้เจ้าหน้าที่กรอกเอง
+          setInfos((cur) => ({ ...cur, [ic]: info }));
+          setDrafts((cur) => ({ ...cur, [ic]: pickFields(info) }));
+          setOpenIc((cur) => cur ?? ic);
+        });
+      }
     }).catch(() => alive && setLoadErr("โหลดข้อมูลฉลากไม่สำเร็จ"));
     return () => { alive = false; };
   }, [hn, query]);
@@ -183,7 +203,8 @@ export function LabelDrawer({ hn, source, onClose }: { hn: string; source: Label
                   const on = !off.has(it.med.id);
                   const miss = missingOf(ic);
                   const open = openIc === ic;
-                  const chip = !info?.confirmed ? ["wait", "AI ร่าง · รอยืนยัน"] : info.repack && !validExp(exps[ic]) ? ["bad", "ใส่วันหมดอายุ"] : miss.length ? ["bad", "ข้อมูลไม่ครบ"] : ["ok", "พร้อมพิมพ์"];
+                  const busyAi = drafting.has(ic);
+                  const chip = busyAi ? ["wait", "AI กำลังร่าง…"] : !info?.confirmed ? ["wait", "AI ร่าง · รอยืนยัน"] : info.repack && !validExp(exps[ic]) ? ["bad", "ใส่วันหมดอายุ"] : miss.length ? ["bad", "ข้อมูลไม่ครบ"] : ["ok", "พร้อมพิมพ์"];
                   return (
                     <div key={it.med.id} className={`lbl-item ${on && (miss.length || dirty(ic)) ? "need" : ""}`}>
                       <label className="lbl-row">
@@ -191,7 +212,9 @@ export function LabelDrawer({ hn, source, onClose }: { hn: string; source: Label
                         <span className="one" title={it.med.name}>{it.med.name}</span>
                         <span className={`lab-chip ${chip[0]}`}>{chip[1]}</span>
                       </label>
-                      {!open ? (
+                      {busyAi ? (
+                        <div className="lbl-sum" style={{ cursor: "default" }} aria-live="polite">AI กำลังร่าง…</div>
+                      ) : !open ? (
                         <button type="button" className="lbl-sum" onClick={() => setOpenIc(ic)}>{[info?.thName, lang === "en" ? info?.indEn : info?.indTh].filter(Boolean).join(" · ") || "กดเพื่อกรอกข้อมูลฉลาก"}</button>
                       ) : (
                         <div className="lbl-body">

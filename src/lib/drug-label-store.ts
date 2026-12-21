@@ -47,28 +47,77 @@ const viewInfo = (r: LabelDb): DrugLabelInfo => ({
   warnTh: r.warn_th, warnEn: r.warn_en, repack: r.repack, lastExp: r.last_exp, confirmed: r.confirmed,
 });
 
-/** AI ร่างข้อมูลฉลากของยาที่ยังไม่มี แล้วบันทึกเป็นร่าง (confirmed = false) · AI ใช้ไม่ได้ = คืนช่องว่างให้เจ้าหน้าที่กรอกเอง (ไม่บันทึก) */
-async function draftLabel(icode: string, name: string, unit: string | null): Promise<DrugLabelInfo> {
+/** เวลาสูงสุดที่รอ AI ร่างฉลาก 1 ยา · เกินแล้วไม่บันทึกร่าง ให้เจ้าหน้าที่กรอกเอง (หน้าต่างฉลากรอ 10 วินาที) */
+export const LABEL_DRAFT_TIMEOUT_MS = 9_000;
+const blankInfo = (icode: string, name: string, unit: string | null): DrugLabelInfo => {
   const form = formFromUnit(unit);
+  return { icode, name, thName: "", formTh: form.th, formEn: form.en, indTh: "", indEn: "", warnTh: "", warnEn: "", repack: false, lastExp: null, confirmed: false };
+};
+
+/** AI ร่างข้อมูลฉลากของยาที่ยังไม่มี แล้วบันทึกเป็นร่าง (confirmed = false) · AI ใช้ไม่ได้หรือเกินเวลา = null (ไม่บันทึก) */
+async function draftLabel(icode: string, name: string, unit: string | null, timeoutMs: number): Promise<DrugLabelInfo | null> {
+  const form = formFromUnit(unit);
+  let expired = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const d = parseLabelDraft(await callModel<unknown>({ task: "draft", system: LABEL_AI_SYSTEM, user: labelAiUser(name, unit), temperature: 0.1 }));
+    const reply = await Promise.race([
+      callModel<unknown>({ task: "draft", system: LABEL_AI_SYSTEM, user: labelAiUser(name, unit), temperature: 0.1 }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => { expired = true; reject(new Error("AI ร่างฉลากเกินเวลา")); }, timeoutMs); }),
+    ]);
+    if (expired) return null;
+    const d = parseLabelDraft(reply);
     const row = {
       icode, name, th_name: d.thName, form_th: d.formTh || form.th, form_en: d.formEn || form.en, ind_th: d.indTh, ind_en: d.indEn,
       warn_th: d.warnTh, warn_en: d.warnEn, repack: false, confirmed: false, updated_at: new Date().toISOString(),
     };
-    // ยาตัวเดียวกันอาจถูกร่างพร้อมกันจากสองหน้าจอ: ถ้ามีแล้วใช้ของที่มี
+    // ยาตัวเดียวกันอาจถูกร่างพร้อมกันจากสองหน้าจอ หรือเจ้าหน้าที่กรอกเองไปก่อน: ถ้ามีแล้วใช้ของที่มี ไม่ทับ
     const { data } = await db().from("hb_drug_labels").upsert(row, { onConflict: "icode", ignoreDuplicates: true }).select(LABEL_COLS).maybeSingle();
     if (data) return viewInfo(data as LabelDb);
     const { data: had } = await db().from("hb_drug_labels").select(LABEL_COLS).eq("icode", icode).maybeSingle();
     if (had) return viewInfo(had as LabelDb);
   } catch (e) {
     console.error("drug label AI draft failed", icode, e instanceof Error ? e.message : e);
+  } finally {
+    clearTimeout(timer);
   }
-  return { icode, name, thName: "", formTh: form.th, formEn: form.en, indTh: "", indEn: "", warnTh: "", warnEn: "", repack: false, lastExp: null, confirmed: false };
+  return null;
 }
 
-/** stock = วันหมดอายุของล็อตที่จ่ายตาม FEFO จากระบบจัดซื้อยา (ไม่มี = null) */
-export interface LabelItem { med: LabelMed; info: DrugLabelInfo | null; date: string; stock: DrugExpiry | null }
+/** ร่างที่กำลังทำอยู่ในเครื่องนี้ (กันเปิดหน้าต่างฉลากซ้ำแล้วเรียก AI ซ้ำ) */
+const inflight = new Map<string, Promise<{ info: DrugLabelInfo; drafted: boolean }>>();
+
+/**
+ * ร่างฉลากยา 1 ตัว (หน้าต่างฉลากเรียกทีละยา · สคริปต์ร่างล่วงหน้าก็ใช้)
+ * มีข้อมูลฉลากอยู่แล้ว (ร่างหรือยืนยันแล้ว) = คืนของเดิม ไม่เรียก AI · ร่างไม่ได้ = ช่องว่าง (รูปแบบยาจากหน่วย) drafted = false
+ */
+export async function draftDrugLabel(icode: unknown, timeoutMs = LABEL_DRAFT_TIMEOUT_MS): Promise<{ info: DrugLabelInfo; drafted: boolean }> {
+  if (!isId(icode)) throw new LabelError("ไม่พบยานี้", 404);
+  const running = inflight.get(icode);
+  if (running) return running;
+  const job = (async () => {
+    const { data: had } = await db().from("hb_drug_labels").select(LABEL_COLS).eq("icode", icode).maybeSingle();
+    if (had) return { info: viewInfo(had as LabelDb), drafted: false };
+    const [{ data: meds }, { data: presets }, { data: lines }] = await Promise.all([
+      db().from("hb_meds").select("name").eq("icode", icode).limit(1),
+      db().from("hb_drug_presets").select("name").eq("icode", icode).limit(1),
+      db().from("his_visit_drug_cache").select("unit").eq("icode", icode).limit(1),
+    ]);
+    const raw = ((meds ?? []) as { name: string }[])[0]?.name ?? ((presets ?? []) as { name: string }[])[0]?.name;
+    if (!raw) throw new LabelError("ไม่พบยานี้", 404);
+    const name = normalizeDrugName(raw);
+    const unit = cleanHisText(((lines ?? []) as { unit: string | null }[])[0]?.unit ?? "") || null;
+    const info = await draftLabel(icode, name, unit, timeoutMs);
+    return info ? { info, drafted: true } : { info: blankInfo(icode, name, unit), drafted: false };
+  })();
+  inflight.set(icode, job);
+  try { return await job; } finally { inflight.delete(icode); }
+}
+
+/**
+ * stock = วันหมดอายุของล็อตที่จ่ายตาม FEFO จากระบบจัดซื้อยา (ไม่มี = null)
+ * status "drafting" = ยาที่ยังไม่มีข้อมูลฉลาก (info = null): หน้าต่างฉลากเรียก POST action "draft" ทีละยาเอง ไม่รอ AI ในนี้
+ */
+export interface LabelItem { med: LabelMed; info: DrugLabelInfo | null; status: "ready" | "drafting"; date: string; stock: DrugExpiry | null }
 export interface LabelSheet { header: Omit<LabelHeader, "date">; lang: LabelLang; items: LabelItem[] }
 
 /**
@@ -106,14 +155,6 @@ export async function labelSheet(rawHn: unknown, opts: { vn?: unknown; ids?: unk
   const vRows = (visits ?? []) as { vn: string; patient_name: string | null; visit_date: string }[];
   const dateOf = new Map(vRows.map((v) => [v.vn, v.visit_date]));
   const have = new Map(((labels ?? []) as LabelDb[]).map((r) => [r.icode, viewInfo(r)]));
-  // ยาที่ยังไม่มีข้อมูลฉลาก: AI ร่างพร้อมกัน
-  const missing = icodes.filter((ic) => !have.has(ic));
-  const drafted = await Promise.all(missing.map((ic) => {
-    const r = rows.find((x) => x.icode === ic)!;
-    const l = r.vn ? lineOf.get(`${r.vn}:${ic}`) : undefined;
-    return draftLabel(ic, normalizeDrugName(r.name), cleanHisText(l?.unit ?? "") || null);
-  }));
-  for (const d of drafted) have.set(d.icode, d);
   const patient = cleanHisText(vRows.find((v) => v.patient_name)?.patient_name ?? "") || (await linkedName(vars)) || `HN ${shortHn(hn)}`;
   return {
     header: { clinicTh, clinicEn: settings.clinic_name_en?.trim() || clinicTh, phone: settings.clinic_phone?.trim() ?? "", patient, hn: shortHn(hn) },
@@ -126,6 +167,7 @@ export async function labelSheet(rawHn: unknown, opts: { vn?: unknown; ids?: unk
           prn: r.prn, altDay: r.alt_day, note: r.note, qty: l?.qty == null ? null : Number(l.qty), unit: cleanHisText(l?.unit ?? "") || null,
         },
         info: have.get(r.icode) ?? null,
+        status: have.has(r.icode) ? "ready" : "drafting",
         date: (r.vn && dateOf.get(r.vn)) || r.start_date,
         stock: stock.get(r.icode) ?? null,
       };
@@ -137,15 +179,14 @@ async function linkedName(vars: string[]): Promise<string | null> {
   const { data } = await db().from("patient_links").select("patient_name").in("hn", vars).not("patient_name", "is", null).limit(1);
   return ((data ?? []) as { patient_name: string | null }[])[0]?.patient_name?.trim() || null;
 }
+/** ภาษาเริ่มต้นของฉลาก: แชทของคนไข้เอง (ไม่นับญาติ) ที่ผูก HN นี้ เป็นภาษาอื่นที่ไม่ใช่ไทย = อังกฤษ · query เดียว */
 async function defaultLang(vars: string[]): Promise<LabelLang> {
-  const { data: links } = await db().from("patient_links").select("conversation_id, role").in("hn", vars);
-  const own = ((links ?? []) as { conversation_id: string; role: string | null }[]).filter((l) => l.role !== "relative").map((l) => l.conversation_id);
-  if (!own.length) return "th";
-  const { data: convs } = await db().from("conversations").select("contact_id").in("id", own);
-  const cIds = [...new Set(((convs ?? []) as { contact_id: string }[]).map((c) => c.contact_id))];
-  if (!cIds.length) return "th";
-  const { data: contacts } = await db().from("contacts").select("language").in("id", cIds);
-  return ((contacts ?? []) as { language: string | null }[]).some((c) => c.language && c.language !== "th") ? "en" : "th";
+  const { data } = await db().from("patient_links").select("role, conversations(contacts(language))").in("hn", vars);
+  type Row = { role: string | null; conversations: { contacts: { language: string | null } | null } | null };
+  return ((data ?? []) as unknown as Row[]).some((l) => {
+    const lang = l.role !== "relative" ? l.conversations?.contacts?.language : null;
+    return !!lang && lang !== "th";
+  }) ? "en" : "th";
 }
 
 /** แก้ข้อมูลฉลากของยา · confirm = เจ้าหน้าที่ตรวจข้อมูลที่ AI ร่างแล้ว */

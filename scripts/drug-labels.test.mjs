@@ -86,32 +86,89 @@ beforeEach(() => {
   });
 });
 
-test("เปิดฉลากทั้ง visit: เฉพาะยาคลินิกที่บันทึกแล้ว · ยาใหม่ AI ร่าง (รอยืนยัน) · คนไข้ต่างชาติเริ่มที่อังกฤษ", async () => {
-  ai.aiLog.byPrompt.push([/dispensing-label/, { thName: "อะม็อกซีซิลลิน", formTh: "ยาแคปซูล", formEn: "capsule", indTh: "ยาปฏิชีวนะ", indEn: "Antibiotic", warnTh: "แพ้ยาให้หยุดยา", warnEn: "Stop if allergic" }]);
+const AMOX = { thName: "อะม็อกซีซิลลิน", formTh: "ยาแคปซูล", formEn: "capsule", indTh: "ยาปฏิชีวนะ", indEn: "Antibiotic", warnTh: "แพ้ยาให้หยุดยา", warnEn: "Stop if allergic" };
+
+test("เปิดฉลากทั้ง visit: ไม่รอ AI · ยาที่ยังไม่มีฉลากเป็น drafting ช่องว่าง · คนไข้ต่างชาติเริ่มที่อังกฤษ", async () => {
+  ai.aiLog.byPrompt.push([/dispensing-label/, AMOX]);
   const s = await S.labelSheet("4821", { vn: "V1" });
   assert.equal(s.lang, "en");
   assert.equal(s.header.hn, "4821");
   assert.equal(s.header.patient, "JOHN SMITH");
   assert.deepEqual(s.items.map((i) => i.med.id), ["med-a", "med-p"]);
+  assert.equal(ai.aiLog.prompts.length, 0);
   const a = s.items[0];
   assert.equal(a.med.qty, 21);
-  assert.equal(a.info.thName, "อะม็อกซีซิลลิน");
-  assert.equal(a.info.confirmed, false);
-  assert.match(ai.aiLog.prompts[0].user, /AMOXICILLIN 500 MG/);
-  assert.doesNotMatch(ai.aiLog.prompts[0].user, /JOHN|4821/);
+  assert.equal(a.med.name, "AMOXICILLIN 500 MG");
+  assert.equal(a.status, "drafting");
+  assert.equal(a.info, null);
+  assert.equal(s.items[1].status, "ready");
   assert.equal(s.items[1].info.confirmed, true);
-  assert.equal(state.tables.hb_drug_labels.find((r) => r.icode === "A1").confirmed, false);
-  // เปิดอีกครั้ง: ใช้ร่างเดิม ไม่เรียก AI ซ้ำ
-  await S.labelSheet("4821", { vn: "V1" });
+  assert.equal(state.tables.hb_drug_labels.some((r) => r.icode === "A1"), false);
+});
+
+test("ร่างทีละยา: บันทึกเป็นร่างยังไม่ยืนยัน · AI ไม่เห็นข้อมูลคนไข้ · มีร่างแล้วไม่ร่างซ้ำ · เปิดอีกครั้งพร้อมใช้", async () => {
+  ai.aiLog.byPrompt.push([/dispensing-label/, AMOX]);
+  const r = await S.draftDrugLabel("A1");
+  assert.equal(r.drafted, true);
+  assert.equal(r.info.thName, "อะม็อกซีซิลลิน");
+  assert.equal(r.info.confirmed, false);
+  assert.match(ai.aiLog.prompts[0].user, /AMOXICILLIN 500 MG/);
+  assert.match(ai.aiLog.prompts[0].user, /CAP/);
+  assert.doesNotMatch(ai.aiLog.prompts[0].user, /JOHN|4821/);
+  assert.equal(state.tables.hb_drug_labels.find((x) => x.icode === "A1").confirmed, false);
+  const again = await S.draftDrugLabel("A1");
+  assert.equal(again.drafted, false);
+  assert.equal(again.info.thName, "อะม็อกซีซิลลิน");
   assert.equal(ai.aiLog.prompts.length, 1);
+  const s = await S.labelSheet("4821", { vn: "V1" });
+  assert.equal(s.items[0].status, "ready");
+  assert.equal(s.items[0].info.thName, "อะม็อกซีซิลลิน");
+  // ยาที่ยืนยันแล้วก็ไม่ร่างทับ
+  assert.equal((await S.draftDrugLabel("P1")).info.thName, "พาราเซตามอล");
+  assert.equal(ai.aiLog.prompts.length, 1);
+});
+
+test("เปิดหน้าต่างฉลากสองครั้งพร้อมกัน: เรียก AI ครั้งเดียว", async () => {
+  ai.aiLog.byPrompt.push([/dispensing-label/, AMOX]);
+  ai.aiLog.delayNext = 30;
+  const [x, y] = await Promise.all([S.draftDrugLabel("A1"), S.draftDrugLabel("A1")]);
+  assert.equal(ai.aiLog.prompts.length, 1);
+  assert.equal(x.info.thName, "อะม็อกซีซิลลิน");
+  assert.equal(y.info.thName, "อะม็อกซีซิลลิน");
+  assert.equal(state.tables.hb_drug_labels.filter((r) => r.icode === "A1").length, 1);
 });
 
 test("AI ใช้ไม่ได้: คืนช่องว่างให้กรอกเอง (รูปแบบยาจากหน่วย) ไม่บันทึกร่าง", async () => {
   ai.calls.failNext = new Error("down");
-  const s = await S.labelSheet("4821", { ids: ["med-a"] });
-  assert.equal(s.items[0].info.thName, "");
-  assert.equal(s.items[0].info.formTh, "ยาแคปซูล");
-  assert.equal(state.tables.hb_drug_labels.some((r) => r.icode === "A1"), false);
+  const r = await S.draftDrugLabel("A1");
+  assert.equal(r.drafted, false);
+  assert.equal(r.info.thName, "");
+  assert.equal(r.info.formTh, "ยาแคปซูล");
+  assert.equal(state.tables.hb_drug_labels.some((x) => x.icode === "A1"), false);
+});
+
+test("AI เกินเวลา: ช่องว่าง และไม่บันทึกร่างที่มาทีหลัง", async () => {
+  ai.aiLog.byPrompt.push([/dispensing-label/, AMOX]);
+  ai.aiLog.delayNext = 80;
+  const r = await S.draftDrugLabel("A1", 20);
+  assert.equal(r.drafted, false);
+  assert.equal(r.info.thName, "");
+  await new Promise((ok) => setTimeout(ok, 120));
+  assert.equal(state.tables.hb_drug_labels.some((x) => x.icode === "A1"), false);
+});
+
+test("ร่างล่วงหน้าจากวิธีใช้ที่จำไว้: ยาที่ยังไม่เคยจ่ายก็ร่างได้ · รหัสยาที่ไม่มีในระบบ = ไม่พบ", async () => {
+  state.tables.hb_drug_presets = [{ icode: "D9", name: "domperidone 10 mg", plan: {} }];
+  ai.aiLog.byPrompt.push([/dispensing-label/, { ...AMOX, thName: "ดอมเพอริโดน" }]);
+  const r = await S.draftDrugLabel("D9");
+  assert.equal(r.drafted, true);
+  assert.equal(state.tables.hb_drug_labels.find((x) => x.icode === "D9").name, "DOMPERIDONE 10 MG");
+  await assert.rejects(S.draftDrugLabel("NOPE"), /ไม่พบยานี้/);
+});
+
+test("ภาษาเริ่มต้น: แชทของญาติที่เป็นภาษาอื่นไม่ทำให้ฉลากเป็นอังกฤษ", async () => {
+  state.tables.patient_links[0].role = "relative";
+  assert.equal((await S.labelSheet("4821", { vn: "V1" })).lang, "th");
 });
 
 test("ยืนยันข้อมูล: ต้องครบ ชื่อไทย รูปแบบ ข้อบ่งใช้ คำเตือน · บันทึก EXP ล่าสุดตอนพิมพ์", async () => {
