@@ -11,7 +11,9 @@ import {
 import { clinicVaccineRows, mergeVaccines, numberDoses, vaccineGroupOf } from "./vaccine-series";
 import { homeTrends, labTrend, patientLabValues, watchCount } from "./lab-values-store";
 import { labAdvice } from "./lab-advice";
-import { LiffAppointmentError, liffConfirmAppointment, liffRequestReschedule, liffRescheduleOptions } from "./appointment-store";
+import { LiffAppointmentError, liffConfirmAppointment, liffRequestReschedule, liffRescheduleOptions, loadClinicSchedule } from "./appointment-store";
+import { addDays, rescheduleDays, slotsForDate, type ClinicSchedule } from "./appointment-rules";
+import { thaiDate, thaiWeekday } from "./booking-rules";
 import {
   bmiFrom, bpLevel, checkBp, checkSugar, daySlots, medActiveOn, isDate, isTime, levelLabel, mealText, mergeThresholds, normalizeDrugName, normalizeHomeCards, parseSubject,
   heightFromBmi, parseHeight, shortHn, subjectOfHn, subjectOfPerson, sugarLevel, type LogLite, type MedLite, type Thresholds, type VitalLevel,
@@ -699,7 +701,109 @@ async function openAppointments(people: Person[], convIds: string[], now: number
 
 export async function appointmentsData(userId: string, now = Date.now()) {
   const { people, convIds } = await lineAccount(userId);
-  return { today: bangkokToday(now), appointments: await openAppointments(people, convIds, now), multi: people.length > 1 };
+  const [appointments, requests] = await Promise.all([openAppointments(people, convIds, now), pendingBookingRequests(convIds, now)]);
+  return { today: bangkokToday(now), appointments, requests, multi: people.length > 1 };
+}
+
+// ---------------------------------------------------------------------------
+// นัดใหม่จากสมุด: คนไข้เลือกเรื่อง วัน เวลา → คำขอใน bookings (คิว "ยืนยันนัด" เดียวกับนัดที่ AI รับในแชท)
+// เจ้าหน้าที่ยืนยันก่อนจึงเป็นนัดจริง · คำขอที่รออยู่ 1 รายการต่อคน (ส่งใหม่ = แก้อันเดิม)
+// ---------------------------------------------------------------------------
+// วันและช่วงเวลา = ช่วงของคลินิก (ตั้งค่า → นัดหมาย) แบบเดียวกับหน้าขอเลื่อน: ตั้งแต่พรุ่งนี้ 14 วันเปิด ข้ามวันหยุดพิเศษ
+const BOOK_DAYS = 14;
+const bookingDays = (today: string, sch: ClinicSchedule) =>
+  rescheduleDays(today, "", sch, BOOK_DAYS).map((date) => ({ date, slots: slotsForDate(date, sch).map((x) => ({ id: x.slot_id, label: x.label, start: x.start, end: x.end })) })).filter((d) => d.slots.length);
+const scheduleFor = (today: string) => loadClinicSchedule(today, addDays(today, 60));
+export interface BookingRequestView { id: string; who: string; purpose: string; date: string; time: string }
+async function pendingBookingRequests(convIds: string[], now: number): Promise<BookingRequestView[]> {
+  if (!convIds.length) return [];
+  const today = bangkokToday(now);
+  const { data } = await supabaseAdmin().from("bookings").select('id, service, "date", "time", name')
+    .in("conversation_id", convIds).eq("status", "ai_confirmed").gte("date", today).order("date").limit(20);
+  const rows = (data ?? []) as { id: string; service: string; date: string; time: string; name: string | null }[];
+  if (!rows.length) return [];
+  // คำขอจากกล่องนัดเก็บเวลาเริ่มของช่วง → แสดงเป็น "ช่วงเช้า 08:00–12:00" · นัดที่ AI รับในแชทเป็นเวลาตรง แสดงตามนั้น
+  const sch = await scheduleFor(today);
+  return rows.map((b) => {
+    const t = String(b.time).slice(0, 5);
+    const slot = slotsForDate(b.date, sch).find((x) => x.start === t);
+    return { id: b.id, who: b.name?.trim() ?? "", purpose: b.service, date: b.date, time: slot ? `${slot.label} ${slot.start}–${slot.end}` : t };
+  });
+}
+
+/** ตัวเลือกของกล่องนัดใหม่: นัดให้ใคร · เรื่องที่นัด (ตั้งค่า → นัดหมาย) · วันและเวลาที่คลินิกเปิด */
+export async function newBookingOptions(userId: string, now = Date.now()) {
+  const { people } = await lineAccount(userId);
+  const today = bangkokToday(now);
+  const [{ data: purposes }, sch] = await Promise.all([
+    supabaseAdmin().from("appointment_purposes").select("id, name").eq("active", true).order("sort_order").order("name").limit(30),
+    scheduleFor(today),
+  ]);
+  return {
+    people: people.map((p) => ({ subject: p.subject, name: p.name })),
+    purposes: ((purposes ?? []) as { id: string; name: string }[]).map((x) => ({ id: x.id, name: x.name.trim() })),
+    days: bookingDays(today, sch),
+  };
+}
+
+export async function requestNewBooking(userId: string, b: Record<string, unknown>, now = Date.now()) {
+  const { people, convIds } = await lineAccount(userId);
+  const p = people.find((x) => x.subject === b.subject);
+  if (!p) throw new HbError("ไม่พบคนที่จะนัด", 404);
+  if (!convIds.length) throw new HbError("เปิดแชทของคลินิกใน LINE ก่อน แล้วลองใหม่", 409);
+  const db = supabaseAdmin();
+  let purpose = "";
+  if (b.purposeId === "other") {
+    purpose = typeof b.other === "string" ? b.other.replace(/\s+/g, " ").trim() : "";
+    if (!purpose || purpose.length > 60) throw new HbError("พิมพ์เรื่องที่ต้องการนัด (ไม่เกิน 60 ตัวอักษร)");
+  } else {
+    if (!isId(b.purposeId)) throw new HbError("เลือกเรื่องที่ต้องการนัด");
+    const { data } = await db.from("appointment_purposes").select("name").eq("id", b.purposeId).eq("active", true).maybeSingle();
+    purpose = (data as { name: string } | null)?.name?.trim() ?? "";
+    if (!purpose) throw new HbError("เลือกเรื่องที่ต้องการนัด");
+  }
+  const today = bangkokToday(now);
+  const day = typeof b.date === "string" ? bookingDays(today, await scheduleFor(today)).find((d) => d.date === b.date) : undefined;
+  const slot = day?.slots.find((x) => x.id === b.slotId);
+  if (!day || !slot) throw new HbError("เลือกวันเวลานี้ไม่ได้ (คลินิกปิดหรือเต็มแล้ว) กรุณาเลือกใหม่", 400);
+  const date = day.date, time = slot.start;
+  // แชทที่ผูก HN ของคนนี้ก่อน · ไม่มี = แชทแรกของบัญชี
+  let conv = convIds[0];
+  if (p.hn) {
+    const { data: links } = await db.from("patient_links").select("conversation_id").in("hn", hnVariants(p.hn)).in("conversation_id", convIds).limit(1);
+    conv = ((links ?? []) as { conversation_id: string }[])[0]?.conversation_id ?? conv;
+  }
+  const at = new Date(now).toISOString();
+  const { data: mine } = await db.from("bookings").select("id, conversation_id").in("conversation_id", convIds)
+    .eq("status", "ai_confirmed").eq("name", p.name).gte("date", bangkokToday(now)).limit(1);
+  const existing = ((mine ?? []) as { id: string; conversation_id: string }[])[0];
+  if (existing) {
+    await db.from("bookings").update({ service: purpose, date, time, updated_at: at }).eq("id", existing.id);
+    conv = existing.conversation_id;
+  } else {
+    const { error } = await db.from("bookings").insert({ conversation_id: conv, service: purpose, date, time, name: p.name, status: "ai_confirmed", created_at: at, updated_at: at });
+    if (error) throw error;
+  }
+  const when = `วัน${thaiWeekday(date)}ที่ ${thaiDate(date)} ${slot.label} ${slot.start}–${slot.end} น.`;
+  const who = `${p.name}${p.hn ? ` HN ${shortHn(p.hn)}` : ""}`;
+  const text = `คนไข้${existing ? "แก้คำขอนัด" : "ขอนัด"}ผ่านสมุดสุขภาพ: ${purpose} · ${who} · ${when} — รอเจ้าหน้าที่ลงนัด`;
+  await db.from("messages").insert({ conversation_id: conv, direction: "in", sender_type: "system", language: "th", external_id: null, body: text });
+  await db.from("conversations").update({ last_message_at: at, last_message_preview: text.slice(0, 120) }).eq("id", conv);
+  return appointmentsData(userId, now);
+}
+
+/** คนไข้ยกเลิกคำขอนัดที่ยังรอคลินิกยืนยัน (เฉพาะของบัญชีนี้) */
+export async function cancelBookingRequest(userId: string, id: unknown, now = Date.now()) {
+  if (!isId(id)) throw new HbError("ไม่พบคำขอนี้", 404);
+  const { convIds } = await lineAccount(userId);
+  const db = supabaseAdmin();
+  const { data } = await db.from("bookings").select("id, conversation_id, service, name").eq("id", id).eq("status", "ai_confirmed").maybeSingle();
+  const r = data as { id: string; conversation_id: string; service: string; name: string | null } | null;
+  if (!r || !convIds.includes(r.conversation_id)) throw new HbError("ไม่พบคำขอนี้", 404);
+  const at = new Date(now).toISOString();
+  await db.from("bookings").update({ status: "cancelled", updated_at: at }).eq("id", r.id);
+  await db.from("messages").insert({ conversation_id: r.conversation_id, direction: "in", sender_type: "system", language: "th", external_id: null, body: `คนไข้ยกเลิกคำขอนัดผ่านสมุดสุขภาพ: ${r.service}${r.name ? ` · ${r.name}` : ""}` });
+  return appointmentsData(userId, now);
 }
 
 function apptError(e: unknown): never {

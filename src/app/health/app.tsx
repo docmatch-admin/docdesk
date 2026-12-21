@@ -23,7 +23,9 @@ interface Home {
   lab?: { id: string; date: string; isNew: boolean; watch: number; watchLevel?: LabLevel } | null; appt?: { date: string; time: string; purpose: string } | null;
 }
 interface ApptView { id: string; who: string; hn: string | null; purpose: string; date: string; time: string; instructions: string | null; status: "scheduled" | "confirmed" | "reschedule_requested"; request: { date: string; time: string } | null }
-interface ApptData { today: string; appointments: ApptView[]; multi: boolean }
+interface BookReq { id: string; who: string; purpose: string; date: string; time: string }
+interface ApptData { today: string; appointments: ApptView[]; requests?: BookReq[]; multi: boolean }
+interface BookOptions { people: { subject: string; name: string }[]; purposes: { id: string; name: string }[]; days: { date: string; slots: { id: string; label: string; start: string; end: string }[] }[] }
 interface ResOptions { appointmentId: string; days: { date: string; slots: { id: string; label: string; start: string; end: string }[] }[] }
 interface Med { course?: boolean; changeAsked?: boolean; id: string; name: string; dose: string | null; times: string[]; meal: "before" | "after" | null; startDate: string; endDate: string | null; source: "clinic" | "self"; remind: boolean; dueToday: boolean; method: string | null; note: string | null; prn: boolean; altDay: boolean; usage: string; how: string; usedToday: string[] }
 interface ClinicDrug { vn: string; icode: string; name: string; visitDate: string; endDate: string | null; usage: string | null; note: string | null; known: boolean; requested: boolean; course: boolean }
@@ -1298,8 +1300,9 @@ const fullDay = (d: string) => `${WD_LONG[weekdayOf(d)]} ${thShortDate(d, d).tri
 const APPT_STATUS: Record<ApptView["status"], [string, string, string]> = {
   scheduled: ["รอยืนยัน", "var(--m)", "var(--s)"], confirmed: ["ยืนยันแล้ว", "var(--ok)", "var(--band)"], reschedule_requested: ["ขอเลื่อน", "var(--lk)", "var(--al)"],
 };
-function StatusChip({ st }: { st: ApptView["status"] }) {
-  const [t, col, bg] = APPT_STATUS[st];
+function StatusChip({ st, label }: { st: ApptView["status"]; label?: string }) {
+  const [t0, col, bg] = APPT_STATUS[st];
+  const t = label ?? t0;
   return <span style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 28, padding: "0 10px", borderRadius: 14, background: bg, color: col, fontSize: 14, fontWeight: 600, whiteSpace: "nowrap" }}><span style={{ width: 7, height: 7, borderRadius: 4, background: col }} />{t}</span>;
 }
 
@@ -1307,6 +1310,12 @@ function ApptsScreen({ ctx }: { ctx: Ctx }) {
   const [d, setD, err] = useLoad(() => ctx.api<ApptData>("appts"), []);
   const [busy, setBusy] = useState<string | null>(null);
   const [res, setRes] = useState<ApptView | null>(null);
+  const [book, setBook] = useState(false);
+  const cancelReq = async (r: BookReq) => {
+    setBusy(r.id);
+    try { setD(await ctx.api<ApptData>("bookCancel", { id: r.id })); ctx.flash("ยกเลิกคำขอนัดแล้ว"); } catch (e) { ctx.fail(e); }
+    setBusy(null);
+  };
   const confirm = async (a: ApptView) => {
     setBusy(a.id);
     try { setD(await ctx.api<ApptData>("apptConfirm", { id: a.id })); ctx.flash("ยืนยันนัดแล้ว"); } catch (e) { ctx.fail(e); }
@@ -1344,16 +1353,101 @@ function ApptsScreen({ ctx }: { ctx: Ctx }) {
               )}
             </Card>
           ))}
-          {!d.appointments.length ? <div className={s.empty}>ยังไม่มีนัด</div> : null}
+          {(d.requests ?? []).map((r, i) => (
+            <Card key={r.id} first={i === 0 && !d.appointments.length}>
+              <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+                <Tile n="cal" tone="clinic" size={40} icon={22} />
+                <div style={{ flex: 1, minWidth: 0 }}><div className={`${s.sm} ${s.muted}`}>{r.who}</div><div style={{ fontSize: 18, fontWeight: 600 }}>{r.purpose}</div></div>
+                <StatusChip st="reschedule_requested" label="รอคลินิกยืนยัน" />
+              </div>
+              <div style={{ marginTop: 12, padding: "12px 14px", borderRadius: 12, background: "var(--s)" }}>
+                <div style={{ fontSize: 22, fontWeight: 600, lineHeight: 1.25 }}>{fullDay(r.date)}</div>
+                <div className={`${s.num} ${s.muted}`} style={{ fontSize: 16 }}>{r.time}</div>
+              </div>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 16, marginTop: 10 }}>
+                <button type="button" className={s.link} disabled={busy === r.id} onClick={() => setBook(true)}>แก้คำขอ</button>
+                <button type="button" className={s.link} disabled={busy === r.id} onClick={() => cancelReq(r)}>ยกเลิกคำขอ</button>
+              </div>
+            </Card>
+          ))}
+          {!d.appointments.length && !(d.requests ?? []).length ? <div className={s.empty}>ยังไม่มีนัด</div> : null}
           <Card>
             <CHead n="plus" tone="clinic" title="ต้องการนัดใหม่" />
-            <div className={`${s.sm} ${s.muted}`} style={{ margin: "6px 0 12px" }}>ทักแชทบอกวันที่สะดวก เจ้าหน้าที่จะลงนัดให้</div>
-            <Btn sec onClick={() => (ctx.liff?.isInClient() ? ctx.liff.closeWindow() : ctx.flash("เปิดแชทของคลินิกใน LINE แล้วพิมพ์วันที่สะดวก"))}>นัดใหม่ ทักแชท</Btn>
+            <div className={`${s.sm} ${s.muted}`} style={{ margin: "6px 0 12px" }}>เลือกเรื่อง วัน และเวลาที่สะดวก คลินิกจะยืนยันนัดทาง LINE</div>
+            <Btn onClick={() => setBook(true)}>นัดใหม่</Btn>
+            <div style={{ textAlign: "center", marginTop: 10 }}><button type="button" className={s.link} onClick={() => (ctx.liff?.isInClient() ? ctx.liff.closeWindow() : ctx.flash("เปิดแชทของคลินิกใน LINE แล้วพิมพ์คำถาม"))}>มีคำถาม ทักแชท</button></div>
           </Card>
           <div style={{ height: 12 }} />
         </>
       )}
       {res ? <RescheduleSheet ctx={ctx} appt={res} today={today} onClose={() => setRes(null)} onDone={(nd) => { setD(nd); setRes(null); }} /> : null}
+      {book ? <BookSheet ctx={ctx} today={today} onClose={() => setBook(false)} onDone={(nd) => { setD(nd); setBook(false); }} /> : null}
+    </>
+  );
+}
+
+/** นัดใหม่: นัดให้ใคร · เรื่อง · วัน · เวลา → คำขอให้คลินิกยืนยัน (ส่งซ้ำ = แก้คำขอเดิมของคนนั้น) */
+function BookSheet({ ctx, today, onClose, onDone }: { ctx: Ctx; today: string; onClose: () => void; onDone: (d: ApptData) => void }) {
+  const [opt, , err] = useLoad(() => ctx.api<BookOptions>("bookOptions"), []);
+  const [who, setWho] = useState<string | null>(ctx.subject ?? null);
+  const [purpose, setPurpose] = useState<string | null>(null);
+  const [other, setOther] = useState("");
+  const [day, setDay] = useState<string | null>(null);
+  const [slot, setSlot] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const person = opt?.people.find((p) => p.subject === who) ?? (opt?.people.length === 1 ? opt.people[0] : null);
+  const daySlots = opt?.days.find((x) => x.date === day)?.slots ?? [];
+  const ready = !!person && !!purpose && (purpose !== "other" || !!other.trim()) && !!day && !!slot;
+  const send = async () => {
+    if (!ready) return;
+    setBusy(true);
+    try {
+      const nd = await ctx.api<ApptData>("bookRequest", { subject: person!.subject, purposeId: purpose, other: other.trim(), date: day, slotId: slot });
+      ctx.flash("ส่งคำขอนัดแล้ว รอคลินิกยืนยัน");
+      onDone(nd);
+    } catch (e) { ctx.fail(e); setBusy(false); }
+  };
+  const choice = (on: boolean): React.CSSProperties => ({ minHeight: 48, borderRadius: 12, border: on ? "2px solid var(--lk)" : "1px solid var(--ib)", background: on ? "var(--al)" : "var(--c)", color: "var(--n)", fontSize: 15, fontWeight: on ? 600 : 500, lineHeight: 1.25, cursor: "pointer", fontFamily: "inherit", padding: "4px 6px" });
+  let n = 0;
+  return (
+    <>
+      <div className={s.sheetBg} onClick={onClose} />
+      <div className={s.sheet} role="dialog" aria-label="นัดใหม่">
+        <div className={s.grab} />
+        <h2>นัดใหม่</h2>
+        {!opt ? <Loading err={err} /> : (
+          <>
+            {opt.people.length > 1 ? (
+              <>
+                <span className={s.flabel}>{++n}. นัดให้ใคร</span>
+                <div className={s.grid2} style={{ gap: 8, marginBottom: 16 }}>
+                  {opt.people.map((p) => <button key={p.subject} type="button" aria-pressed={person?.subject === p.subject} style={choice(person?.subject === p.subject)} onClick={() => setWho(p.subject)}>{p.name}</button>)}
+                </div>
+              </>
+            ) : null}
+            <span className={s.flabel}>{++n}. เรื่องที่นัด</span>
+            <div className={s.grid2} style={{ gap: 8 }}>
+              {opt.purposes.map((x) => <button key={x.id} type="button" aria-pressed={purpose === x.id} style={choice(purpose === x.id)} onClick={() => setPurpose(x.id)}>{x.name}</button>)}
+              <button type="button" aria-pressed={purpose === "other"} style={choice(purpose === "other")} onClick={() => setPurpose("other")}>อื่นๆ</button>
+            </div>
+            {purpose === "other" ? <input className={s.input} style={{ marginTop: 8 }} maxLength={60} placeholder="เช่น ตรวจสุขภาพก่อนเข้างาน" value={other} onChange={(e) => setOther(e.target.value)} aria-label="เรื่องที่ต้องการนัด" /> : null}
+            <span className={s.flabel} style={{ marginTop: 16 }}>{++n}. เลือกวัน</span>
+            {opt.days.length ? (
+              <div className={s.grid4}>
+                {opt.days.map((x) => <button key={x.date} type="button" aria-pressed={day === x.date} style={{ ...choice(day === x.date), minHeight: 56 }} onClick={() => { setDay(x.date); setSlot(x.slots.length === 1 ? x.slots[0].id : null); }}>{WD[weekdayOf(x.date)]}<br />{thShortDate(x.date, today)}</button>)}
+              </div>
+            ) : <div className={`${s.sm} ${s.muted}`}>ช่วงนี้ไม่มีวันว่างให้เลือก</div>}
+            <span className={s.flabel} style={{ marginTop: 16 }}>{++n}. เลือกเวลา</span>
+            {day ? (
+              <div className={s.grid2} style={{ gap: 8 }}>
+                {daySlots.map((x) => <button key={x.id} type="button" aria-pressed={slot === x.id} style={{ ...choice(slot === x.id), minHeight: 56 }} onClick={() => setSlot(x.id)}>{x.label}<br /><span className={s.num}>{x.start}–{x.end}</span></button>)}
+              </div>
+            ) : <div className={`${s.sm} ${s.muted}`}>เลือกวันก่อน</div>}
+            <div style={{ marginTop: 16 }}><Btn disabled={busy || !ready} onClick={send}>ส่งคำขอนัด</Btn></div>
+            <div className={`${s.sm} ${s.muted}`} style={{ textAlign: "center", marginTop: 8 }}>คลินิกจะยืนยันนัดทาง LINE</div>
+          </>
+        )}
+      </div>
     </>
   );
 }

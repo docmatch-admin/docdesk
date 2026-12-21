@@ -9,6 +9,7 @@ const add = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n 
 const at = (d: string, t: string) => new Date(`${d}T${t}:00+07:00`).toISOString();
 
 const T = today();
+const bookReqs: { id: string; who: string; purpose: string; date: string; time: string }[] = [];
 const people = [
   { subject: "hn:000005077", name: "สมใจ รักดี", sub: "ฉัน HN 5077", hn: "000005077", initial: "ส", self: true, relation: "self" },
   { subject: "hn:000005210", name: "ด.ช.ภูมิ รักดี", sub: "ครอบครัว HN 5210", hn: "000005210", initial: "ภ", self: false, relation: "other" },
@@ -122,10 +123,17 @@ export async function demoApi(action: string, b: Record<string, unknown>): Promi
         { tone: "good", text: "ไม่พบเชื้อซิฟิลิส", en: "No syphilis found." },
       ] }) };
     case "labAdvice": return { ok: true };
-    case "appts": return { today: today(), multi: true, appointments: appts };
+    case "appts": return { today: today(), multi: true, appointments: appts, requests: bookReqs };
     case "apptConfirm": { const a = appts.find((x) => x.id === b.id); if (a) a.status = "confirmed"; return { today: today(), multi: true, appointments: appts }; }
     case "apptOptions": return { appointmentId: b.id, days: [1, 2, 3, 5, 6, 7, 8, 10, 12].map((n) => ({ date: add(T, n), slots: [{ id: "morning", label: "ช่วงเช้า", start: "08:00", end: "12:00" }, { id: "afternoon", label: "ช่วงบ่าย", start: "13:00", end: "18:00" }] })) };
     case "apptReschedule": { const a = appts.find((x) => x.id === b.id); if (a) { a.status = "reschedule_requested"; a.request = b.call ? null : { date: String(b.date), time: b.slotId === "morning" ? "08:00–12:00" : "13:00–18:00" }; } return { today: today(), multi: true, appointments: appts }; }
+    case "bookOptions": return {
+      people: people.slice(0, 2).map((p) => ({ subject: p.subject, name: p.name })),
+      purposes: ["ฟังผลแล็บ", "เจาะเลือด", "ติดตามอาการ", "โรคเรื้อรัง-รับยาต่อเนื่อง", "ทำแผล", "ฉีดวัคซีน"].map((name, i) => ({ id: `p${i}`, name })),
+      days: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((n) => { const d = add(T, n); const wd = new Date(Date.parse(`${d}T12:00:00Z`)).getUTCDay(); return { date: d, slots: [{ id: "morning", label: "ช่วงเช้า", start: "08:00", end: "12:00" }, ...(wd >= 1 && wd <= 5 ? [{ id: "afternoon", label: "ช่วงบ่าย", start: "13:00", end: "18:00" }] : [])] }; }),
+    };
+    case "bookRequest": { const who = people.find((p) => p.subject === b.subject)?.name ?? ""; const i = bookReqs.findIndex((r) => r.who === who); const r = { id: i >= 0 ? bookReqs[i].id : `r${bookReqs.length + 1}`, who, purpose: b.purposeId === "other" ? String(b.other) : ["ฟังผลแล็บ", "เจาะเลือด", "ติดตามอาการ", "โรคเรื้อรัง-รับยาต่อเนื่อง", "ทำแผล", "ฉีดวัคซีน"][Number(String(b.purposeId).slice(1))], date: String(b.date), time: b.slotId === "afternoon" ? "ช่วงบ่าย 13:00–18:00" : "ช่วงเช้า 08:00–12:00" }; if (i >= 0) bookReqs[i] = r; else bookReqs.push(r); return { today: today(), multi: true, appointments: appts, requests: bookReqs }; }
+    case "bookCancel": { const i = bookReqs.findIndex((r) => r.id === b.id); if (i >= 0) bookReqs.splice(i, 1); return { today: today(), multi: true, appointments: appts, requests: bookReqs }; }
     case "addPerson": return { subject: people[2].subject };
     case "start": return { subject: people[0].subject };
   }
