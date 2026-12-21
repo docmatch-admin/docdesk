@@ -2909,3 +2909,14 @@ body > .rl-print { display: none; }
   .rl-print .rl { break-after: page; page-break-after: always; box-shadow: none; }
   .rl-print .rl:last-child { break-after: auto; page-break-after: auto; }
 }
+
+/* ผลแล็บที่พบโรค: แพทย์แจ้งผลเอง */
+.lab-held { padding: 14px 16px; border-radius: 14px; background: var(--danger-soft); border: 1px solid var(--danger-border); display: flex; flex-direction: column; gap: 4px; }
+.lab-held b { color: var(--danger-ink); font-size: 17px; }
+.lab-note.lab-hold { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.lab-note.lab-hold .btn { flex: none; }
+.lab-page .lab-cards .lab-card.bad { border-color: var(--danger-border); }
+.lab-page .lab-cards .lab-card.bad b { color: var(--danger-ink); }
+.lab-chip-hold { margin-left: 6px; }
+.lab-drawer-box.bad { border-color: var(--danger-border); background: var(--danger-soft); }
+.lab-drawer-box.bad b { color: var(--danger-ink); }
