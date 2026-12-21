@@ -8,7 +8,7 @@ const ai = await import(fake("ai"));
 const R = await import("../src/lib/drug-label-rules.ts");
 const S = await import("../src/lib/drug-label-store.ts");
 
-const HEADER = { clinicTh: "แฮปปี้เวลล์ คลินิกเวชกรรม", clinicEn: "HappiWell Medical Clinic", phone: "02-000-4586", patient: "นายสมชาย ใจดี", hn: "4821", date: "2026-12-21" };
+const HEADER = { clinicTh: "แฮปปี้เวลล์ คลินิกเวชกรรม", clinicEn: "HappiWell Medical Clinic", address: "193,195 ชั้น 1 ถ.ประชาอุทิศ บางมด ทุ่งครุ กทม", addressEn: "193, 195 1st Floor, Pracha Uthit Rd, Bang Mot, Thung Khru, Bangkok", phone: "02-000-4586", patient: "นายสมชาย ใจดี", hn: "4821", date: "2026-12-21" };
 const INFO = { icode: "M1", name: "METFORMIN 500 MG", thName: "เมทฟอร์มิน", formTh: "ยาเม็ด", formEn: "tablet", indTh: "ลดระดับน้ำตาลในเลือด", indEn: "Lowers blood sugar", warnTh: "รับประทานพร้อมหรือหลังอาหารทันที", warnEn: "Take with food", repack: false, lastExp: null, confirmed: true };
 const MED = { id: "m1", name: "METFORMIN 500 MG", icode: "M1", vn: "V1", dose: "1 เม็ด", method: "รับประทาน", meal: "after", times: ["18:00", "08:00"], prn: false, altDay: false, note: null, qty: 60, unit: "TAB" };
 
@@ -16,6 +16,7 @@ test("ฉลากไทย: ทั้ง 8 ข้อตามประกาศ
   const v = R.labelView(MED, INFO, HEADER, "th");
   assert.equal(v.clinic, "แฮปปี้เวลล์ คลินิกเวชกรรม");
   assert.equal(v.phone, "โทร 02-000-4586");
+  assert.equal(v.address, "193,195 ชั้น 1 ถ.ประชาอุทิศ บางมด ทุ่งครุ กทม");
   assert.equal(v.hnDate, "HN 4821 · 21/12/69");
   assert.equal(v.drug, "METFORMIN 500 MG");
   assert.equal(v.qty, "60 เม็ด");
@@ -37,6 +38,7 @@ test("ฉลากอังกฤษ: วิธีใช้ภาษาอัง
   assert.equal(v.note, "Finish the whole course");
   assert.equal(v.expText, "EXP 30/06/2028");
   assert.equal(v.clinic, "HappiWell Medical Clinic");
+  assert.equal(v.address, "193, 195 1st Floor, Pracha Uthit Rd, Bang Mot, Thung Khru, Bangkok");
 });
 
 test("ยาเมื่อมีอาการ · ยาหยอดตา · วันเว้นวัน", () => {
@@ -94,6 +96,7 @@ test("เปิดฉลากทั้ง visit: ไม่รอ AI · ยา�
   assert.equal(s.lang, "en");
   assert.equal(s.header.hn, "4821");
   assert.equal(s.header.patient, "JOHN SMITH");
+  assert.match(s.header.address, /ทุ่งครุ/);
   assert.deepEqual(s.items.map((i) => i.med.id), ["med-a", "med-p"]);
   assert.equal(ai.aiLog.prompts.length, 0);
   const a = s.items[0];

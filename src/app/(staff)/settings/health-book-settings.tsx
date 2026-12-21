@@ -10,6 +10,14 @@ import { normalizeCourseList, normalizeVaccineCodes, type VaccineCode } from "@/
  * ตั้งค่าสมุดสุขภาพ: เกณฑ์ความดัน/น้ำตาล (ใช้ทั้งสมุดของคนไข้ทาง LINE และหน้าเจ้าหน้าที่) · รหัสยาที่นับเป็นวัคซีน
  * บันทึกด้วยปุ่มบันทึกรวมของหน้าตั้งค่า · agent ดูได้ แก้ได้เฉพาะ admin (API บังคับ)
  */
+type LabelClinicForm = { th: string; address: string; addressEn: string };
+const EMPTY_CLINIC: LabelClinicForm = { th: "", address: "", addressEn: "" };
+const clinicForm = (v: unknown): LabelClinicForm => {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const s = (x: unknown) => (typeof x === "string" ? x : "");
+  return { th: s(o.th), address: s(o.address), addressEn: s(o.addressEn) };
+};
+
 export function HealthBookSettings() {
   const [t, setT] = useState<Thresholds | null>(null);
   const [codes, setCodes] = useState<VaccineCode[]>([]);
@@ -19,7 +27,7 @@ export function HealthBookSettings() {
   // ยาที่ต้องรับประทานจนหมด: คำในชื่อยา บรรทัดละ 1
   const [course, setCourse] = useState("");
   // ชื่อคลินิกภาษาไทยบนฉลากยา
-  const [clinic, setClinic] = useState("");
+  const [clinic, setClinic] = useState<LabelClinicForm>(EMPTY_CLINIC);
   const canEdit = useAreaAccess("hbThresholds") === "edit";
 
   useEffect(() => {
@@ -27,9 +35,9 @@ export function HealthBookSettings() {
       const th = (j?.thresholds ?? DEFAULT_THRESHOLDS) as Thresholds;
       const cs = normalizeVaccineCodes(j?.vaccineCodes);
       const co = normalizeCourseList(j?.completeCourse).join("\n");
-      const cl = typeof j?.labelClinic === "string" ? j.labelClinic : "";
+      const cl = clinicForm(j?.labelClinic);
       setT(th); setCodes(cs); setCourse(co); setClinic(cl); setBase(JSON.stringify({ t: th, cs, co, cl }));
-    }).catch(() => { setT(DEFAULT_THRESHOLDS); setBase(JSON.stringify({ t: DEFAULT_THRESHOLDS, cs: [], co: "", cl: "" })); });
+    }).catch(() => { setT(DEFAULT_THRESHOLDS); setBase(JSON.stringify({ t: DEFAULT_THRESHOLDS, cs: [], co: "", cl: EMPTY_CLINIC })); });
   }, []);
 
   const cur = useMemo(() => JSON.stringify({ t, cs: codes, co: course, cl: clinic }), [t, codes, course, clinic]);
@@ -40,7 +48,7 @@ export function HealthBookSettings() {
     if (!r?.ok) return `สมุดสุขภาพ: ${j?.error ?? "บันทึกไม่สำเร็จ"}`;
     const cs = normalizeVaccineCodes(j?.vaccineCodes);
     const co = normalizeCourseList(j?.completeCourse).join("\n");
-    const cl = typeof j?.labelClinic === "string" ? j.labelClinic : clinic;
+    const cl = j?.labelClinic ? clinicForm(j.labelClinic) : clinic;
     setT(j.thresholds); setCodes(cs); setCourse(co); setClinic(cl); setBase(JSON.stringify({ t: j.thresholds, cs, co, cl }));
     return null;
   });
@@ -90,8 +98,10 @@ export function HealthBookSettings() {
       <SetGroup title="ยาที่ต้องรับประทานจนหมด" area="hbVaccines" info="คำในชื่อยา (ภาษาอังกฤษ) บรรทัดละ 1 เช่น AMOXICILLIN: ใส่คำแนะนำ “รับประทานจนหมด” ให้เอง และคนไข้ขอแก้วิธีกินไม่ได้ ย้ายเวลาเตือนได้อย่างเดียว">
         <label className="hb-field">ชื่อยา<textarea rows={6} value={course} onChange={(e) => setCourse(e.target.value.toUpperCase())} /></label>
       </SetGroup>
-      <SetGroup title="ฉลากยา" area="hbVaccines" info="ชื่อคลินิกบรรทัดบนสุดของฉลากยาภาษาไทย · ฉลากภาษาอังกฤษใช้ชื่ออังกฤษและเบอร์โทรจาก ตั้งค่า → นัดหมาย">
-        <label className="hb-field">ชื่อคลินิกบนฉลาก<input value={clinic} maxLength={60} onChange={(e) => setClinic(e.target.value)} /></label>
+      <SetGroup title="ฉลากยา" area="hbVaccines" info="ชื่อและที่อยู่คลินิกบรรทัดบนสุดของฉลากยา · ฉลากภาษาอังกฤษใช้ชื่ออังกฤษและเบอร์โทรจาก ตั้งค่า → นัดหมาย">
+        <label className="hb-field">ชื่อคลินิกบนฉลาก<input value={clinic.th} maxLength={60} onChange={(e) => setClinic({ ...clinic, th: e.target.value })} /></label>
+        <label className="hb-field">ที่อยู่บนฉลาก<input value={clinic.address} maxLength={70} onChange={(e) => setClinic({ ...clinic, address: e.target.value })} /></label>
+        <label className="hb-field">ที่อยู่บนฉลากภาษาอังกฤษ<input value={clinic.addressEn} maxLength={70} onChange={(e) => setClinic({ ...clinic, addressEn: e.target.value })} /></label>
       </SetGroup>
     </div>
   );

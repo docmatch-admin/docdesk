@@ -5,7 +5,7 @@ import { usageToEnglish } from "./health-i18n";
 /**
  * ฉลากยา 80 × 50 มม. แนวนอน (สติกเกอร์ความร้อน ขาวดำ · 1 ยา = 1 ดวง)
  * ตามประกาศกระทรวงสาธารณสุข เรื่อง มาตรฐานการให้บริการของสถานพยาบาลเกี่ยวกับฉลากบรรจุยา พ.ศ. 2565 ข้อ 4:
- *  1 ชื่อและเบอร์โทรสถานพยาบาล · 2 ชื่อ-สกุลผู้ป่วย HN วันที่จ่ายยา · 3 ชื่อยา (ชื่อสามัญทางยาภาษาไทย)
+ *  1 ชื่อ ที่อยู่ และเบอร์โทรสถานพยาบาล · 2 ชื่อ-สกุลผู้ป่วย HN วันที่จ่ายยา · 3 ชื่อยา (ชื่อสามัญทางยาภาษาไทย)
  *  4 รูปแบบ ความแรง จำนวนที่จ่าย · 5 วิธีใช้ · 6 ข้อบ่งใช้ · 7 คำเตือนอย่างน้อย 1 ข้อ · 8 วันหมดอายุ (เว้นได้ถ้าแผง/กล่องมี)
  * วิธีใช้พิมพ์เป็นข้อความล้วน ไม่มีช่องถมดำ · ฉลากอังกฤษ (คนไข้ต่างชาติ) ยังคงชื่อสามัญภาษาไทยไว้ตามกฎ
  */
@@ -35,7 +35,7 @@ export interface LabelMed {
   qty: number | null; unit: string | null;
 }
 
-export interface LabelHeader { clinicTh: string; clinicEn: string; phone: string; patient: string; hn: string; date: string }
+export interface LabelHeader { clinicTh: string; clinicEn: string; address: string; addressEn: string; phone: string; patient: string; hn: string; date: string }
 
 /** หน่วยจาก iService → คำนับ (ไทย · อังกฤษเอกพจน์ · พหูพจน์) */
 const UNITS: [RegExp, string, string, string][] = [
@@ -142,7 +142,7 @@ const TIMES_EN = ["", "once", "twice", "3 times", "4 times", "5 times", "6 times
 /** ข้อความแต่ละบรรทัดบนฉลาก (ฝั่งหน้าจอใช้วาดพรีวิวและพิมพ์ · ข้อมูลชุดเดียวกัน) */
 export interface LabelView {
   lang: LabelLang;
-  clinic: string; phone: string; patient: string; hnDate: string;
+  clinic: string; phone: string; address: string; patient: string; hnDate: string;
   drug: string; qty: string; formLine: string; expText: string;
   how: string; when: string; note: string;
   indLabel: string; ind: string; warnLabel: string; warn: string;
@@ -173,6 +173,7 @@ export function labelView(med: LabelMed, info: DrugLabelInfo, h: LabelHeader, la
     lang,
     clinic: en ? h.clinicEn || h.clinicTh : h.clinicTh,
     phone: `${en ? "Tel" : "โทร"} ${h.phone}`.trim(),
+    address: en ? h.addressEn || h.address : h.address,
     patient: h.patient,
     hnDate: `HN ${h.hn} · ${en ? dmyCE(h.date) : dmy(h.date)}`,
     drug: med.name.toUpperCase(),

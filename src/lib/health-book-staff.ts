@@ -4,7 +4,7 @@ import { bangkokClock, bangkokToday } from "./appointment-rules";
 import { bodyOf, thresholds } from "./health-book-store";
 import { abnormalValues } from "./lab-values-store";
 import { visitHistoryOfHn, type VisitHistory } from "./visit-history";
-import { LABEL_CLINIC_KEY, labelClinicTh } from "./drug-label-store";
+import { LABEL_CLINIC_KEY, labelClinic as loadLabelClinic } from "./drug-label-store";
 import { clinicVaccineRows, vaccineGroupOf, givenDoseDays, mergeVaccines, numberDoses, seriesRows, vaccineSeriesOf, type VaccineSeries } from "./vaccine-series";
 import {
   bpLevel, cleanHisText, isDate, parseHeight, isTime, levelLabel, mergeThresholds, normalizeDrugName, shortHn, subjectOfHn, sugarLevel,
@@ -43,7 +43,7 @@ export async function completeCourse(): Promise<string[]> {
   return Array.isArray(v) ? normalizeCourseList(v) : DEFAULT_COMPLETE_COURSE;
 }
 export async function hbSettings() {
-  const [t, codes, course, labelClinic] = await Promise.all([thresholds(), vaccineCodes(), completeCourse(), labelClinicTh()]);
+  const [t, codes, course, labelClinic] = await Promise.all([thresholds(), vaccineCodes(), completeCourse(), loadLabelClinic()]);
   return { thresholds: t, vaccineCodes: codes, completeCourse: course, labelClinic };
 }
 /** ปิดคำขอของคนไข้โดยไม่ต้องแก้ยา (เช่น โทรคุยแล้ว) */
@@ -65,9 +65,13 @@ export async function saveHbSettings(b: Record<string, unknown>) {
   if (b.vaccineCodes !== undefined) rows.push({ key: "health_book_vaccine_codes", value: normalizeVaccineCodes(b.vaccineCodes) });
   if (b.completeCourse !== undefined) rows.push({ key: "health_book_complete_course", value: normalizeCourseList(b.completeCourse) });
   if (b.labelClinic !== undefined) {
-    const name = typeof b.labelClinic === "string" ? b.labelClinic.replace(/\s+/g, " ").trim() : "";
-    if (!name || name.length > 60) throw new HbStaffError("ชื่อคลินิกบนฉลากยาต้องมี 1–60 ตัวอักษร");
-    rows.push({ key: LABEL_CLINIC_KEY, value: { th: name } });
+    const o = (b.labelClinic && typeof b.labelClinic === "object" ? b.labelClinic : {}) as Record<string, unknown>;
+    const s = (x: unknown) => (typeof x === "string" ? x.replace(/\s+/g, " ").trim() : "");
+    const th = s(o.th), address = s(o.address), addressEn = s(o.addressEn);
+    if (!th || th.length > 60) throw new HbStaffError("ชื่อคลินิกบนฉลากยาต้องมี 1–60 ตัวอักษร");
+    if (!address || address.length > 70) throw new HbStaffError("ที่อยู่บนฉลากยาต้องมี 1–70 ตัวอักษร");
+    if (addressEn.length > 70) throw new HbStaffError("ที่อยู่ภาษาอังกฤษบนฉลากยาต้องไม่เกิน 70 ตัวอักษร");
+    rows.push({ key: LABEL_CLINIC_KEY, value: { th, address, addressEn } });
   }
   if (!rows.length) throw new HbStaffError("ไม่มีค่าที่แก้ได้");
   const { error } = await db().from("settings").upsert(rows, { onConflict: "key" });

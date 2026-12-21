@@ -30,11 +30,15 @@ function hnOrThrow(raw: unknown): string {
   return hn;
 }
 
-/** ชื่อคลินิกภาษาไทยบนฉลาก (ตั้งค่า > สมุดสุขภาพ) */
-export async function labelClinicTh(): Promise<string> {
+/** ชื่อและที่อยู่คลินิกบนฉลาก (ตั้งค่า > สมุดสุขภาพ) */
+export interface LabelClinic { th: string; address: string; addressEn: string }
+const DEFAULT_ADDRESS = "193,195 ชั้น 1 ถ.ประชาอุทิศ บางมด ทุ่งครุ กทม";
+const DEFAULT_ADDRESS_EN = "193, 195 1st Floor, Pracha Uthit Rd, Bang Mot, Thung Khru, Bangkok";
+export async function labelClinic(): Promise<LabelClinic> {
   const { data } = await db().from("settings").select("value").eq("key", LABEL_CLINIC_KEY).maybeSingle();
-  const v = (data as { value?: { th?: unknown } } | null)?.value?.th;
-  return typeof v === "string" && v.trim() ? v.trim() : DEFAULT_CLINIC_TH;
+  const v = ((data as { value?: Record<string, unknown> } | null)?.value ?? {}) as Record<string, unknown>;
+  const s = (x: unknown) => (typeof x === "string" ? x.trim() : "");
+  return { th: s(v.th) || DEFAULT_CLINIC_TH, address: s(v.address) || DEFAULT_ADDRESS, addressEn: s(v.addressEn) || DEFAULT_ADDRESS_EN };
 }
 
 interface LabelDb {
@@ -142,12 +146,12 @@ export async function labelSheet(rawHn: unknown, opts: { vn?: unknown; ids?: unk
   if (!rows.length) throw new LabelError("ยังไม่มียาที่บันทึกว่าจ่ายจริง จึงพิมพ์ฉลากไม่ได้", 404);
   const vns = [...new Set(rows.map((r) => r.vn).filter(isId))];
   const icodes = [...new Set(rows.map((r) => r.icode))];
-  const [{ data: lines }, { data: visits }, { data: labels }, settings, clinicTh, lang, stock] = await Promise.all([
+  const [{ data: lines }, { data: visits }, { data: labels }, settings, clinic, lang, stock] = await Promise.all([
     vns.length ? db().from("his_visit_drug_cache").select("vn, icode, qty, unit").in("vn", vns).in("icode", icodes) : Promise.resolve({ data: [] }),
     db().from("his_visit_cache").select("vn, patient_name, visit_date").in("hn", vars).order("visit_date", { ascending: false }).limit(20),
     db().from("hb_drug_labels").select(LABEL_COLS).in("icode", icodes),
     loadAppointmentSettings(),
-    labelClinicTh(),
+    labelClinic(),
     defaultLang(vars),
     drugExpiries(icodes),
   ]);
@@ -157,7 +161,7 @@ export async function labelSheet(rawHn: unknown, opts: { vn?: unknown; ids?: unk
   const have = new Map(((labels ?? []) as LabelDb[]).map((r) => [r.icode, viewInfo(r)]));
   const patient = cleanHisText(vRows.find((v) => v.patient_name)?.patient_name ?? "") || (await linkedName(vars)) || `HN ${shortHn(hn)}`;
   return {
-    header: { clinicTh, clinicEn: settings.clinic_name_en?.trim() || clinicTh, phone: settings.clinic_phone?.trim() ?? "", patient, hn: shortHn(hn) },
+    header: { clinicTh: clinic.th, clinicEn: settings.clinic_name_en?.trim() || clinic.th, address: clinic.address, addressEn: clinic.addressEn, phone: settings.clinic_phone?.trim() ?? "", patient, hn: shortHn(hn) },
     lang,
     items: rows.map((r) => {
       const l = r.vn ? lineOf.get(`${r.vn}:${r.icode}`) : undefined;

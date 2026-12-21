@@ -30,6 +30,7 @@ export function RxLabel({ v }: { v: LabelView }) {
   return (
     <div className="rl" lang={v.lang}>
       <div className="rl-row rl-top"><b>{v.clinic}</b><span>{v.phone}</span></div>
+      <div className="rl-addr">{v.address}</div>
       <div className="rl-row"><b className="rl-pt">{v.patient}</b><span>{v.hnDate}</span></div>
       <hr className="rl-hr" />
       <div className="rl-row"><b className="rl-drug">{v.drug}</b><b className="rl-qty">{v.qty}</b></div>

@@ -2889,17 +2889,19 @@ button.lab-card { cursor: pointer; }
 .lbl-foot .muted { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @supports (corner-shape: squircle) { .lbl-item, .lbl-paper { border-radius: 15px; corner-shape: squircle; } }
 
-.rl { width: 80mm; height: 50mm; box-sizing: border-box; padding: 2mm 2.6mm; display: flex; flex-direction: column; gap: .55mm; overflow: hidden; background: white; color: rgb(0, 0, 0); font-family: var(--font-plex), "IBM Plex Sans Thai", "Sarabun", "Tahoma", sans-serif; font-size: 7.9pt; line-height: 1.22; font-weight: 500; }
+.rl { width: 80mm; height: 50mm; box-sizing: border-box; padding: 2mm 2.6mm; display: flex; flex-direction: column; gap: .35mm; overflow: hidden; background: white; color: rgb(0, 0, 0); font-family: var(--font-plex), "IBM Plex Sans Thai", "Sarabun", "Tahoma", sans-serif; font-size: 7.9pt; line-height: 1.22; font-weight: 500; }
 .rl * { color: rgb(0, 0, 0); }
+.rl > * { flex-shrink: 0; }
 .rl b { font-weight: 700; }
 .rl-row { display: flex; justify-content: space-between; align-items: baseline; gap: 2mm; min-width: 0; }
 .rl-row > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rl-top { font-size: 7.3pt; }
+.rl-addr { font-size: 6.4pt; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rl-pt { font-size: 9pt; }
-.rl-drug { font-size: 12pt; letter-spacing: .2px; }
+.rl-drug { font-size: 11.4pt; letter-spacing: .2px; }
 .rl-qty { font-size: 10.4pt; flex-shrink: 0; }
-.rl-hr { border: 0; border-top: .8px dashed rgb(0, 0, 0); margin: .3mm 0; width: 100%; }
-.rl-how { font-size: 10.6pt; font-weight: 700; line-height: 1.2; }
+.rl-hr { border: 0; border-top: .8px dashed rgb(0, 0, 0); margin: .15mm 0; width: 100%; }
+.rl-how { font-size: 9.8pt; font-weight: 700; line-height: 1.22; }
 .rl-note { font-weight: 700; }
 .rl-warn { border: 1px solid rgb(0, 0, 0); padding: .5mm 1.2mm; font-size: 7.5pt; line-height: 1.22; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 body > .rl-print { display: none; }
