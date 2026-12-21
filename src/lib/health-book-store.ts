@@ -10,6 +10,7 @@ import {
 } from "./health-book-staff-rules";
 import { clinicVaccineRows, mergeVaccines, numberDoses, vaccineGroupOf } from "./vaccine-series";
 import { homeTrends, labTrend, patientLabValues, watchCount } from "./lab-values-store";
+import { labAdvice } from "./lab-advice";
 import { LiffAppointmentError, liffConfirmAppointment, liffRequestReschedule, liffRescheduleOptions } from "./appointment-store";
 import {
   bmiFrom, bpLevel, checkBp, checkSugar, daySlots, medActiveOn, isDate, isTime, levelLabel, mealText, mergeThresholds, normalizeDrugName, normalizeHomeCards, parseSubject,
@@ -626,7 +627,7 @@ export async function historyData(userId: string, subject: unknown, kind: unknow
     ? (() => { let q = db.from("his_visit_cache").select("vn, visit_date, doctor_name, diagnosis").in("hn", hn); if (cut) q = q.lt("visit_date", cut); return q.order("visit_date", { ascending: false }).limit(PAGE); })()
     : Promise.resolve({ data: [] });
   const labQ = p.hn && want("lab")
-    ? (() => { let q = db.from("lab_results").select("id, order_datetime, notified_at").eq("patient_id", p.hn).not("pdf_path", "is", null); if (cut) q = q.lt("order_datetime", cut); return q.order("order_datetime", { ascending: false }).limit(PAGE); })()
+    ? (() => { let q = db.from("lab_results").select("id, order_datetime, notified_at, doctor_hold, doctor_released_at").eq("patient_id", p.hn).not("pdf_path", "is", null); if (cut) q = q.lt("order_datetime", cut); return q.order("order_datetime", { ascending: false }).limit(PAGE); })()
     : Promise.resolve({ data: [] });
   const vaxQ = want("vaccine")
     ? (() => { let q = db.from("hb_vaccines").select("id, name, dose_no, given_on, place").eq("subject", p.subject); if (cut) q = q.lt("given_on", cut); return q.order("given_on", { ascending: false }).limit(PAGE); })()
@@ -647,7 +648,7 @@ export async function historyData(userId: string, subject: unknown, kind: unknow
   }
   const items: HistoryItem[] = [
     ...vrows.map((v) => ({ kind: "visit" as const, id: v.vn, date: v.visit_date, title: "ตรวจรักษา", sub: [v.doctor_name, drugCount.get(v.vn) ? `ยา ${drugCount.get(v.vn)} รายการ` : null].filter(Boolean).join(" "), flag: null })),
-    ...((labs ?? []) as { id: string; order_datetime: string | null }[]).filter((l) => l.order_datetime).map((l) => ({ kind: "lab" as const, id: l.id, date: l.order_datetime!.slice(0, 10), title: "ผลตรวจเลือด", sub: "Bangkok Medical Lab", flag: null })),
+    ...((labs ?? []) as { id: string; order_datetime: string | null; doctor_hold?: boolean; doctor_released_at?: string | null }[]).filter((l) => l.order_datetime).map((l) => ({ kind: "lab" as const, id: l.id, date: l.order_datetime!.slice(0, 10), title: "ผลตรวจเลือด", sub: l.doctor_hold && !l.doctor_released_at ? "ผลออกแล้ว กรุณามาพบแพทย์" : "Bangkok Medical Lab", flag: null })),
     ...((vax ?? []) as { id: string; name: string; dose_no: number; given_on: string; place: string | null }[]).map((v) => ({ kind: "vaccine" as const, id: v.id, date: v.given_on, title: `วัคซีน${v.name} เข็ม ${v.dose_no}`, sub: v.place ?? "", flag: null })),
   ].sort((a, b) => b.date.localeCompare(a.date)).slice(0, PAGE);
   const nextBefore = items.length === PAGE ? items[PAGE - 1].date : null;
@@ -753,8 +754,33 @@ const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86400_000
 export async function labData(userId: string, subject: unknown, id: unknown) {
   const p = await personFor(userId, subject);
   if (!p.hn || !isId(id)) throw new HbError("ไม่พบผลนี้", 404);
-  const { data } = await supabaseAdmin().from("lab_results").select("id, patient_id, order_datetime, notified_at, pdf_path, created_at").eq("id", id).maybeSingle();
-  const r = data as { id: string; patient_id: string | null; order_datetime: string | null; notified_at: string | null; pdf_path: string | null; created_at: string } | null;
+  const { data } = await supabaseAdmin().from("lab_results").select("id, patient_id, order_datetime, notified_at, pdf_path, created_at, doctor_hold, doctor_released_at").eq("id", id).maybeSingle();
+  const r = data as { id: string; patient_id: string | null; order_datetime: string | null; notified_at: string | null; pdf_path: string | null; created_at: string; doctor_hold?: boolean; doctor_released_at?: string | null } | null;
   if (!r || r.patient_id !== p.hn || !r.pdf_path) throw new HbError("ไม่พบผลนี้", 404);
-  return { id: r.id, orderDate: r.order_datetime?.slice(0, 10) ?? null, resultDate: (r.notified_at ?? r.created_at).slice(0, 10), lab: "Bangkok Medical Lab", values: await patientLabValues(r.id, p.hn, r.order_datetime?.slice(0, 10) ?? null) };
+  const head = { id: r.id, orderDate: r.order_datetime?.slice(0, 10) ?? null, resultDate: (r.notified_at ?? r.created_at).slice(0, 10), lab: "Bangkok Medical Lab" };
+  // พบโรค: ไม่ส่งค่าใด ๆ จนแพทย์แจ้งผล
+  if (r.doctor_hold && !r.doctor_released_at) return { ...head, values: [], held: true, advice: [] };
+  const values = await patientLabValues(r.id, p.hn, r.order_datetime?.slice(0, 10) ?? null);
+  return { ...head, values, held: false, advice: labAdvice(values.map((v) => ({ name: v.name, value_text: v.text, value_num: Number.isFinite(Number(v.text)) ? Number(v.text) : null, flag: null, ref_text: v.ref || null }))) };
+}
+
+const ADVICE_REQUEST: Record<string, string> = { hbv: "ขอนัดฉีดวัคซีนไวรัสตับอักเสบบี", hav: "ขอนัดฉีดวัคซีนไวรัสตับอักเสบเอ", doctor: "ขอนัดพบแพทย์เพื่อฟังผลแล็บ" };
+/** ปุ่มในหน้าผลแล็บ (ขอนัดฉีดวัคซีน / นัดพบแพทย์): แจ้งเข้าแชทของคนไข้ให้เจ้าหน้าที่ลงนัด */
+export async function labAdviceRequest(userId: string, subject: unknown, id: unknown, kind: unknown) {
+  const p = await personFor(userId, subject);
+  const what = typeof kind === "string" ? ADVICE_REQUEST[kind] : undefined;
+  if (!p.hn || !isId(id) || !what) throw new HbError("ไม่พบผลนี้", 404);
+  const db = supabaseAdmin();
+  const { data: lab } = await db.from("lab_results").select("id, patient_id").eq("id", id).maybeSingle();
+  if (!lab || (lab as { patient_id: string | null }).patient_id !== p.hn) throw new HbError("ไม่พบผลนี้", 404);
+  const { data: contacts } = await db.from("contacts").select("id").eq("external_id", userId);
+  const ids = ((contacts ?? []) as { id: string }[]).map((c) => c.id);
+  const { data: conv } = ids.length ? await db.from("conversations").select("id").in("contact_id", ids).order("last_message_at", { ascending: false }).limit(1).maybeSingle() : { data: null };
+  if (!conv) throw new HbError("เปิดแชทของคลินิกใน LINE ก่อน แล้วลองใหม่อีกครั้ง", 409);
+  const at = new Date().toISOString();
+  const body = `${what} (${p.name ?? "คนไข้"} · HN ${p.hn.replace(/^0+/, "")}) — จากคำแนะนำในผลแล็บ รอเจ้าหน้าที่ลงนัด`;
+  const cid = (conv as { id: string }).id;
+  await db.from("messages").insert({ conversation_id: cid, direction: "in", sender_type: "system", language: "th", external_id: null, body });
+  await db.from("conversations").update({ last_message_at: at, last_message_preview: body.slice(0, 120) }).eq("id", cid);
+  return { ok: true };
 }

@@ -108,13 +108,20 @@ export async function demoApi(action: string, b: Record<string, unknown>): Promi
         subject: sub, kind: b.kind ?? "all", nextBefore: null, appointment: { date: add(T, 9), time: "09:00", purpose: "ฟังผลเลือด" },
         items: [
           { kind: "lab", id: "lab1", date: add(T, -1), title: "ผลตรวจเลือด", sub: "Bangkok Medical Lab", flag: null },
+          { kind: "lab", id: "lab2", date: add(T, -6), title: "ผลตรวจเลือด", sub: "ผลออกแล้ว กรุณามาพบแพทย์", flag: null },
           { kind: "visit", id: "691215094200", date: add(T, -2), title: "ตรวจรักษา", sub: "นพ.วิทยา ใจดี ยา 2 รายการ", flag: null },
           { kind: "vaccine", id: "v3", date: add(T, -32), title: "วัคซีนไข้หวัดใหญ่ เข็ม 1", sub: "แฮปปี้เวลล์ คลินิก", flag: null },
           { kind: "visit", id: "691102090000", date: add(T, -45), title: "ตรวจรักษา", sub: "พญ.สุดา ยา 3 รายการ", flag: null },
         ].filter((i) => b.kind === "all" || !b.kind || i.kind === b.kind),
       };
     case "visit": return { vn: b.vn, date: add(T, -2), time: "09:42", doctor: "นพ.วิทยา ใจดี", diagnosis: "คออักเสบ (Acute pharyngitis)", bp: "126/80", weight: 68.5, bmi: 24.1, temp: 36.5, drugs: [{ id: "d1", name: "AMOXICILLIN 500 MG", usage: "1 เม็ด วันละ 3 ครั้ง หลังอาหาร" }, { id: "d2", name: "PARACETAMOL 500 MG", usage: "1 เม็ด เวลาปวดหรือมีไข้" }], labs: [{ id: "lab1", date: add(T, -2) }], appointment: { date: add(T, 9), time: "09:00", purpose: "ฟังผลเลือด" } };
-    case "lab": return { id: b.id, orderDate: add(T, -2), resultDate: add(T, -1), lab: "Bangkok Medical Lab", values: [{ name: "น้ำตาล (FBS)", text: "118", unit: "mg/dL", ref: "70–100", level: "high", section: "CHEMISTRY", std: false, prev: [{ date: add(T, -120), text: "104" }] }, { name: "LDL Cholesterol", text: "162", unit: "mg/dL", ref: "< 130", level: "high", section: "CHEMISTRY", std: false, prev: [] }, { name: "Creatinine", text: "0.9", unit: "mg/dL", ref: "0.6–1.2", level: "ok", section: "CHEMISTRY", std: false, prev: [] }, { name: "VDRL", text: "Non Reactive", unit: "", ref: "Non Reactive", level: "ok", section: "IMMUNOLOGY", std: true, prev: [] }] };
+    case "lab": return b.id === "lab2" ? { id: b.id, orderDate: add(T, -7), resultDate: add(T, -6), lab: "Bangkok Medical Lab", values: [], held: true } : { id: b.id, orderDate: add(T, -2), resultDate: add(T, -1), lab: "Bangkok Medical Lab", values: [{ name: "น้ำตาล (FBS)", text: "118", unit: "mg/dL", ref: "70–100", level: "high", section: "CHEMISTRY", std: false, prev: [{ date: add(T, -120), text: "104" }] }, { name: "LDL Cholesterol", text: "162", unit: "mg/dL", ref: "< 130", level: "high", section: "CHEMISTRY", std: false, prev: [] }, { name: "Creatinine", text: "0.9", unit: "mg/dL", ref: "0.6–1.2", level: "ok", section: "CHEMISTRY", std: false, prev: [] }, { name: "VDRL", text: "Non Reactive", unit: "", ref: "Non Reactive", level: "ok", section: "IMMUNOLOGY", std: true, prev: [] }, { name: "HBsAg", text: "Negative", unit: "", ref: "Negative", level: "ok", section: "IMMUNOLOGY", std: true, prev: [] }, { name: "Anti-HBs", text: "< 2", unit: "mIU/mL", ref: "≥ 10", level: "abn", section: "IMMUNOLOGY", std: true, prev: [] }],
+      ...({ advice: [
+        { tone: "vaccine", text: "ยังไม่มีภูมิคุ้มกันไวรัสตับอักเสบบี แนะนำฉีดวัคซีน 3 เข็ม", en: "No immunity to hepatitis B yet. A 3-dose vaccine is recommended.", vaccine: "hbv" },
+        { tone: "doctor", text: "น้ำตาล (FBS), LDL Cholesterol อยู่นอกเกณฑ์ ควรพบแพทย์เพื่อปรับการดูแล", en: "น้ำตาล (FBS), LDL Cholesterol out of range. Please see the doctor about your care." },
+        { tone: "good", text: "ไม่พบเชื้อซิฟิลิส", en: "No syphilis found." },
+      ] }) };
+    case "labAdvice": return { ok: true };
     case "appts": return { today: today(), multi: true, appointments: appts };
     case "apptConfirm": { const a = appts.find((x) => x.id === b.id); if (a) a.status = "confirmed"; return { today: today(), multi: true, appointments: appts }; }
     case "apptOptions": return { appointmentId: b.id, days: [1, 2, 3, 5, 6, 7, 8, 10, 12].map((n) => ({ date: add(T, n), slots: [{ id: "morning", label: "ช่วงเช้า", start: "08:00", end: "12:00" }, { id: "afternoon", label: "ช่วงบ่าย", start: "13:00", end: "18:00" }] })) };

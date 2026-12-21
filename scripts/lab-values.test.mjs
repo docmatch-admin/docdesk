@@ -188,7 +188,7 @@ test("คนไข้: เห็นเฉพาะที่ done · ค่าค
   assert.equal(v.length, 2);
   assert.deepEqual(v[0].prev, [{ date: "2026-06-01", text: "7.0" }]);
   assert.deepEqual([v[1].level, v[1].std, v[1].prev.length], ["abn", true, 0]);
-  assert.equal((await store.watchCount(RID)).n, 1, "VDRL ไม่นับในหน้าแรก");
+  assert.equal((await store.watchCount(RID)).n, 2, "โรคติดเชื้อที่ผิดปกติ (VDRL) นับในหน้าแรกด้วย (ผลที่พักให้แพทย์แจ้งไม่นับ)");
   state.tables.lab_results[0].values_status = "review";
   assert.deepEqual(await store.patientLabValues(RID, "000000790", null), []);
   assert.equal((await store.watchCount(RID)).n, 0);
@@ -230,11 +230,11 @@ test("homeTrends: เฉพาะค่าผิดปกติที่มี �
   assert.deepEqual(await store.homeTrends("000000790"), []);
 });
 
-test("abnormalValues: เฉพาะผิดปกติ ไม่รวมโรคติดเชื้อ · ต้องอ่านค่าเสร็จแล้ว", async () => {
+test("abnormalValues: เฉพาะผิดปกติ รวมโรคติดเชื้อ · ต้องอ่านค่าเสร็จแล้ว", async () => {
   trendDb();
   const a = await store.abnormalValues("r3");
-  assert.deepEqual(a.map((x) => x.name), ["Glucose", "Glucose"].slice(0, a.length));
-  assert.ok(a.every((x) => x.name !== "VDRL" && x.level !== "ok"));
+  assert.deepEqual(a.map((x) => x.name), a.map((x) => x.name).filter((n) => n === "Glucose" || n === "VDRL"));
+  assert.ok(a.every((x) => x.level !== "ok"));
   state.tables.lab_results.find((r) => r.id === "r3").values_status = "review";
   assert.deepEqual(await store.abnormalValues("r3"), []);
 });
@@ -250,4 +250,15 @@ test("4 ระดับ: สูงมาก (HH หรือ ≥1.5 เท่า
   assert.equal(L(65, null), "low");
   assert.equal(L(80, null), "ok");
   assert.equal(L(250, null, "< 200"), "high");
+});
+
+test("พบโรค: พักผลให้แพทย์แจ้ง · หน้าแรกไม่นับ · กดแพทย์แจ้งผลแล้วเปิดผล", async () => {
+  resetDb({ lab_results: [base({ values_status: "done" })], lab_result_values: [{ id: "x1", result_id: RID, page: 1, sort: 1, section: null, name: "Anti-HIV", specimen: null, method: null, value_text: "Reactive", value_num: null, flag: null, ref_text: "Non Reactive", unit: null }] });
+  assert.equal(await store.refreshDoctorHold(RID), true);
+  assert.equal(state.tables.lab_results[0].doctor_hold, true);
+  assert.equal((await store.watchCount(RID)).n, 0);
+  const v = await store.releaseDoctorHold(RID, "doc1");
+  assert.equal(v.hold, true);
+  assert.ok(v.released);
+  assert.equal((await store.watchCount(RID)).n, 1);
 });

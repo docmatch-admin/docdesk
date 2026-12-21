@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireStaff } from "@/lib/auth";
 import {
-  addLabValue, approveLabValues, deleteLabValue, editLabValue, extractLabValues, hideLabValues, LabValuesError, staffLabValues, type ValueInput,
+  addLabValue, approveLabValues, deleteLabValue, editLabValue, extractLabValues, hideLabValues, LabValuesError, releaseDoctorHold, staffLabValues, type ValueInput,
 } from "@/lib/lab-values-store";
 
 export const runtime = "nodejs";
@@ -36,6 +36,7 @@ export async function POST(req: Request, { params }: Ctx) {
       case "delete": return NextResponse.json(await deleteLabValue(id, String(b.valueId ?? "")));
       case "approve": return NextResponse.json(await approveLabValues(id));
       case "hide": return NextResponse.json(await hideLabValues(id));
+      case "release": return NextResponse.json(await releaseDoctorHold(id, user.id));
       case "reread": { await extractLabValues(id); return NextResponse.json(await staffLabValues(id)); }
       default: return NextResponse.json({ error: "ไม่รู้จักคำสั่ง" }, { status: 400 });
     }

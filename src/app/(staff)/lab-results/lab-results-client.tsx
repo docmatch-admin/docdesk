@@ -175,7 +175,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
     if (r.notify_status === "sent") return "ยังไม่เปิดดู";
     return "";
   };
-  const tabCount = (k: LabTab) => (k === "unmatched" ? summary?.unmatched : k === "unviewed" ? summary?.unviewed : 0) ?? 0;
+  const tabCount = (k: LabTab) => (k === "unmatched" ? summary?.unmatched : k === "unviewed" ? summary?.unviewed : k === "doctor" ? summary?.doctor : 0) ?? 0;
 
   return (
     <div className="page lab-page">
@@ -206,6 +206,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
                   </div>
                   <div className="lab-m-meta">
                     <span className={chip}>{NOTIFY_LABEL[r.notify_status]}</span>
+                    {r.doctor_hold && !r.doctor_released_at && <span className="lab-chip bad">พบโรค · รอแพทย์แจ้ง</span>}
                     {r.version_number > 1 && <span className="lab-chip wait">แก้ผล v{r.version_number}</span>}
                     <span className="muted">{mobileNote(r)}</span>
                   </div>
@@ -235,6 +236,9 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
       {summary && (
         <div className="lab-cards">
           <div className="card lab-card"><span className="muted small">ผลใหม่วันนี้</span><b>{summary.today}</b></div>
+          <button type="button" className={`card lab-card bad ${tab === "doctor" ? "on" : ""}`} onClick={() => { setOnlyId(null); setTab("doctor"); }}>
+            <span className="muted small">พบโรค รอแพทย์แจ้งผล</span><b>{summary.doctor ?? 0}</b>
+          </button>
           <button type="button" className={`card lab-card warn ${tab === "unmatched" ? "on" : ""}`} onClick={() => { setOnlyId(null); setTab("unmatched"); }}>
             <span className="muted small">ไม่พบ HN</span><b>{summary.unmatched}</b>
           </button>
@@ -289,6 +293,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
                           ? <span className="lab-chip wait">ผูก LINE แล้ว · รอส่ง</span>
                           : <span className={NOTIFY_CLASS[r.notify_status]}>{NOTIFY_LABEL[r.notify_status]}</span>}
                         {r.notified_at && r.notify_status === "sent" && <span className="muted small"> {shortTh(r.notified_at)}</span>}
+                        {r.doctor_hold && !r.doctor_released_at && <span className="lab-chip bad lab-chip-hold">พบโรค · รอแพทย์แจ้ง</span>}
                       </td>
                       <td data-label="คนไข้เปิดดู">
                         {r.first_viewed_at

@@ -35,7 +35,8 @@ interface HItem { kind: "visit" | "lab" | "vaccine"; id: string; date: string; t
 interface Appt { date: string; time: string; purpose: string | null }
 interface HistData { subject: string; kind: string; items: HItem[]; nextBefore: string | null; appointment: Appt | null }
 interface VisitData { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; bp: string | null; weight: number | null; bmi: number | null; temp: number | null; drugs: { id: string; name: string; usage: string }[]; labs: { id: string; date: string }[]; appointment: Appt | null }
-interface LabData { id: string; orderDate: string | null; resultDate: string; lab: string; values: { name: string; text: string; unit: string; ref: string; level: LabLevel; section: string; std: boolean; prev: { date: string; text: string }[]; canTrend: boolean }[] }
+interface LabData { id: string; orderDate: string | null; resultDate: string; lab: string; values: { name: string; text: string; unit: string; ref: string; level: LabLevel; section: string; std: boolean; prev: { date: string; text: string }[]; canTrend: boolean }[]; advice?: LabAdvice[]; held?: boolean}
+interface LabAdvice { tone: "vaccine" | "doctor" | "good" | "info"; text: string; en: string; vaccine?: "hbv" | "hav" }
 interface TrendRow { name: string; unit: string; text: string; level: LabLevel; series: number[] }
 interface TrendData { name: string; unit: string; ref: string; points: { date: string; text: string; value: number; level: LabLevel }[] }
 
@@ -1076,6 +1077,10 @@ function LabScreen({ ctx, id }: { ctx: Ctx; id: string }) {
     } catch (e) { ctx.fail(e); }
     setOpening(false);
   };
+  // ขอนัดฉีดวัคซีน/นัดพบแพทย์: ส่งคำขอเข้าแชทคลินิก เจ้าหน้าที่ลงนัดให้
+  const advise = async (kind: "hbv" | "hav" | "doctor") => {
+    try { await ctx.api("labAdvice", { subject: ctx.subject, id, kind }); ctx.flash("ส่งคำขอแล้ว เจ้าหน้าที่จะติดต่อกลับ"); } catch (e) { ctx.fail(e); }
+  };
   const watch = d?.values.filter((v) => v.level !== "ok") ?? [];
   const normal = d?.values.filter((v) => v.level === "ok") ?? [];
   const row = (v: LabData["values"][number]) => (
@@ -1087,14 +1092,44 @@ function LabScreen({ ctx, id }: { ctx: Ctx; id: string }) {
   );
   return (
     <>
-      <Top title="ผลตรวจเลือด" onBack={ctx.back} right={<button type="button" className={s.pill} disabled={opening} onClick={pdf}>ดู PDF</button>} />
+      <Top title="ผลตรวจเลือด" onBack={ctx.back} right={d?.held ? undefined : <button type="button" className={s.pill} disabled={opening} onClick={pdf}>ดู PDF</button>} />
       {!d ? <Loading err={err} /> : (
         <>
           <Card first>
             <CHead n="flask" tone="lab" title={thLongDate(d.resultDate)} />
             <div className={`${s.sm} ${s.muted}`} style={{ margin: "4px 0 0 42px" }}>{d.lab}{d.orderDate ? ` ส่งตรวจ ${thShortDate(d.orderDate, today)}` : ""}</div>
           </Card>
-          {d.values.length ? (
+          {d.held ? (
+            <Card>
+              <div style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
+                <Tile n="steth" tone="clinic" size={48} icon={26} bg="var(--hiT)" />
+                <div style={{ flex: 1 }}>
+                  <b style={{ display: "block", fontSize: 20, fontWeight: 700, lineHeight: 1.35 }}>ผลตรวจออกแล้ว<br />กรุณามาพบแพทย์</b>
+                  <div className={s.sm} style={{ marginTop: 6, lineHeight: 1.6 }}>แพทย์จะอธิบายผลและแนวทางดูแลให้ที่คลินิก ผลของครั้งนี้จะแสดงในสมุดหลังพบแพทย์</div>
+                </div>
+              </div>
+              <div style={{ marginTop: 16 }}><Btn onClick={() => advise("doctor")}>นัดพบแพทย์</Btn></div>
+            </Card>
+          ) : null}
+          {d.advice?.length ? (
+            <>
+              <div className={s.label}>คำแนะนำจากคลินิก</div>
+              <Card flat mt8>
+                <div className={s.rows}>
+                  {d.advice.map((a, i) => (
+                    <div key={i} className={s.labrow}>
+                      <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+                        <Tile n={a.tone === "vaccine" ? "syringe" : a.tone === "doctor" ? "steth" : a.tone === "good" ? "check" : "flask"} tone={a.tone === "vaccine" ? "vac" : a.tone === "doctor" ? "clinic" : "lab"} size={40} icon={22} />
+                        <div style={{ flex: 1, lineHeight: 1.55, fontWeight: a.tone === "good" ? 400 : 600 }}>{ctx.lang === "en" ? a.en : a.text}</div>
+                      </div>
+                      {a.vaccine ? <div style={{ marginTop: 12 }}><Btn sec onClick={() => advise(a.vaccine!)}>ขอนัดฉีดวัคซีน</Btn></div> : null}
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            </>
+          ) : null}
+          {d.held ? null : d.values.length ? (
             <>
               {watch.length ? <><div className={s.label}>ต้องดู {watch.length} รายการ</div><Card flat mt8><div className={s.rows}>{watch.map(row)}</div></Card></> : null}
               {normal.length ? <><div className={s.label}>ปกติ {normal.length} รายการ</div><Card flat mt8><div className={s.rows}>{normal.map(row)}</div></Card></> : null}

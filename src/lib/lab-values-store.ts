@@ -11,6 +11,7 @@ import {
   VISION_PROMPT, VISION_SYSTEM, type LabFlag, type LabLevel, type LabValueRow,
 } from "./lab-values-rules";
 import { recordLlmUsage } from "./llm-usage";
+import { diseaseFound, labLevel } from "./lab-advice";
 import { supabaseAdmin } from "./supabase/admin";
 
 export class LabValuesError extends Error {
@@ -111,6 +112,7 @@ export async function extractLabValues(resultId: string, deps: ExtractDeps = {})
     if (ins.error) return await fail(`บันทึกค่าไม่สำเร็จ: ${ins.error.message}`);
     const status = verdict.ok ? "done" : "review";
     await db.from("lab_results").update({ values_status: status, values_version: r.pdf_version ?? r.version_number, values_error: verdict.reason, values_at: new Date().toISOString() }).eq("id", r.id);
+    await refreshDoctorHold(r.id);
     return { status, count: rows.length, reason: verdict.reason };
   } catch (e) {
     return await fail(errText(e));
@@ -155,12 +157,16 @@ export async function staffLabValues(resultId: string) {
   if (!/^[\w-]{1,64}$/.test(resultId)) throw new LabValuesError("ไม่พบผลนี้", 404);
   const db = supabaseAdmin();
   const [{ data: r }, { data: vals }] = await Promise.all([
-    db.from("lab_results").select("id, values_status, values_error, values_at").eq("id", resultId).maybeSingle(),
+    db.from("lab_results").select("id, values_status, values_error, values_at, doctor_hold, doctor_released_at").eq("id", resultId).maybeSingle(),
     db.from("lab_result_values").select(VALUE_COLS).eq("result_id", resultId).order("page").order("sort"),
   ]);
-  const head = r as { id: string; values_status: "done" | "review" | "failed" | null; values_error: string | null; values_at: string | null } | null;
+  const head = r as { id: string; values_status: "done" | "review" | "failed" | null; values_error: string | null; values_at: string | null; doctor_hold?: boolean; doctor_released_at?: string | null } | null;
   if (!head) throw new LabValuesError("ไม่พบผลนี้", 404);
-  return { id: head.id, status: head.values_status, error: head.values_error, at: head.values_at, values: ((vals ?? []) as ValueDb[]).map(staffView) };
+  return {
+    id: head.id, status: head.values_status, error: head.values_error, at: head.values_at, values: ((vals ?? []) as ValueDb[]).map(staffView),
+    // พบโรค: แพทย์ต้องแจ้งผลเอง · released = กด "แพทย์แจ้งผลแล้ว" ไปแล้ว
+    hold: !!head.doctor_hold, released: head.doctor_released_at ?? null,
+  };
 }
 
 async function touch(resultId: string) {
@@ -188,6 +194,7 @@ export async function editLabValue(staffId: string, resultId: string, valueId: s
   const { data } = await supabaseAdmin().from("lab_result_values").update({ ...p, edited_by: staffId, edited_at: new Date().toISOString() }).eq("id", valueId).eq("result_id", resultId).select("id");
   if (!(data ?? []).length) throw new LabValuesError("ไม่พบรายการ", 404);
   await touch(resultId);
+  await refreshDoctorHold(resultId);
   return staffLabValues(resultId);
 }
 
@@ -198,6 +205,7 @@ export async function addLabValue(staffId: string, resultId: string, b: ValueInp
   const { error } = await db.from("lab_result_values").insert({ ...patchOf(b, true), result_id: resultId, page: l?.page ?? 1, sort: (l?.sort ?? -1) + 1, edited_by: staffId, edited_at: new Date().toISOString() });
   if (error) throw new LabValuesError("เพิ่มรายการไม่สำเร็จ", 500);
   await touch(resultId);
+  await refreshDoctorHold(resultId);
   return staffLabValues(resultId);
 }
 
@@ -205,6 +213,7 @@ export async function deleteLabValue(resultId: string, valueId: string) {
   if (!/^[\w-]{1,64}$/.test(valueId)) throw new LabValuesError("ไม่พบรายการ", 404);
   await supabaseAdmin().from("lab_result_values").delete().eq("id", valueId).eq("result_id", resultId);
   await touch(resultId);
+  await refreshDoctorHold(resultId);
   return staffLabValues(resultId);
 }
 
@@ -214,6 +223,7 @@ export async function approveLabValues(resultId: string) {
   const { count } = await db.from("lab_result_values").select("id", { count: "exact", head: true }).eq("result_id", resultId);
   if (!count) throw new LabValuesError("ยังไม่มีค่าให้ขึ้นสมุด");
   await db.from("lab_results").update({ values_status: "done", values_error: null, values_at: new Date().toISOString() }).eq("id", resultId);
+  await refreshDoctorHold(resultId);
   return staffLabValues(resultId);
 }
 
@@ -254,23 +264,38 @@ export async function patientLabValues(resultId: string, hn: string, orderDate: 
   }
   return rows.map((v): PatientLabValue => {
     const p = (prev.get(v.name) ?? []).slice(0, 4);
-    return { name: v.name, text: v.value_text, unit: v.unit ?? "", ref: v.ref_text ?? "", level: levelOf(v), section: v.section ?? "", std: isStdTest(v.name), prev: p, canTrend: trendable(v) && p.length > 0 };
+    return { name: v.name, text: v.value_text, unit: v.unit ?? "", ref: v.ref_text ?? "", level: labLevel(v), section: v.section ?? "", std: isStdTest(v.name), prev: p, canTrend: trendable(v) && p.length > 0 };
   });
 }
 
-/** จำนวนค่าที่ต้องดูในผลล่าสุด (ใช้เป็นตัวเลขในการ์ดหน้าแรก) · ไม่นับกลุ่มโรคติดเชื้อ */
-/** จำนวนค่าที่ต้องดู (ไม่รวมโรคติดเชื้อ) + ระดับที่แย่ที่สุด ใช้สีของคำเตือน */
+/** จำนวนค่าที่ต้องดู (รวมโรคติดเชื้อ/ภูมิ) + ระดับที่แย่ที่สุด ใช้สีของคำเตือน · ผลที่พักให้แพทย์แจ้ง = 0 */
 export async function watchCount(resultId: string): Promise<{ n: number; worst: LabLevel }> {
   const none = { n: 0, worst: "ok" as LabLevel };
-  const { data: head } = await supabaseAdmin().from("lab_results").select("values_status").eq("id", resultId).maybeSingle();
-  if ((head as { values_status: string | null } | null)?.values_status !== "done") return none;
+  const { data: head } = await supabaseAdmin().from("lab_results").select("values_status, doctor_hold, doctor_released_at").eq("id", resultId).maybeSingle();
+  const h = head as { values_status: string | null; doctor_hold?: boolean; doctor_released_at?: string | null } | null;
+  if (h?.values_status !== "done" || (h.doctor_hold && !h.doctor_released_at)) return none;
   const { data } = await supabaseAdmin().from("lab_result_values").select(VALUE_COLS).eq("result_id", resultId);
-  const levels = ((data ?? []) as ValueDb[]).filter((v) => !isStdTest(v.name)).map(levelOf).filter((l) => l !== "ok");
+  const levels = ((data ?? []) as ValueDb[]).map(labLevel).filter((l) => l !== "ok");
   if (!levels.length) return none;
   return { n: levels.length, worst: levels.reduce((a, l) => (levelRank(l) > levelRank(a) ? l : a), levels[0]) };
 }
 
 export { sectionsOf };
+
+/** พบโรคในค่าที่อ่านได้ (ทุกสถานะ แม้ยังรอตรวจ) → พักผลให้แพทย์แจ้ง · แก้ค่าแล้วไม่พบ = ปลดพัก */
+export async function refreshDoctorHold(resultId: string): Promise<boolean> {
+  const db = supabaseAdmin();
+  const { data } = await db.from("lab_result_values").select(VALUE_COLS).eq("result_id", resultId);
+  const hold = diseaseFound((data ?? []) as ValueDb[]);
+  await db.from("lab_results").update({ doctor_hold: hold }).eq("id", resultId);
+  return hold;
+}
+
+/** แพทย์แจ้งผลกับคนไข้แล้ว: เปิดผลและ PDF ในสมุด (ไม่ส่งข้อความซ้ำ) */
+export async function releaseDoctorHold(resultId: string, staffId: string) {
+  await supabaseAdmin().from("lab_results").update({ doctor_released_at: new Date().toISOString(), doctor_released_by: staffId }).eq("id", resultId);
+  return staffLabValues(resultId);
+}
 
 // ---------------------------------------------------------------------------
 // แนวโน้มค่าเดียวข้ามหลายครั้ง (กราฟ) · เฉพาะตัวเลข ไม่ใช่กลุ่มโรคติดเชื้อ ไม่เกิน 24 ครั้งล่าสุด
@@ -329,7 +354,6 @@ export async function abnormalValues(resultId: string): Promise<{ name: string; 
   if ((head as { values_status: string | null } | null)?.values_status !== "done") return [];
   const { data } = await db.from("lab_result_values").select(VALUE_COLS).eq("result_id", resultId).order("page").order("sort");
   return ((data ?? []) as ValueDb[])
-    .filter((v) => !isStdTest(v.name))
-    .map((v) => ({ name: v.name, text: v.value_text, unit: v.unit ?? "", level: levelOf(v) }))
+    .map((v) => ({ name: v.name, text: v.value_text, unit: v.unit ?? "", level: labLevel(v) }))
     .filter((v) => v.level !== "ok").sort((a, z) => levelRank(z.level) - levelRank(a.level)).slice(0, 8);
 }

@@ -58,9 +58,16 @@ export interface LabResult {
   first_viewed_at: string | null;
   view_count: number;
   created_at: string;
+  /** พบโรค: แพทย์ต้องแจ้งผลเอง (ไม่ส่งปุ่มดูผล ไม่เปิด PDF ให้คนไข้) */
+  doctor_hold?: boolean;
+  doctor_released_at?: string | null;
+  values_status?: string | null;
+  values_version?: number | null;
 }
+/** ผลที่ยังพักไว้ให้แพทย์แจ้ง */
+export const heldForDoctor = (r: Pick<LabResult, "doctor_hold" | "doctor_released_at">) => !!r.doctor_hold && !r.doctor_released_at;
 
-export const LAB_COLUMNS = "id, bml_id, ln, location_hn, hn_extraction_status, patient_id, patient_name, order_datetime, status, version_number, pdf_path, pdf_version, pdf_error, match_status, notify_status, notified_at, notified_version, notify_error, team_notified_version, first_viewed_at, view_count, created_at";
+export const LAB_COLUMNS = "id, bml_id, ln, location_hn, hn_extraction_status, patient_id, patient_name, order_datetime, status, version_number, pdf_path, pdf_version, pdf_error, match_status, notify_status, notified_at, notified_version, notify_error, team_notified_version, first_viewed_at, view_count, created_at, doctor_hold, doctor_released_at, values_status, values_version";
 
 export interface LabSyncState { last_run_at?: string | null; last_ok_at?: string | null; last_error?: string | null; initialized?: boolean }
 
@@ -184,6 +191,10 @@ export interface PatientNotice {
   /** หน้าเลือกวันนัดฟังผล (แสดงเมื่อยังไม่มีนัด) */
   bookUrl: string;
   appointment: LabAppointment | null;
+  /** พบโรค: หัวข้อ "ผลตรวจออกแล้ว กรุณามาพบแพทย์" ไม่มีปุ่มดูผล */
+  held?: boolean;
+  /** คำแนะนำ 1 บรรทัด (เช่น ควรฉีดวัคซีน) ตามภาษาของบัญชี */
+  advice?: string | null;
   /** ภาษาของบัญชี LINE นี้ (ไม่ใช่ไทย) · ไม่มี = ฉบับไทยเดิม · มี pack ต้องใช้ชื่อคลินิกภาษาอังกฤษใน clinic */
   pack?: LanguagePack | null;
 }
@@ -193,26 +204,27 @@ const tr = (n: PatientNotice, th: string, key: PhraseKey) => (n.pack ? phrase(n.
 /** ชื่อปุ่ม LINE ยาวได้ไม่เกิน 20 ตัวอักษร (คำแปลอาจยาวกว่าต้นฉบับ) */
 const btn = (label: string) => [...label].slice(0, 20).join("");
 const noticeWhen = (n: PatientNotice, a: LabAppointment) => apptWhenFor(a, n.pack);
-const noticeHead = (n: PatientNotice) => (n.updated ? tr(n, "ผลแล็บของคุณมีการปรับปรุง", "lab.updated") : tr(n, "ผลแล็บของคุณออกแล้ว", "lab.ready"));
+const noticeHead = (n: PatientNotice) => n.held ? tr(n, "ผลตรวจออกแล้ว กรุณามาพบแพทย์", "lab.held") : (n.updated ? tr(n, "ผลแล็บของคุณมีการปรับปรุง", "lab.updated") : tr(n, "ผลแล็บของคุณออกแล้ว", "lab.ready"));
 
 export function patientNoticeText(n: PatientNotice): string {
   const head = noticeHead(n);
   return [
     `${head}${n.showName && n.patientName ? ` (${n.patientName})` : ""}`,
-    n.updated ? tr(n, "แล็บแก้ไขผลตรวจ กรุณาดูฉบับล่าสุด", "lab.updatedHint") : tr(n, "กดลิงก์เพื่อดูผล (ลิงก์ใช้ได้เฉพาะบัญชี LINE นี้)", "lab.linkHint"),
+    n.held ? tr(n, "แพทย์จะอธิบายผลให้ที่คลินิก กรุณาเลือกวันนัดพบแพทย์", "lab.heldHint") : n.updated ? tr(n, "แล็บแก้ไขผลตรวจ กรุณาดูฉบับล่าสุด", "lab.updatedHint") : tr(n, "กดลิงก์เพื่อดูผล (ลิงก์ใช้ได้เฉพาะบัญชี LINE นี้)", "lab.linkHint"),
     ...(n.appointment ? [n.pack ? phrase(n.pack, "lab.apptLine", { when: noticeWhen(n, n.appointment) }) : `นัดฟังผล: ${apptWhen(n.appointment)}`] : []),
-    n.viewUrl,
-    n.pack ? phrase(n.pack, "lab.mineLink", { url: n.mineUrl }) : `ดูผลแล็บทั้งหมดของฉัน: ${n.mineUrl}`,
+    ...(n.advice && !n.held ? [n.advice] : []),
+    ...(n.held ? [n.bookUrl] : [n.viewUrl, n.pack ? phrase(n.pack, "lab.mineLink", { url: n.mineUrl }) : `ดูผลแล็บทั้งหมดของฉัน: ${n.mineUrl}`]),
     n.clinic,
   ].join("\n");
 }
 
 /** ข้อความที่บันทึกในไทม์ไลน์แชทของ DocDesk (เจ้าหน้าที่เห็น) — ลิงก์เปิด PDF ฝั่งเจ้าหน้าที่ ไม่ใช่ลิงก์ LIFF ของคนไข้ */
 export function staffTimelineText(n: PatientNotice, staffPdfUrl: string): string {
-  const head = n.updated ? "ผลแล็บของคุณมีการปรับปรุง" : "ผลแล็บของคุณออกแล้ว";
+  const head = n.held ? "ผลตรวจออกแล้ว กรุณามาพบแพทย์" : n.updated ? "ผลแล็บของคุณมีการปรับปรุง" : "ผลแล็บของคุณออกแล้ว";
   return [
     `${head}${n.showName && n.patientName ? ` (${n.patientName})` : ""}`,
-    "ส่งการ์ด \"ดูผล\" ให้คนไข้ทาง LINE แล้ว",
+    n.held ? "พบโรค: ส่งข้อความให้มาพบแพทย์ ไม่ได้ส่งปุ่มดูผล (แพทย์แจ้งผลแล้วกด \"แพทย์แจ้งผลแล้ว\" ในหน้าผลแล็บ)" : "ส่งการ์ด \"ดูผล\" ให้คนไข้ทาง LINE แล้ว",
+    ...(n.advice && !n.held ? [n.advice] : []),
     ...(n.appointment ? [`นัดฟังผล: ${apptWhen(n.appointment)}`] : ["ยังไม่มีนัดฟังผลในระบบนัด"]),
     `เจ้าหน้าที่เปิดผล: ${staffPdfUrl}`,
   ].join("\n");
@@ -222,9 +234,12 @@ export function patientNoticeFlex(n: PatientNotice) {
   const head = noticeHead(n);
   const a = n.appointment;
   const body: Record<string, unknown>[] = [
-    { type: "text", text: head, weight: "bold", size: "md", wrap: true, color: n.updated ? "#8a5200" : "#0f7a5f" },
+    { type: "text", text: head, weight: "bold", size: "md", wrap: true, color: n.held ? "#b91c1c" : n.updated ? "#8a5200" : "#0f7a5f" },
     ...(n.showName && n.patientName ? [{ type: "text", text: n.patientName, size: "sm", weight: "bold", wrap: true }] : []),
-    { type: "text", text: n.updated ? tr(n, "แล็บแก้ไขผลตรวจ กรุณากดดูฉบับล่าสุด", "lab.updatedHint") : tr(n, "กดปุ่ม \"ดูผล\" เพื่อเปิดผลตรวจ (เปิดได้เฉพาะบัญชี LINE นี้)", "lab.viewHint"), size: "xs", color: "#6b7280", wrap: true },
+    ...(n.held ? [{ type: "text", text: tr(n, "แพทย์จะอธิบายผลให้ที่คลินิก กรุณาเลือกวันนัดพบแพทย์", "lab.heldHint"), size: "sm", wrap: true }] : []),
+    ...(n.held ? [] : [{ type: "text", text: n.updated ? tr(n, "แล็บแก้ไขผลตรวจ กรุณากดดูฉบับล่าสุด", "lab.updatedHint") : tr(n, "กดปุ่ม \"ดูผล\" เพื่อเปิดผลตรวจ (เปิดได้เฉพาะบัญชี LINE นี้)", "lab.viewHint"), size: "xs", color: "#6b7280", wrap: true },
+    ]),
+    ...(n.advice && !n.held ? [{ type: "text", text: n.advice, size: "sm", weight: "bold", color: "#0f7a5f", wrap: true }] : []),
     // ส่วนนัดฟังผลมีทุกใบ: มีนัด = วันเวลา + ยืนยัน/เลื่อน · ไม่มี = ปุ่มเลือกวันนัดฟังผล
     { type: "separator", margin: "md" },
     { type: "text", text: tr(n, "นัดฟังผล", "lab.appt"), size: "xs", color: "#6b7280", margin: "md" },
@@ -240,7 +255,7 @@ export function patientNoticeFlex(n: PatientNotice) {
       },
     { type: "text", text: n.clinic, size: "xxs", color: "#8a8f9c", wrap: true, margin: "md" },
   ];
-  const buttons: Record<string, unknown>[] = [
+  const buttons: Record<string, unknown>[] = n.held ? [] : [
     { type: "button", style: "primary", color: "#0f7a5f", height: "sm", action: { type: "uri", label: n.pack ? btn(phrase(n.pack, "lab.view")) : "ดูผล", uri: n.viewUrl } },
     { type: "button", style: "link", height: "sm", action: { type: "uri", label: n.pack ? btn(phrase(n.pack, "lab.mine")) : "ดูผลแล็บทั้งหมดของฉัน", uri: n.mineUrl } },
   ];
@@ -287,9 +302,10 @@ export function teamNoticeText(r: Pick<LabResult, "patient_name" | "patient_id" 
 // ---------------------------------------------------------------------------
 // หน้ารายการ
 // ---------------------------------------------------------------------------
-export type LabTab = "all" | "unmatched" | "failed" | "nolink" | "unviewed";
+export type LabTab = "all" | "doctor" | "unmatched" | "failed" | "nolink" | "unviewed";
 export const LAB_TABS: { key: LabTab; label: string }[] = [
   { key: "all", label: "ทั้งหมด" },
+  { key: "doctor", label: "รอแพทย์แจ้งผล" },
   { key: "unmatched", label: "ไม่พบ HN" },
   { key: "unviewed", label: "ยังไม่เปิดดู" },
   { key: "nolink", label: "ไม่ได้ผูก LINE" },
@@ -298,8 +314,9 @@ export const LAB_TABS: { key: LabTab; label: string }[] = [
 export const parseLabTab = (v: string | null | undefined): LabTab => (LAB_TABS.some((t) => t.key === v) ? (v as LabTab) : "all");
 
 /** เงื่อนไขแท็บสำหรับ query ฐานข้อมูล (ตรงกับ inLabTab ทุกข้อ) · กรองใน SQL ก่อนแบ่งหน้า แท็บจึงถูกเสมอไม่ว่ามีกี่รายการ */
-export type LabTabFilter = { col: "match_status" | "notify_status"; eq: string } | { col: "first_viewed_at"; isNull: true };
+export type LabTabFilter = { col: "match_status" | "notify_status"; eq: string } | { col: "doctor_hold"; eq: boolean } | { col: "first_viewed_at" | "doctor_released_at"; isNull: true };
 export function labTabFilters(tab: LabTab | null | undefined): LabTabFilter[] {
+  if (tab === "doctor") return [{ col: "doctor_hold", eq: true }, { col: "doctor_released_at", isNull: true }];
   if (tab === "unmatched") return [{ col: "match_status", eq: "unmatched" }];
   if (tab === "failed") return [{ col: "notify_status", eq: "failed" }];
   if (tab === "nolink") return [{ col: "notify_status", eq: "unreachable" }];
@@ -338,6 +355,7 @@ export const clampLabPage = (page: unknown, total?: number, size = LAB_PAGE_SIZE
 };
 
 export function inLabTab(r: LabResult, tab: LabTab): boolean {
+  if (tab === "doctor") return heldForDoctor(r);
   if (tab === "unmatched") return r.match_status === "unmatched";
   if (tab === "failed") return r.notify_status === "failed";
   if (tab === "nolink") return r.notify_status === "unreachable";
@@ -359,7 +377,7 @@ export function bangkokDateRange(from: string | null | undefined, to: string | n
   };
 }
 
-export interface LabSummary { today: number; unmatched: number; unviewed: number }
+export interface LabSummary { today: number; unmatched: number; unviewed: number; doctor?: number }
 /** การ์ดสรุป: ผลใหม่วันนี้ (เข้า DocDesk วันนี้ ไม่นับผลเก่าตอนเริ่มระบบ) · รอจับคู่ · แจ้งแล้วคนไข้ยังไม่เปิดดู */
 export function labSummary(rows: Pick<LabResult, "created_at" | "notify_status" | "match_status" | "first_viewed_at">[], todayStartIso: string): LabSummary {
   const start = Date.parse(todayStartIso);

@@ -104,6 +104,8 @@ const WORDS: Record<string, string> = {
   "กรอกชื่อวัคซีน": "Enter the vaccine name", "เลือกวันที่ฉีด": "Choose the date given", "นัดตรวจ": "Check-up", "ไม่พบนัดนี้": "Appointment not found", "ไม่พบการตรวจนี้": "Visit not found", "ไม่พบผลนี้": "Result not found",
   "ครอบครัว": "Family", "ของคุณ": "Yours", "ครั้ง": "times",
   "มกราคม": "January", "กุมภาพันธ์": "February", "มีนาคม": "March", "เมษายน": "April", "พฤษภาคม": "May", "มิถุนายน": "June", "กรกฎาคม": "July", "สิงหาคม": "August", "กันยายน": "September", "ตุลาคม": "October", "พฤศจิกายน": "November", "ธันวาคม": "December",
+  "ผลตรวจออกแล้ว": "Your results are ready.", "กรุณามาพบแพทย์": "Please see the doctor.", "แพทย์จะอธิบายผลและแนวทางดูแลให้ที่คลินิก ผลของครั้งนี้จะแสดงในสมุดหลังพบแพทย์": "The doctor will explain your results at the clinic. They will appear in your book after the visit.",
+  "นัดพบแพทย์": "Book a doctor visit", "คำแนะนำจากคลินิก": "Advice from the clinic", "ขอนัดฉีดวัคซีน": "Book a vaccination", "ส่งคำขอแล้ว เจ้าหน้าที่จะติดต่อกลับ": "Request sent. Our staff will contact you.",
   "รายการ": "items", "เมื่อมีอาการ": "when symptoms occur", "อีกครั้ง": "again", "ดู": "View", "หน้า": "page",
 };
 

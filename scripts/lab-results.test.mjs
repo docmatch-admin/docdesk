@@ -485,7 +485,7 @@ test("คนไข้ขอผลแล็บในแชท: ตอบแค่
 });
 
 test("หน้า admin: ตัวกรองสถานะ · ช่วงวันที่ · การ์ดสรุป · badge รอจับคู่", async () => {
-  assert.deepEqual(rules.LAB_TABS.map((t) => t.label), ["ทั้งหมด", "ไม่พบ HN", "ยังไม่เปิดดู", "ไม่ได้ผูก LINE", "ส่งไม่สำเร็จ"]);
+  assert.deepEqual(rules.LAB_TABS.map((t) => t.label), ["ทั้งหมด", "รอแพทย์แจ้งผล", "ไม่พบ HN", "ยังไม่เปิดดู", "ไม่ได้ผูก LINE", "ส่งไม่สำเร็จ"]);
   labs = [item("1401", { order_datetime: "2026-01-05T03:00:00Z" })];
   const next = await initialize(Date.now());
   labs = [item("1401", { order_datetime: "2026-01-05T03:00:00Z" }), item("1402"), item("1403", { location_hn: null, location_hn_extraction_status: "failed" })];
@@ -494,7 +494,7 @@ test("หน้า admin: ตัวกรองสถานะ · ช่วง�
   for (const r of state.tables.lab_results) r.created_at = r.bml_id === "1401" ? iso(30 * 3_600_000) : new Date().toISOString();
   const get = async (qs) => (await listRoute.GET(new Request(`https://app.test/api/lab-results?${qs}`))).json();
   const all = await get("tab=all");
-  assert.deepEqual(all.summary, { today: 2, unmatched: 1, unviewed: 1 });
+  assert.deepEqual(all.summary, { today: 2, unmatched: 1, unviewed: 1, doctor: 0 });
   assert.deepEqual((await get("tab=all&from=2026-01-05&to=2026-01-05")).results.map((r) => r.bml_id), ["1401"]);
   assert.deepEqual((await get("tab=unmatched")).results.map((r) => r.bml_id), ["1403"]);
   assert.deepEqual(await get("counts=1"), { unmatched: 1 });
@@ -968,7 +968,7 @@ test("การ์ดสรุปนับด้วย count อย่างเ�
     labRow(1, { created_at: today }), labRow(2, { created_at: today, notify_status: "skipped" }), labRow(3, { created_at: "2026-01-01T00:00:00Z", match_status: "unmatched", notify_status: "pending" }),
     labRow(4, { created_at: "2026-01-01T00:00:00Z", first_viewed_at: "2026-01-02T00:00:00Z" }),
   ];
-  assert.deepEqual(await store.labResultSummary(), { today: 1, unmatched: 1, unviewed: 1 }, "unviewed = แจ้งแล้วและยังไม่เปิด (แถว 1 เท่านั้น)");
+  assert.deepEqual(await store.labResultSummary(), { today: 1, unmatched: 1, unviewed: 1, doctor: 0 }, "unviewed = แจ้งแล้วและยังไม่เปิด (แถว 1 เท่านั้น)");
   const src = readFileSync("src/lib/lab-results-store.ts", "utf8");
   const fn = src.slice(src.indexOf("export async function labResultSummary"), src.indexOf("/** badge เมนูซ้าย"));
   assert.match(fn, /head: true/);
@@ -1077,4 +1077,19 @@ test("แจ้งอัตโนมัติส่งไม่ถึงทุ�
   globalThis.fetch = ok;
   assert.equal((await store.notifyLabResult(id, { auto: true })).sent, true, "ลองใหม่ได้");
   assert.equal(row("721").notified_version, 1);
+});
+
+test("พบโรค: ข้อความ 'ผลตรวจออกแล้ว กรุณามาพบแพทย์' ไม่มีปุ่มดูผล แต่ยังเลือกวันนัดได้ · ไม่พบโรคแนบคำแนะนำ", () => {
+  const base = { clinic: "ค", patientName: null, showName: false, updated: false, orderDate: null, viewUrl: "VIEWURL", mineUrl: "MINEURL", bookUrl: "BOOKURL", appointment: null };
+  const held = JSON.stringify(rules.patientNoticeFlex({ ...base, held: true, advice: "คำแนะนำ: ควรฉีดวัคซีนไวรัสตับอักเสบบี" }));
+  assert.match(held, /ผลตรวจออกแล้ว กรุณามาพบแพทย์/);
+  assert.doesNotMatch(held, /VIEWURL|MINEURL|ควรฉีดวัคซีน/);
+  assert.match(held, /BOOKURL/);
+  const text = rules.patientNoticeText({ ...base, held: true });
+  assert.doesNotMatch(text, /VIEWURL|MINEURL/);
+  const ok = JSON.stringify(rules.patientNoticeFlex({ ...base, advice: "คำแนะนำ: ควรฉีดวัคซีนไวรัสตับอักเสบบี" }));
+  assert.match(ok, /VIEWURL/);
+  assert.match(ok, /ควรฉีดวัคซีนไวรัสตับอักเสบบี/);
+  assert.equal(rules.heldForDoctor({ doctor_hold: true, doctor_released_at: null }), true);
+  assert.equal(rules.heldForDoctor({ doctor_hold: true, doctor_released_at: "2026-12-21T07:00:00Z" }), false);
 });

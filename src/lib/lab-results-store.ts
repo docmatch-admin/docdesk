@@ -9,8 +9,10 @@ import {
   bmlTime, isUpdateNotice, labBeforeStart, LAB_BUCKET, LAB_COLUMNS, LAB_SENDER_NAME, LAB_SIGNED_URL_SECONDS, LAB_SYNC_LOOKBACK_DAYS, LAB_SYNC_MAX_PAGES,
   LAB_SYNC_STATE_KEY, LAB_TEAM_GROUP_KEY, labHn, labBookUrl, labMineUrl, labViewUrl, HEARING_SERVICE, type HearingRequest, inLabTab, bangkokDateRange, labSummary, patientNoticeFlex, staffTimelineText,
   resultHearingAppointment, shouldAutoNotify, syncAction, syncDue, teamNoticeText, versionOf,
-  apptWhen, apptWhenFor, clampLabPage, CONVERSATION_LAB_LIMIT, LAB_PAGE_SIZE, labTabFilters, type LabAppointment, type LabResult, type LabSummary, type LabSyncState, type LabTab,
+  apptWhen, apptWhenFor, clampLabPage, CONVERSATION_LAB_LIMIT, LAB_PAGE_SIZE, heldForDoctor, labTabFilters, type LabAppointment, type LabResult, type LabSummary, type LabSyncState, type LabTab,
 } from "./lab-results-rules";
+import { adviceLine, labAdvice } from "./lab-advice";
+import { labValuesAutoOn } from "./lab-values-store";
 import { loadAppointmentSettings, logAppointmentEvent, recipientIds } from "./appointment-store";
 import { selfBookingAllowed, selfBookingDays, thaiDate, thaiTime, thaiWeekday } from "./booking-rules";
 import { loadBusinessHours } from "./booking-store";
@@ -188,7 +190,7 @@ export async function runLabSync(now = Date.now()): Promise<LabSyncSummary> {
       for (const { row } of touched) {
         // แจ้งทีม: ผลใหม่ทุกรายการ + ทุกครั้งที่แล็บแก้ผล (เมื่อมีไฟล์แล้ว)
         let reachable: boolean | null = null;
-        if (shouldAutoNotify(row, now)) {
+        if (shouldAutoNotify(row, now) && !(await waitingForValues(row, now))) {
           const n = await notifyLabResult(row.id, { now, auto: true }).catch(async (e) => { console.error("lab notify failed", errText(e)); return null; });
           if (n?.sent) summary.notified++;
           if (n && !n.sent && n.reason === "unreachable") summary.unreachable++;
@@ -278,6 +280,34 @@ export type NotifyResult = { sent: true; accounts: number } | { sent: false; rea
  * opts.auto (รอบ sync): จอง notified_version ก่อนส่ง แถวเดียวกันส่งได้ครั้งเดียวต่อ version แม้มีหลายรอบ/รายการซ้ำพร้อมกัน
  * ปุ่มเจ้าหน้าที่ไม่จอง ส่งซ้ำได้
  */
+/** อ่านค่าอัตโนมัติเปิดอยู่และยังไม่ได้อ่านฉบับนี้: รอก่อน (ไม่เกิน 2 ชม. นับจากเข้าระบบ) จะได้รู้ว่าพบโรคไหม */
+export const LAB_VALUES_WAIT_MS = 2 * 3600_000;
+async function waitingForValues(r: LabResult, now: number): Promise<boolean> {
+  const read = r.values_status === "failed" || (r.values_status != null && (r.values_version ?? 0) >= (r.pdf_version ?? r.version_number));
+  if (read) return false;
+  if (now - Date.parse(r.created_at) > LAB_VALUES_WAIT_MS) return false;
+  return labValuesAutoOn().catch(() => false);
+}
+
+async function adviceOf(resultId: string) {
+  const { data } = await supabaseAdmin().from("lab_result_values").select("name, value_text, value_num, flag, ref_text").eq("result_id", resultId);
+  return labAdvice((data ?? []) as Parameters<typeof labAdvice>[0]);
+}
+
+/** หลังอ่านค่าแล้ว (cron): ส่งแจ้งผลที่รอไว้ · ผลที่อ่านไม่ทันใน 2 ชม. ก็ส่งตามปกติ */
+export async function notifyAfterValues(now = Date.now()): Promise<{ notified: number }> {
+  const since = new Date(now - 7 * 86_400_000).toISOString();
+  const { data } = await supabaseAdmin().from("lab_results").select(LAB_COLUMNS).gte("created_at", since).not("patient_id", "is", null).not("pdf_path", "is", null).limit(100);
+  let notified = 0;
+  for (const r of (data ?? []) as unknown as LabResult[]) {
+    if (!shouldAutoNotify(r, now)) continue;
+    if (await waitingForValues(r, now)) continue;
+    const n = await notifyLabResult(r.id, { now, auto: true }).catch((e) => { console.error("lab notify failed", errText(e)); return null; });
+    if (n?.sent) notified++;
+  }
+  return { notified };
+}
+
 export async function notifyLabResult(id: string, opts: { now?: number; auto?: boolean } = {}): Promise<NotifyResult> {
   const now = opts.now ?? Date.now();
   const db = supabaseAdmin();
@@ -322,12 +352,15 @@ export async function notifyLabResult(id: string, opts: { now?: number; auto?: b
     return packs.get(code)!;
   };
   const clinicEn = settings.clinic_name_en.trim() || clinic;
+  // พบโรค: แจ้งให้มาพบแพทย์ ไม่มีปุ่มดูผล · ไม่พบ: แนบคำแนะนำ (วัคซีน) ถ้ามี
+  const held = heldForDoctor(r);
+  const advice = held || r.values_status !== "done" ? [] : await adviceOf(r.id);
   let sent = 0;
   const errors: string[] = [...blocked];
   for (const t of targets) {
     const showName = (await linksOfConversation(t.conversationId)).length > 1;
     const pack = await packOf(t.language);
-    const notice = { clinic: pack ? clinicEn : clinic, patientName: r.patient_name, showName, updated, orderDate: r.order_datetime, viewUrl: labViewUrl(liffId(), appUrl(), r.id), mineUrl: labMineUrl(liffId(), appUrl()), bookUrl: labBookUrl(liffId(), appUrl(), r.id), appointment, pack };
+    const notice = { clinic: pack ? clinicEn : clinic, patientName: r.patient_name, showName, updated, orderDate: r.order_datetime, viewUrl: labViewUrl(liffId(), appUrl(), r.id), mineUrl: labMineUrl(liffId(), appUrl()), bookUrl: labBookUrl(liffId(), appUrl(), r.id), appointment, pack , held, advice: adviceLine(advice, pack ? "en" : "th") };
     try {
       await lineSendMessages(t.userId, [patientNoticeFlex(notice)], undefined, { kind: "lab", conversationId: t.conversationId });
       await db.from("messages").insert({
@@ -485,9 +518,11 @@ export async function patientViewLab(id: string, idToken: string, now = Date.now
   if (!r || !r.patient_id || !r.pdf_path || !(await lineUserOwnsHn(userId, r.patient_id))) {
     throw new LabError("ไม่พบผลแล็บนี้ในบัญชี LINE ของคุณ", 404);
   }
+  // พบโรค: ไม่ออกลิงก์ PDF จนแพทย์แจ้งผล
+  const held = heldForDoctor(r);
   const [url, downloadUrl, appointment, pending, lang] = await Promise.all([
-    signedPdfUrl(r.pdf_path),
-    signedPdfUrl(r.pdf_path, `lab-${(r.order_datetime ?? "").slice(0, 10) || r.ln || "result"}.pdf`),
+    held ? null : signedPdfUrl(r.pdf_path),
+    held ? null : signedPdfUrl(r.pdf_path, `lab-${(r.order_datetime ?? "").slice(0, 10) || r.ln || "result"}.pdf`),
     hearingAppointment(r.patient_id, now),
     pendingHearingRequest(r.patient_id, now),
     lineUserLang(userId),
@@ -497,7 +532,7 @@ export async function patientViewLab(id: string, idToken: string, now = Date.now
   return {
     url, downloadUrl, expiresIn: LAB_SIGNED_URL_SECONDS, patientName: r.patient_name, orderDate: r.order_datetime, ln: r.ln,
     updated: r.version_number > 1, version: r.version_number, appointment: patientAppt(appointment, lang),
-    request: appointment ? null : requestView(pending, lang), lang,
+    request: appointment ? null : requestView(pending, lang), lang, held,
   };
 }
 
@@ -520,7 +555,7 @@ export async function patientLabList(idToken: string, now = Date.now()) {
     results: rows.map((r) => ({
       id: r.id, ln: r.ln, orderDate: r.order_datetime, patientName: hns.length > 1 ? r.patient_name : null,
       updated: r.version_number > 1, version: r.version_number, viewed: !!r.first_viewed_at, appointment: appts.get(r.patient_id as string) ?? null,
-      request: requests.get(r.patient_id as string) ?? null,
+      request: requests.get(r.patient_id as string) ?? null, held: heldForDoctor(r),
     })),
   };
 }
@@ -677,12 +712,13 @@ export async function labResultSummary(now = Date.now()): Promise<LabSummary> {
   const db = supabaseAdmin();
   // นับอย่างเดียว ไม่ดึงแถว (กติกาเดียวกับ labSummary)
   const head = { count: "exact" as const, head: true };
-  const [today, unmatched, unviewed] = await Promise.all([
+  const [today, unmatched, unviewed, doctor] = await Promise.all([
     db.from("lab_results").select("id", head).gte("created_at", todayStart).neq("notify_status", "skipped"),
     db.from("lab_results").select("id", head).eq("match_status", "unmatched"),
     db.from("lab_results").select("id", head).eq("notify_status", "sent").is("first_viewed_at", null),
+    db.from("lab_results").select("id", head).eq("doctor_hold", true).is("doctor_released_at", null),
   ]);
-  return { today: today.count ?? 0, unmatched: unmatched.count ?? 0, unviewed: unviewed.count ?? 0 };
+  return { today: today.count ?? 0, unmatched: unmatched.count ?? 0, unviewed: unviewed.count ?? 0, doctor: doctor.count ?? 0 };
 }
 
 /** badge เมนูซ้าย: ผลที่รอจับคู่ */

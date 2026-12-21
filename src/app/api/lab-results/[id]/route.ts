@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { releaseDoctorHold } from "@/lib/lab-values-store";
 import { requireStaff } from "@/lib/auth";
 import { labErrorResponse } from "@/lib/lab-http";
 import { matchLabResult, staffNotifyLabResult } from "@/lib/lab-results-store";
@@ -16,6 +17,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
   try {
     if (b.action === "match") return NextResponse.json(await matchLabResult(id, typeof b.hn === "string" ? b.hn : null, user.id));
     if (b.action === "notify") return NextResponse.json(await staffNotifyLabResult(id));
+    // แพทย์แจ้งผลกับคนไข้แล้ว: เปิดค่าและ PDF ให้คนไข้ (ผลที่พบโรค)
+    if (b.action === "release") { await releaseDoctorHold(id, user.id); return NextResponse.json({ released: true }); }
     return NextResponse.json({ error: "bad request" }, { status: 400 });
   } catch (e) {
     return labErrorResponse(e, "lab-results:patch");

@@ -41,6 +41,7 @@ export function LabDrawer({ r, lineReady, appt, request, busy, onClose, onPatch,
             <div className="drawer-chips">
               {linkedLater ? <span className="lab-chip wait">ผูก LINE แล้ว · รอส่ง</span> : <span className={notifyClass}>{NOTIFY_LABEL[r.notify_status]}</span>}
               {unmatched && <span className="lab-chip bad">ไม่พบ HN</span>}
+              {r.doctor_hold && !r.doctor_released_at && <span className="lab-chip bad">พบโรค · รอแพทย์แจ้งผล</span>}
               {r.version_number > 1 && <span className="lab-chip wait">แก้ผล v{r.version_number}</span>}
             </div>
           </div>
@@ -63,6 +64,14 @@ export function LabDrawer({ r, lineReady, appt, request, busy, onClose, onPatch,
               : "ระบบจะส่งแจ้งคนไข้เองในรอบดึงผลถัดไป"
           }</p>
 
+          {r.doctor_hold && !r.doctor_released_at && (
+            <section className="lab-drawer-box bad" aria-label="พบโรค">
+              <b>พบโรค: แพทย์ต้องแจ้งผลเอง</b>
+              <span className="small">คนไข้ได้ข้อความ &quot;ผลตรวจออกแล้ว กรุณามาพบแพทย์&quot; ไม่มีปุ่มดูผล ยังไม่เห็นค่าและ PDF · โทรนัดคนไข้มาพบแพทย์ เมื่อแพทย์แจ้งผลแล้วให้กดปุ่มด้านล่าง</span>
+              <button type="button" className="btn" disabled={busy}
+                onClick={() => { if (confirm("แพทย์แจ้งผลกับคนไข้แล้ว? คนไข้จะเห็นค่าและ PDF ในสมุดสุขภาพ")) onPatch(r.id, { action: "release" }, () => "เปิดผลให้คนไข้แล้ว"); }}>แพทย์แจ้งผลแล้ว</button>
+            </section>
+          )}
           {unmatched && (
             <section className="lab-drawer-box warn" aria-label="ไม่พบ HN">
               <b>{r.location_hn ? "ยังไม่ได้ผูกคนไข้" : "แล็บอ่าน HN จากใบส่งตรวจไม่ได้"}</b>

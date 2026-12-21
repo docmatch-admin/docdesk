@@ -29,14 +29,14 @@ function loadSdk(): Promise<Liff> {
 type Lang = "th" | "en";
 interface Appt { id: string; when: string; status: string; canConfirm: boolean }
 interface Req { date: string; time: string; when: string }
-interface View { url: string; downloadUrl: string; expiresIn: number; patientName: string | null; orderDate: string | null; ln: string | null; updated: boolean; version: number; appointment: Appt | null; request: Req | null; lang?: Lang | null }
-interface Item { id: string; ln: string | null; orderDate: string | null; patientName: string | null; updated: boolean; version: number; viewed: boolean; appointment: Appt | null; request: Req | null }
+interface View { url: string | null; downloadUrl: string | null; held?: boolean; expiresIn: number; patientName: string | null; orderDate: string | null; ln: string | null; updated: boolean; version: number; appointment: Appt | null; request: Req | null; lang?: Lang | null }
+interface Item { id: string; ln: string | null; orderDate: string | null; patientName: string | null; updated: boolean; version: number; viewed: boolean; appointment: Appt | null; request: Req | null; held?: boolean }
 interface BookInfo { patientName: string | null; orderDate: string | null; appointment: Appt | null; request: Req | null; days: { date: string; label: string; times: string[] }[]; lang?: Lang | null }
 
 /** ข้อความหน้าคนไข้: ไทย / อังกฤษ (บัญชี LINE ที่ภาษาไม่ใช่ไทย หรือเบราว์เซอร์ไม่ใช่ไทยเมื่อยังไม่รู้ภาษาบัญชี) */
 export const VIEWER_TEXT = {
   th: {
-    titleBook: "เลือกวันนัดฟังผล", titleOne: "ผลแล็บ", titleMine: "ผลแล็บของฉัน", opening: "กำลังเปิด…",
+    heldTitle: "ผลตรวจออกแล้ว กรุณามาพบแพทย์", heldNote: "แพทย์จะอธิบายผลให้ที่คลินิก กรุณาเลือกวันนัดพบแพทย์", titleBook: "เลือกวันนัดฟังผล", titleOne: "ผลแล็บ", titleMine: "ผลแล็บของฉัน", opening: "กำลังเปิด…",
     authFail: "ยืนยันตัวตน LINE ไม่สำเร็จ กรุณาเปิดจาก LINE อีกครั้ง", noLiff: "ยังไม่ได้ตั้งค่าการเปิดผลผ่าน LINE กรุณาติดต่อคลินิก",
     liffFail: "เปิดผ่าน LINE ไม่สำเร็จ กรุณาเปิดจากแอป LINE อีกครั้ง", genericFail: "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง",
     appt: "นัดฟังผล", confirmed: "ยืนยันนัดแล้ว", confirm: "ยืนยันนัด", requested: "ส่งคำขอนัดแล้ว รอคลินิกยืนยัน", changeRequest: "เปลี่ยนวันที่ขอ",
@@ -54,7 +54,7 @@ export const VIEWER_TEXT = {
     listAppt: (text: string) => `นัดฟังผล: ${text}`, waitSuffix: " (รอคลินิกยืนยัน)", noApptShort: "ยังไม่มีนัด", view: "ดูผล", locale: "th-TH",
   },
   en: {
-    titleBook: "Choose a results appointment", titleOne: "Lab results", titleMine: "My lab results", opening: "Opening…",
+    heldTitle: "Your results are ready. Please see the doctor.", heldNote: "The doctor will explain your results at the clinic. Please choose a date to see the doctor.", titleBook: "Choose a results appointment", titleOne: "Lab results", titleMine: "My lab results", opening: "Opening…",
     authFail: "Could not verify your LINE account. Please open this page from LINE again.", noLiff: "Viewing results through LINE is not set up yet. Please contact the clinic.",
     liffFail: "Could not open through LINE. Please open it from the LINE app again.", genericFail: "Something went wrong. Please try again.",
     appt: "Results appointment", confirmed: "Appointment confirmed", confirm: "Confirm", requested: "Request sent — waiting for the clinic to confirm", changeRequest: "Change requested date",
@@ -250,15 +250,20 @@ export function LabResultViewer({ liffId }: { liffId: string }) {
             {view.updated && <div className="small" style={{ color: "var(--warning-ink)" }}>{T.revised(view.version)}</div>}
           </div>
           {apptBox(view.appointment, view.request, id)}
+          {view.held || !view.url || !view.downloadUrl ? (
+            /* พบโรค: แพทย์แจ้งผลเอง ไม่เปิดไฟล์ */
+            <div className="card lab-held"><b>{T.heldTitle}</b><div className="small">{T.heldNote}</div></div>
+          ) : (<>
           <div className="row">
-            <button type="button" className="btn primary" onClick={() => openUrl(view.url)}>{T.openFile}</button>
-            <button type="button" className="btn ghost" onClick={() => openUrl(view.downloadUrl)}>{T.download}</button>
+            <button type="button" className="btn primary" onClick={() => openUrl(view.url!)}>{T.openFile}</button>
+            <button type="button" className="btn ghost" onClick={() => openUrl(view.downloadUrl!)}>{T.download}</button>
             {liff && <button type="button" className="btn ghost" onClick={() => openOne(liff, id)}>{T.reload}</button>}
           </div>
           <p className="muted small">{T.linkNote}</p>
           {/* ไม่แปลไฟล์ PDF: แจ้งว่าใบผลเป็นภาษาต้นฉบับของแล็บ */}
           {T.pdfNote && <p className="small">{T.pdfNote}</p>}
           <iframe src={view.url} title={T.pdfTitle} />
+          </>)}
           <button type="button" className="link-btn" onClick={backToList}>{T.mine}</button>
         </>
       )}
@@ -323,6 +328,7 @@ export function LabResultViewer({ liffId }: { liffId: string }) {
             <div key={it.id} className="card" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 4 }}>
               {it.patientName && <b>{it.patientName}</b>}
               <div><b>{T.orderDate} {dateIn(it.orderDate, T.locale)}</b>{it.updated && <span className="lab-chip wait" style={{ marginLeft: 6 }}>{T.revisedChip(it.version)}</span>}</div>
+              {it.held && <div className="small" style={{ color: "var(--danger-ink)", fontWeight: 600 }}>{T.heldTitle}</div>}
               <div className="small">{T.listAppt(it.appointment ? it.appointment.when : it.request ? `${it.request.when}${T.waitSuffix}` : T.noApptShort)}</div>
               <div className="row">
                 <button type="button" className="btn primary small" onClick={() => { if (!liff) return; setId(it.id); window.history.replaceState(null, "", `${window.location.pathname}?id=${encodeURIComponent(it.id)}`); openOne(liff, it.id); }}>{T.view}</button>

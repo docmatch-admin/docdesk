@@ -621,6 +621,8 @@ export const EN_PHRASES = {
   "lab.updated": "Your lab results were updated",
   "lab.viewHint": "Tap \"View results\" to open your results (only this LINE account can open them)",
   "lab.updatedHint": "The laboratory corrected your results. Please view the latest version",
+  "lab.held": "Your results are ready. Please see the doctor",
+  "lab.heldHint": "The doctor will explain your results at the clinic. Please choose a date to see the doctor",
   "lab.linkHint": "Open the link to view your results (only this LINE account can open it)",
   "lab.view": "View results",
   "lab.mine": "All my lab results",

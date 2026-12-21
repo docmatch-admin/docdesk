@@ -1,11 +1,12 @@
 "use client";
 
+import { dmyAt } from "@/lib/date-format";
 import { useCallback, useEffect, useState } from "react";
 import { sectionsOf } from "@/lib/lab-values-rules";
 import { levelTone } from "@/lib/health-book-rules";
 import type { StaffLabValue } from "@/lib/lab-values-store";
 
-interface Data { id: string; status: "done" | "review" | "failed" | null; error: string | null; values: StaffLabValue[] }
+interface Data { id: string; status: "done" | "review" | "failed" | null; error: string | null; values: StaffLabValue[]; hold?: boolean; released?: string | null }
 interface Draft { name: string; value: string; flag: string; ref: string; unit: string }
 const FLAGS = ["", "H", "L", "HH", "LL", "A"];
 const empty: Draft = { name: "", value: "", flag: "", ref: "", unit: "" };
@@ -45,6 +46,13 @@ export function LabValuesModal({ id, onClose }: { id: string; onClose: () => voi
         {data?.status === "review" && <div className="lab-note wait">ยังไม่ขึ้นสมุด: {data.error ?? "รอเจ้าหน้าที่ตรวจ"}</div>}
         {data?.status === "failed" && <div className="lab-note bad">อ่านค่าไม่สำเร็จ: {data.error}</div>}
         {!data?.status && data && <div className="muted small">ยังไม่ได้อ่านค่าจากไฟล์นี้</div>}
+        {data?.hold && !data.released && (
+          <div className="lab-note bad lab-hold">
+            <span><b>พบโรค: แพทย์ต้องแจ้งผลเอง</b> คนไข้ได้ข้อความ "ผลตรวจออกแล้ว กรุณามาพบแพทย์" ยังไม่เห็นค่าและ PDF</span>
+            <button type="button" className="btn small" disabled={busy} onClick={() => { if (confirm("แพทย์แจ้งผลกับคนไข้แล้ว? คนไข้จะเห็นค่าและ PDF ในสมุดสุขภาพ")) call({ action: "release" }); }}>แพทย์แจ้งผลแล้ว</button>
+          </div>
+        )}
+        {data?.hold && data.released && <div className="muted small">พบโรค · แพทย์แจ้งผลแล้ว {dmyAt(data.released)} คนไข้เห็นผลในสมุดแล้ว</div>}
         {err && <div className="lab-note bad" role="alert">{err}</div>}
         {!data ? <div className="muted small">กำลังโหลด…</div> : (
           <div className="lab-vals-list">
