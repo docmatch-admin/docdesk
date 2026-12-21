@@ -26,6 +26,7 @@ beforeEach(() => {
       { id: "p-lab", name: "ฟังผลแล็บ", active: true, sort_order: 10 },
       { id: "p-vax", name: "ฉีดวัคซีน", active: true, sort_order: 20 },
       { id: "p-old", name: "เลิกใช้", active: false, sort_order: 30 },
+      { id: "p-other", name: "อื่นๆ", active: true, sort_order: 90 },
     ],
     clinic_hours: CLINIC_HOURS, clinic_closures: [{ closed_on: "2026-12-25", reason: "หยุดคริสต์มาส" }], settings: [],
     bookings: [], messages: [], appointments: [], appointment_recipients: [],
@@ -38,7 +39,9 @@ const subjectOf = async (name) => (await S.newBookingOptions("U1", NOW)).people.
 test("ตัวเลือก: คนในบัญชี · เรื่องนัดที่เปิดใช้ · ช่วงเวลาของคลินิกตั้งแต่พรุ่งนี้ ข้ามวันหยุดพิเศษ", async () => {
   const o = await S.newBookingOptions("U1", NOW);
   assert.equal(o.people.length, 2);
-  assert.deepEqual(o.purposes.map((p) => p.name), ["ฟังผลแล็บ", "ฉีดวัคซีน"]);
+  assert.deepEqual(o.purposes.map((p) => p.name), ["ฟังผลแล็บ", "ฉีดวัคซีน"], "ไม่มี อื่นๆ ซ้ำกับปุ่ม อื่นๆ ของหน้าคนไข้");
+  for (const n of ["อื่นๆ", "อื่น ๆ", "อื่น", "Other", "อื่นๆ..."]) assert.equal(S.isOtherPurpose(n), true, n);
+  assert.equal(S.isOtherPurpose("อื่นๆ ตรวจสุขภาพ"), false);
   assert.equal(o.days[0].date, "2026-12-22");
   assert.ok(!o.days.some((d) => d.date === "2026-12-25"), "วันหยุดพิเศษไม่มีให้เลือก");
   assert.deepEqual(o.days[0].slots.map((x) => `${x.label} ${x.start}–${x.end}`), ["ช่วงเช้า 08:00–12:00", "ช่วงบ่าย 13:00–18:00"]);

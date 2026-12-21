@@ -714,6 +714,8 @@ const BOOK_DAYS = 14;
 const bookingDays = (today: string, sch: ClinicSchedule) =>
   rescheduleDays(today, "", sch, BOOK_DAYS).map((date) => ({ date, slots: slotsForDate(date, sch).map((x) => ({ id: x.slot_id, label: x.label, start: x.start, end: x.end })) })).filter((d) => d.slots.length);
 const scheduleFor = (today: string) => loadClinicSchedule(today, addDays(today, 60));
+/** ชื่อเรื่องนัดที่หมายถึง "อื่นๆ" (อื่น, อื่น ๆ, อื่นๆ..., other) */
+export const isOtherPurpose = (name: string) => /^(อื่น\s*ๆ?|other|others)[\s.…]*$/i.test(name.replace(/[()]/g, "").trim());
 export interface BookingRequestView { id: string; who: string; purpose: string; date: string; time: string }
 async function pendingBookingRequests(convIds: string[], now: number): Promise<BookingRequestView[]> {
   if (!convIds.length) return [];
@@ -741,7 +743,8 @@ export async function newBookingOptions(userId: string, now = Date.now()) {
   ]);
   return {
     people: people.map((p) => ({ subject: p.subject, name: p.name })),
-    purposes: ((purposes ?? []) as { id: string; name: string }[]).map((x) => ({ id: x.id, name: x.name.trim() })),
+    // เรื่อง "อื่นๆ" ของคลินิกไม่ต้องแสดง: หน้าคนไข้มีปุ่ม "อื่นๆ" ที่พิมพ์เรื่องเองได้อยู่แล้ว
+    purposes: ((purposes ?? []) as { id: string; name: string }[]).map((x) => ({ id: x.id, name: x.name.trim() })).filter((x) => x.name && !isOtherPurpose(x.name)),
     days: bookingDays(today, sch),
   };
 }
