@@ -295,6 +295,29 @@ export const reviewClass = (r: VisitReview) => (!r ? "wait" : r.status === "none
 /** visit ที่ยังรอบันทึกยาจะนับเป็น "รอ" แค่ช่วงนี้ (visit เก่ากว่านี้ก่อนเริ่มใช้สมุดไม่ค้างเป็นงาน) */
 export const PENDING_DAYS = 7;
 
+/**
+ * visit ที่ไม่ต้องบันทึกยา: ยาทุกตัวใน visit หมดแล้ว
+ * - ยาที่คำนวณได้ (ยาเม็ด + วิธีใช้ที่จำไว้): หมดเมื่อวัน visit + จำนวนวันจากจำนวนที่จ่าย ผ่านไปแล้ว
+ * - ยาที่คำนวณไม่ได้ (ยาน้ำ ยาทา ใช้เมื่อมีอาการ ยังไม่มีวิธีใช้ที่จำไว้): ถือว่าหมดเมื่อ visit เก่ากว่า staleDays
+ * finished = ทุกตัวคำนวณได้และหมดแล้ว · stale = มีตัวที่ใช้เกณฑ์อายุ visit · null = ยังต้องบันทึก
+ */
+export const DEFAULT_STALE_DAYS = 15;
+export type VisitSkip = "finished" | "stale" | null;
+export const normalizeStaleDays = (v: unknown) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 1 && n <= 365 ? n : DEFAULT_STALE_DAYS; };
+export function visitSkip(visitDate: string, lines: { icode: string; qty: number | null; unit: string | null }[], presets: Record<string, Pick<Plan, "dose" | "times" | "prn" | "altDay">>, today: string, staleDays: number): VisitSkip {
+  if (!lines.length) return null;
+  const stale = visitDate < addDays(today, -staleDays);
+  let byAge = false;
+  for (const l of lines) {
+    const p = presets[l.icode];
+    const days = p ? autoDays(l.qty, l.unit, p.dose, p.times.length, { prn: p.prn, altDay: p.altDay }) : null;
+    if (days != null) { if (addDays(visitDate, days) >= today) return null; }
+    else { if (!stale) return null; byAge = true; }
+  }
+  return byAge ? "stale" : "finished";
+}
+export const skipLabel = (k: VisitSkip, staleDays: number) => (k === "finished" ? "ไม่ต้องบันทึก · ยาหมดแล้ว" : k === "stale" ? `ไม่ต้องบันทึก · เก่าเกิน ${staleDays} วัน` : "");
+
 // ---------------------------------------------------------------------------
 // ตั้งค่า: รหัสยาที่นับเป็นวัคซีน
 // ---------------------------------------------------------------------------

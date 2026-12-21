@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../icons";
 import { SetGroup, useAreaAccess, useSaveUnit } from "./settings-save";
 import { DEFAULT_THRESHOLDS, type Thresholds } from "@/lib/health-book-rules";
-import { normalizeCourseList, normalizeVaccineCodes, type VaccineCode } from "@/lib/health-book-staff-rules";
+import { DEFAULT_STALE_DAYS, normalizeCourseList, normalizeStaleDays, normalizeVaccineCodes, type VaccineCode } from "@/lib/health-book-staff-rules";
 
 /**
  * ตั้งค่าสมุดสุขภาพ: เกณฑ์ความดัน/น้ำตาล (ใช้ทั้งสมุดของคนไข้ทาง LINE และหน้าเจ้าหน้าที่) · รหัสยาที่นับเป็นวัคซีน
@@ -28,6 +28,8 @@ export function HealthBookSettings() {
   const [course, setCourse] = useState("");
   // ชื่อคลินิกภาษาไทยบนฉลากยา
   const [clinic, setClinic] = useState<LabelClinicForm>(EMPTY_CLINIC);
+  // visit เก่ากว่ากี่วันไม่ต้องบันทึกยา
+  const [stale, setStale] = useState(DEFAULT_STALE_DAYS);
   const canEdit = useAreaAccess("hbThresholds") === "edit";
 
   useEffect(() => {
@@ -36,20 +38,22 @@ export function HealthBookSettings() {
       const cs = normalizeVaccineCodes(j?.vaccineCodes);
       const co = normalizeCourseList(j?.completeCourse).join("\n");
       const cl = clinicForm(j?.labelClinic);
-      setT(th); setCodes(cs); setCourse(co); setClinic(cl); setBase(JSON.stringify({ t: th, cs, co, cl }));
-    }).catch(() => { setT(DEFAULT_THRESHOLDS); setBase(JSON.stringify({ t: DEFAULT_THRESHOLDS, cs: [], co: "", cl: EMPTY_CLINIC })); });
+      const sd = normalizeStaleDays(j?.staleDays);
+      setT(th); setCodes(cs); setCourse(co); setClinic(cl); setStale(sd); setBase(JSON.stringify({ t: th, cs, co, cl, sd }));
+    }).catch(() => { setT(DEFAULT_THRESHOLDS); setBase(JSON.stringify({ t: DEFAULT_THRESHOLDS, cs: [], co: "", cl: EMPTY_CLINIC, sd: DEFAULT_STALE_DAYS })); });
   }, []);
 
-  const cur = useMemo(() => JSON.stringify({ t, cs: codes, co: course, cl: clinic }), [t, codes, course, clinic]);
+  const cur = useMemo(() => JSON.stringify({ t, cs: codes, co: course, cl: clinic, sd: stale }), [t, codes, course, clinic, stale]);
   const dirty = canEdit && base !== null && cur !== base;
   useSaveUnit("health-book", "สมุดสุขภาพ", "healthbook", dirty, async () => {
-    const r = await fetch("/api/health-book/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thresholds: t, vaccineCodes: codes, completeCourse: course.split("\n"), labelClinic: clinic }) }).catch(() => null);
+    const r = await fetch("/api/health-book/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thresholds: t, vaccineCodes: codes, completeCourse: course.split("\n"), labelClinic: clinic, staleDays: stale }) }).catch(() => null);
     const j = r ? await r.json().catch(() => null) : null;
     if (!r?.ok) return `สมุดสุขภาพ: ${j?.error ?? "บันทึกไม่สำเร็จ"}`;
     const cs = normalizeVaccineCodes(j?.vaccineCodes);
     const co = normalizeCourseList(j?.completeCourse).join("\n");
     const cl = j?.labelClinic ? clinicForm(j.labelClinic) : clinic;
-    setT(j.thresholds); setCodes(cs); setCourse(co); setClinic(cl); setBase(JSON.stringify({ t: j.thresholds, cs, co, cl }));
+    const sd = j?.staleDays != null ? normalizeStaleDays(j.staleDays) : stale;
+    setT(j.thresholds); setCodes(cs); setCourse(co); setClinic(cl); setStale(sd); setBase(JSON.stringify({ t: j.thresholds, cs, co, cl, sd }));
     return null;
   });
 
@@ -97,6 +101,9 @@ export function HealthBookSettings() {
       </SetGroup>
       <SetGroup title="ยาที่ต้องรับประทานจนหมด" area="hbVaccines" info="คำในชื่อยา (ภาษาอังกฤษ) บรรทัดละ 1 เช่น AMOXICILLIN: ใส่คำแนะนำ “รับประทานจนหมด” ให้เอง และคนไข้ขอแก้วิธีกินไม่ได้ ย้ายเวลาเตือนได้อย่างเดียว">
         <label className="hb-field">ชื่อยา<textarea rows={6} value={course} onChange={(e) => setCourse(e.target.value.toUpperCase())} /></label>
+      </SetGroup>
+      <SetGroup title="บันทึกยาจาก visit" area="hbVaccines" info="visit ที่ยาทุกตัวน่าจะหมดแล้ว (คำนวณจากจำนวนที่จ่ายกับวิธีใช้ที่จำไว้) ไม่ต้องบันทึก · ยาที่คำนวณไม่ได้ใช้จำนวนวันนี้แทน · visit ที่คนไข้ขอวิธีกินยายังต้องบันทึกเสมอ">
+        <div className="hb-two">{field("ไม่ต้องบันทึกเมื่อ visit เก่ากว่า (วัน)", stale, setStale)}</div>
       </SetGroup>
       <SetGroup title="ฉลากยา" area="hbVaccines" info="ชื่อและที่อยู่คลินิกบรรทัดบนสุดของฉลากยา · ฉลากภาษาอังกฤษใช้ชื่ออังกฤษและเบอร์โทรจาก ตั้งค่า → นัดหมาย">
         <label className="hb-field">ชื่อคลินิกบนฉลาก<input value={clinic.th} maxLength={60} onChange={(e) => setClinic({ ...clinic, th: e.target.value })} /></label>

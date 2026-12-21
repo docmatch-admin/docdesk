@@ -11,7 +11,7 @@ import {
   type MedLite, type Thresholds, type VitalLevel,
 } from "./health-book-rules";
 import {
-  addDays, adherence, checkPlan, clampHbPageSize, endDateOf, HB_PAGE_SIZE, HB_SORT_DEFAULT_DIR, parseHbSort, normalizePlan, COMPLETE_COURSE_NOTE, DEFAULT_COMPLETE_COURSE, HB_WAIT_DAYS, isCompleteCourse, isVaccineLine, normalizeCourseList, normalizeVaccineCodes, PENDING_DAYS, usageText, vaccineNameFor,
+  addDays, adherence, checkPlan, clampHbPageSize, endDateOf, HB_PAGE_SIZE, HB_SORT_DEFAULT_DIR, parseHbSort, normalizePlan, COMPLETE_COURSE_NOTE, DEFAULT_COMPLETE_COURSE, HB_WAIT_DAYS, isCompleteCourse, isVaccineLine, normalizeCourseList, normalizeVaccineCodes, PENDING_DAYS, usageText, vaccineNameFor, normalizeStaleDays, visitSkip, type VisitSkip,
   type Adherence, type HbSort, type HbStaffTab, type Meal, type Plan, type VaccineCode, type VaxReview, type VisitReview,
 } from "./health-book-staff-rules";
 
@@ -42,9 +42,23 @@ export async function completeCourse(): Promise<string[]> {
   const v = (data as { value?: unknown } | null)?.value;
   return Array.isArray(v) ? normalizeCourseList(v) : DEFAULT_COMPLETE_COURSE;
 }
+/** visit เก่ากว่ากี่วันไม่ต้องบันทึกยา (ยาที่คำนวณวันหมดไม่ได้) · ตั้งค่า > สมุดสุขภาพ */
+export async function staleDays(): Promise<number> {
+  const { data } = await db().from("settings").select("value").eq("key", "health_book_stale_days").maybeSingle();
+  return normalizeStaleDays((data as { value?: unknown } | null)?.value);
+}
+/** วิธีใช้ที่จำไว้ของยา (ใช้คำนวณวันที่ยาหมด) */
+async function presetsOf(icodes: string[]): Promise<Record<string, Plan>> {
+  const out: Record<string, Plan> = {};
+  const ids = [...new Set(icodes)];
+  if (!ids.length) return out;
+  const { data } = await db().from("hb_drug_presets").select("icode, plan").in("icode", ids);
+  for (const r of (data ?? []) as { icode: string; plan: unknown }[]) { const pl = normalizePlan(r.plan); if (pl) out[r.icode] = pl; }
+  return out;
+}
 export async function hbSettings() {
-  const [t, codes, course, labelClinic] = await Promise.all([thresholds(), vaccineCodes(), completeCourse(), loadLabelClinic()]);
-  return { thresholds: t, vaccineCodes: codes, completeCourse: course, labelClinic };
+  const [t, codes, course, labelClinic, stale] = await Promise.all([thresholds(), vaccineCodes(), completeCourse(), loadLabelClinic(), staleDays()]);
+  return { thresholds: t, vaccineCodes: codes, completeCourse: course, labelClinic, staleDays: stale };
 }
 /** ปิดคำขอของคนไข้โดยไม่ต้องแก้ยา (เช่น โทรคุยแล้ว) */
 export async function closeAsk(staffId: string, rawHn: unknown, id: unknown) {
@@ -64,6 +78,11 @@ export async function saveHbSettings(b: Record<string, unknown>) {
   }
   if (b.vaccineCodes !== undefined) rows.push({ key: "health_book_vaccine_codes", value: normalizeVaccineCodes(b.vaccineCodes) });
   if (b.completeCourse !== undefined) rows.push({ key: "health_book_complete_course", value: normalizeCourseList(b.completeCourse) });
+  if (b.staleDays !== undefined) {
+    const n = Math.round(Number(b.staleDays));
+    if (!Number.isFinite(n) || n < 1 || n > 365) throw new HbStaffError("จำนวนวันต้องอยู่ระหว่าง 1–365");
+    rows.push({ key: "health_book_stale_days", value: n });
+  }
   if (b.labelClinic !== undefined) {
     const o = (b.labelClinic && typeof b.labelClinic === "object" ? b.labelClinic : {}) as Record<string, unknown>;
     const s = (x: unknown) => (typeof x === "string" ? x.replace(/\s+/g, " ").trim() : "");
@@ -209,7 +228,7 @@ const medLines = (lines: VisitDrugLine[] | undefined) => (lines ?? []).filter((l
 // ---------------------------------------------------------------------------
 // หน้ารายการ
 // ---------------------------------------------------------------------------
-export interface WaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; drugs: string[]; review: VisitReview; asked: number }
+export interface WaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; drugs: string[]; review: VisitReview; asked: number; skip: VisitSkip }
 
 /** คำขอจากคนไข้ที่ยังเปิดอยู่: VN → จำนวน (ขอใส่วิธีกินยาจาก visit + ขอแก้วิธีกินยาที่มาจาก visit นั้น) */
 async function openAsks(): Promise<Map<string, number>> {
@@ -224,7 +243,7 @@ async function openAsks(): Promise<Map<string, number>> {
 }
 
 /** visit ที่มียา (HN ผูก LINE) ในช่วงวัน + visit ที่คนไข้ขอ (นอกช่วงก็ขึ้น) · ยังไม่บันทึก/มีคำขอ ขึ้นก่อน */
-async function visitsOnDay(day: string, codes: VaccineCode[], to = day, withAsks = false): Promise<WaitRow[]> {
+async function visitsOnDay(day: string, codes: VaccineCode[], to = day, withAsks = false, today = bangkokToday()): Promise<WaitRow[]> {
   const asks = withAsks ? await openAsks() : new Map<string, number>();
   const mine = await linkedVisitsBetween(day, to);
   const have = new Set(mine.map((v) => v.vn));
@@ -234,14 +253,18 @@ async function visitsOnDay(day: string, codes: VaccineCode[], to = day, withAsks
     mine.push(...((data ?? []) as VisitDbRow[]));
   }
   if (!mine.length) return [];
-  const [lines, reviews] = await Promise.all([drugLines(mine.map((v) => v.vn), codes), reviewsOf(mine.map((v) => v.vn))]);
+  const [lines, reviews, stale] = await Promise.all([drugLines(mine.map((v) => v.vn), codes), reviewsOf(mine.map((v) => v.vn)), staleDays()]);
+  // ยาหมดแล้ว/เก่าเกิน: คำนวณเฉพาะ visit ที่ยังไม่บันทึก
+  const open = mine.filter((v) => !reviews.get(v.vn));
+  const presets = await presetsOf(open.flatMap((v) => medLines(lines.get(v.vn)).map((l) => l.icode)));
   return mine.flatMap((v) => {
     const meds = medLines(lines.get(v.vn));
     if (!meds.length) return [];
-    return [{ vn: v.vn, hn: normalizeHn(v.hn)!, name: v.patient_name?.trim() || `HN ${shortHn(v.hn)}`, date: v.visit_date, time: v.visit_time, doctor: v.doctor_name, drugs: meds.map((l) => l.name), review: reviews.get(v.vn) ?? null, asked: asks.get(v.vn) ?? 0 }];
-  }).sort((a, b) => b.asked - a.asked || Number(!!a.review) - Number(!!b.review) || (a.time ?? "").localeCompare(b.time ?? ""));
+    const review = reviews.get(v.vn) ?? null;
+    return [{ vn: v.vn, hn: normalizeHn(v.hn)!, name: v.patient_name?.trim() || `HN ${shortHn(v.hn)}`, date: v.visit_date, time: v.visit_time, doctor: v.doctor_name, drugs: meds.map((l) => l.name), review, asked: asks.get(v.vn) ?? 0, skip: review || asks.get(v.vn) ? null : visitSkip(v.visit_date, meds, presets, today, stale) }];
+  }).sort((a, b) => b.asked - a.asked || Number(!!(a.review || a.skip)) - Number(!!(b.review || b.skip)) || (a.time ?? "").localeCompare(b.time ?? ""));
 }
-const medPending = (r: WaitRow) => !r.review || r.asked > 0;
+const medPending = (r: WaitRow) => (!r.review && !r.skip) || r.asked > 0;
 
 export interface VaxWaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; vaccines: string[]; review: VaxReview }
 /** visit ของวันนั้นที่มีวัคซีนในใบสั่งยา (เฉพาะ HN ที่ผูก LINE เหมือนหน้ายา) · ยังไม่บันทึกขึ้นก่อน */
@@ -279,7 +302,7 @@ export interface HbSummary { waitMeds: number; waitVax: number; users: number }
 async function summary(today: string, codes: VaccineCode[], medRows?: WaitRow[], vaxRows?: VaxWaitRow[]): Promise<HbSummary> {
   const from = addDays(today, -(HB_WAIT_DAYS - 1));
   const [rows, vax, { count: users }] = await Promise.all([
-    medRows ? Promise.resolve(medRows) : visitsOnDay(from, codes, today, true),
+    medRows ? Promise.resolve(medRows) : visitsOnDay(from, codes, today, true, today),
     vaxRows ? Promise.resolve(vaxRows) : vaxVisitsOnDay(from, codes, today),
     db().from("hb_prefs").select("line_user_id", { count: "exact", head: true }),
   ]);
@@ -289,7 +312,7 @@ async function summary(today: string, codes: VaccineCode[], medRows?: WaitRow[],
 /** badge ที่เมนู: visit วันนี้ที่รอบันทึกยา */
 export async function hbWaitCount(now = Date.now()) {
   const day = bangkokToday(now), codes = await vaccineCodes();
-  const [m, v] = await Promise.all([visitsOnDay(day, codes, day, true), vaxVisitsOnDay(day, codes)]);
+  const [m, v] = await Promise.all([visitsOnDay(day, codes, day, true, day), vaxVisitsOnDay(day, codes)]);
   return m.filter(medPending).length + v.filter((r) => !r.review).length;
 }
 
@@ -308,7 +331,7 @@ export async function listBook(o: { tab: HbStaffTab; date?: string | null; q?: s
     const to = day ?? today;
     const sort = parseHbSort(o.sort, o.tab);
     const dir = o.dir === "asc" || o.dir === "desc" ? o.dir : HB_SORT_DEFAULT_DIR[sort];
-    const [meds, vax] = await Promise.all([visitsOnDay(from, codes, to, !day), vaxVisitsOnDay(from, codes, to)]);
+    const [meds, vax] = await Promise.all([visitsOnDay(from, codes, to, !day, today), vaxVisitsOnDay(from, codes, to)]);
     const sum = await summary(today, codes, day ? undefined : meds, day ? undefined : vax);
     const list: (WaitRow | VaxWaitRow)[] = o.tab === "wait" ? meds : vax;
     const when = (r: WaitRow | VaxWaitRow) => `${r.date} ${r.time ?? ""}`;
@@ -549,7 +572,7 @@ export function clinicVitalsText(v: { bps?: number | null; bpd?: number | null; 
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : null;
 }
-export interface BookVisit { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; vitals: string | null; lines: VisitDrugLine[]; review: VisitReview; pending: boolean; vax: BookVisitVax[]; vaxReview: VaxReview }
+export interface BookVisit { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; vitals: string | null; lines: VisitDrugLine[]; review: VisitReview; pending: boolean; skip: VisitSkip; vax: BookVisitVax[]; vaxReview: VaxReview }
 /** วัคซีนใน visit + ค่าที่เติมให้ในฟอร์ม (เจ้าหน้าที่แก้ได้ทุกช่องก่อนบันทึก) */
 export interface BookVisitVax { icode: string; drugName: string; name: string; recordedId: string | null; doseNo: number; nextDue: string | null }
 export interface BookBody { heightCm: number | null; estimate: number | null }
@@ -609,7 +632,10 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
   const setupAsked = new Set(asks.filter((a) => a.kind === "setup").map((a) => `${a.vn}:${a.icode}`));
   const changeAsks = new Map<string, { id: string; note: string | null; at: string }[]>();
   for (const a of asks) if (a.kind === "change" && a.med_id) (changeAsks.get(a.med_id) ?? changeAsks.set(a.med_id, []).get(a.med_id)!).push({ id: a.id, note: a.note, at: a.created_at });
-  const course = await completeCourse();
+  const [course, stale] = await Promise.all([completeCourse(), staleDays()]);
+  // วิธีใช้ที่จำไว้ของยาใน visit ที่ยังรอบันทึก: เติมในหน้ากำหนดวิธีใช้ยา + คำนวณว่ายาหมดแล้วหรือยัง
+  const openVns = new Set(recent.filter((v) => !reviews.get(v.vn)).map((v) => v.vn));
+  const presets = await presetsOf([...openVns].flatMap((vn) => (lines.get(vn) ?? []).filter((l) => !l.vaccine).map((l) => l.icode)));
   const bookVisits: BookVisit[] = recent.flatMap((v) => {
     const ls = (lines.get(v.vn) ?? []).map((l) => ({ ...l, recorded: !!recordedIcodes.get(v.vn)?.has(l.icode), asked: setupAsked.has(`${v.vn}:${l.icode}`), course: isCompleteCourse(l.name, course) }));
     if (!medLines(ls).length && !vaxLines(ls).length) return [];
@@ -620,18 +646,13 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
       return { icode: l.icode, drugName: l.name, name, recordedId: rec?.id ?? null, doseNo: doseGuess(name, v.visit_date), nextDue: nextGuess(v.visit_date) };
     });
     const vaxReview: VaxReview = vaxReviews.get(v.vn) ?? (vaxOf.length && apptGiven.has(v.visit_date) ? { status: "recorded", count: vaxOf.length, auto: true } : null);
-    return [{ vax: vaxOf, vaxReview, vn: v.vn, date: v.visit_date, time: v.visit_time, doctor: v.doctor_name, diagnosis: v.diagnosis ?? null, vitals: clinicVitalsText(v), lines: ls, review, pending: !review && medLines(ls).length > 0 && v.visit_date >= addDays(today, -(PENDING_DAYS - 1)) }];
+    // คนไข้ขอวิธีกินยาจาก visit นี้ = ยังต้องบันทึกเสมอ
+    const skip = review || ls.some((l) => l.asked) ? null : visitSkip(v.visit_date, medLines(ls), presets, today, stale);
+    return [{ vax: vaxOf, vaxReview, vn: v.vn, date: v.visit_date, time: v.visit_time, doctor: v.doctor_name, diagnosis: v.diagnosis ?? null, vitals: clinicVitalsText(v), lines: ls, review, skip, pending: !review && !skip && medLines(ls).length > 0 && v.visit_date >= addDays(today, -(PENDING_DAYS - 1)) }];
   });
   const latest = vRows[0];
   const bookVitals = ((vitals ?? []) as VitalDb[]).map((v) => viewVital(v, t));
   const lite: MedLite[] = medRows.map((m) => ({ id: m.id, name: m.name, dose: m.dose, times: m.times ?? [], meal: m.meal, start_date: m.start_date, end_date: m.end_date, active: m.active, prn: m.prn, alt_day: m.alt_day }));
-  // วิธีใช้ที่จำไว้ของยาใน visit ที่ยังรอบันทึก (ใช้เติมให้ในหน้ากำหนดวิธีใช้ยา)
-  const wantIcodes = [...new Set(bookVisits.filter((v) => !v.review).flatMap((v) => v.lines.filter((l) => !l.vaccine).map((l) => l.icode)))];
-  const presets: Record<string, Plan> = {};
-  if (wantIcodes.length) {
-    const { data: pr } = await db().from("hb_drug_presets").select("icode, plan").in("icode", wantIcodes);
-    for (const r of (pr ?? []) as { icode: string; plan: unknown }[]) { const pl = normalizePlan(r.plan); if (pl) presets[r.icode] = pl; }
-  }
   return {
     hn, subject, today,
     name: names.get(hn) ?? latest?.patient_name?.trim() ?? links.find((l) => l.patientName)?.patientName ?? `HN ${shortHn(hn)}`,
@@ -640,7 +661,7 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
     accounts,
     visits: bookVisits,
     meds: medRows.map((m) => ({ ...viewMed(m), asks: changeAsks.get(m.id) ?? [] })),
-    presets,
+    presets, staleDays: stale,
     vitals: bookVitals,
     adherence: adherence(lite, logs, today, clock),
     // วัคซีนในสมุด + เข็มจากนัดชุดวัคซีน (ระบบนัด) · ใหม่สุดก่อน

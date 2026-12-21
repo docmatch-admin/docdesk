@@ -416,3 +416,35 @@ test("ภาษาสมุด = ภาษาที่ตั้งในแช�
   assert.equal((await P.updatePrefs("U1", { lang: "th" })).lang, "th");
   assert.deepEqual([ct.language, ct.language_locked], ["th", true]);
 });
+
+test("ไม่ต้องบันทึก: ยาหมดแล้ว (คำนวณจากวิธีใช้ที่จำไว้) · เก่าเกิน (ยาคำนวณไม่ได้) · ยังไม่หมด = ต้องบันทึก", () => {
+  const amox = { icode: "A1", qty: 21, unit: "CAP" }, para = { icode: "P1", qty: 10, unit: "TAB" };
+  const presets = { A1: { dose: "1 เม็ด", times: ["08:00", "12:00", "18:00"], prn: false, altDay: false } };
+  assert.equal(R.visitSkip("2026-12-01", [amox], presets, "2026-12-17", 15), "finished", "7 วัน หมด 08/12");
+  assert.equal(R.visitSkip("2026-12-12", [amox], presets, "2026-12-17", 15), null, "ยังกินอยู่ถึง 19/12");
+  assert.equal(R.visitSkip("2026-12-10", [amox, para], presets, "2026-12-17", 15), null, "พาราไม่มีวิธีใช้ และ visit ยังไม่เก่าเกิน 15 วัน");
+  assert.equal(R.visitSkip("2026-12-01", [amox, para], presets, "2026-12-17", 15), "stale", "เก่ากว่า 15 วัน");
+  assert.equal(R.visitSkip("2026-12-02", [para], {}, "2026-12-17", 15), null, "ครบ 15 วันพอดี ยังไม่เก่าเกิน");
+  const long = { icode: "M1", qty: 90, unit: "TAB" };
+  assert.equal(R.visitSkip("2026-11-01", [long], { M1: { dose: "1 เม็ด", times: ["08:00"], prn: false, altDay: false } }, "2026-12-17", 15), null, "ยา 90 วันยังไม่หมด แม้ visit เก่ากว่า 15 วัน");
+  assert.equal(R.normalizeStaleDays("abc"), 15);
+  assert.equal(R.skipLabel("stale", 15), "ไม่ต้องบันทึก · เก่าเกิน 15 วัน");
+});
+
+test("หน้าสมุด: visit ที่ยาหมดแล้วไม่เปิดให้บันทึกและไม่นับเป็นรอ · คนไข้ขอวิธีกิน = ยังต้องบันทึก · ตั้งจำนวนวันได้", async () => {
+  state.tables.his_visit_cache.push({ vn: "V0", hn: "000005077", patient_name: "สมใจ รักดี", visit_date: "2026-11-20", visit_time: "09:00", doctor_name: "นพ.วิทยา" });
+  state.tables.his_visit_drug_cache.push({ vn: "V0", icode: "A1", drug_name: "Amoxicillin 500 mg", qty: 21, unit: "CAP", usage_text: null, visit_date: "2026-11-20" });
+  state.tables.hb_drug_presets.push({ icode: "A1", name: "AMOXICILLIN 500 MG", plan: { dose: "1 เม็ด", method: "รับประทาน", meal: "after", times: ["08:00", "12:00", "18:00"], prn: false, altDay: false, note: "" } });
+  let b = await S.patientBook("5077", NOW);
+  const v0 = b.visits.find((v) => v.vn === "V0"), v1 = b.visits.find((v) => v.vn === "V1");
+  assert.equal(v0.skip, "finished");
+  assert.equal(v0.pending, false);
+  assert.equal(v1.skip, null, "visit วันนี้ยังต้องบันทึก");
+  assert.equal(b.staleDays, 15);
+  state.tables.hb_med_requests.push({ id: "q1", subject: "hn:000005077", vn: "V0", icode: "A1", med_id: null, kind: "setup", note: null, status: "open", created_at: "2026-12-17T01:00:00Z" });
+  b = await S.patientBook("5077", NOW);
+  assert.equal(b.visits.find((v) => v.vn === "V0").skip, null, "คนไข้ขอ = ต้องบันทึก");
+  await S.saveHbSettings({ staleDays: 30 });
+  assert.equal((await S.hbSettings()).staleDays, 30);
+  await assert.rejects(S.saveHbSettings({ staleDays: 0 }), /1–365/);
+});

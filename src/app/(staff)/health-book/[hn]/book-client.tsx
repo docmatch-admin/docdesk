@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "../../icons";
 import { levelArrow, levelTone, shortHn, splitLevelLabel, type Thresholds } from "@/lib/health-book-rules";
 import {
-  addDays, autoDays, daysNote, decodeUsageCode, endDateOf, guessPlan, joinMethod, MEAL_OPTIONS, METHODS, reviewClass, reviewLabel, splitMethod, vaxReviewClass, vaxReviewLabel,
+  addDays, autoDays, daysNote, decodeUsageCode, endDateOf, guessPlan, joinMethod, MEAL_OPTIONS, METHODS, reviewClass, reviewLabel, skipLabel, splitMethod, vaxReviewClass, vaxReviewLabel,
   thDateFull, thDateShort, TIME_PRESETS, usageText, whenShort, type Plan as RxPlan,
 } from "@/lib/health-book-staff-rules";
 import { LabValuesModal } from "./lab-values-modal";
@@ -111,7 +111,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
               <header><h3>ยาและวัคซีนจาก visit</h3><span className="muted small">เลือกเฉพาะที่จ่ายจริง ระบบไม่เลือกไว้ล่วงหน้า</span></header>
               {!book.visits.length && <div className="muted small hb-empty">ไม่มี visit ที่มียาหรือวัคซีนใน 30 วันที่ผ่านมา</div>}
               {book.visits.map((v) => (
-                <VisitBox key={v.vn} v={v} today={today} focused={v.vn === focusVn} picked={picked[v.vn] ?? new Set()} busy={busy}
+                <VisitBox key={v.vn} v={v} today={today} staleDays={book.staleDays} focused={v.vn === focusVn} picked={picked[v.vn] ?? new Set()} busy={busy}
                   onToggle={(ic) => toggle(v.vn, ic)} onStart={() => startVisit(v)}
                   onNone={() => post({ action: "noMeds", vn: v.vn }).then((ok) => ok && flash("บันทึกแล้ว: ไม่มียาที่ต้องบันทึก"))}
                   onReopen={() => post({ action: "reopen", vn: v.vn })}
@@ -223,22 +223,26 @@ function planFor(l: VisitDrugLine, preset?: RxPlan): Plan {
 }
 
 // ---------------------------------------------------------------------------
-function VisitBox({ v, today, focused, picked, busy, onToggle, onStart, onNone, onReopen, onVax, onNoVax, onReopenVax, onLabels }: {
-  v: BookVisit; today: string; focused: boolean; picked: Set<string>; busy: boolean;
+function VisitBox({ v, today, staleDays, focused, picked, busy, onToggle, onStart, onNone, onReopen, onVax, onNoVax, onReopenVax, onLabels }: {
+  v: BookVisit; today: string; staleDays: number; focused: boolean; picked: Set<string>; busy: boolean;
   onToggle: (icode: string) => void; onStart: () => void; onNone: () => void; onReopen: () => void;
   onVax: (x: BookVisitVax) => void; onNoVax: () => void; onReopenVax: () => void; onLabels: () => void;
 }) {
   void today;
   const meds = v.lines.filter((l) => !l.vaccine);
-  const medsOpen = meds.length > 0 && !v.review;
+  // ยาหมดแล้ว/เก่าเกิน: ไม่เปิดรายการให้ติ๊ก · กด "บันทึก" เปิดเองได้ถ้าต้องการ
+  const [force, setForce] = useState(false);
+  const skipped = !v.review && !!v.skip && !force;
+  const medsOpen = meds.length > 0 && !v.review && !skipped;
   // ฉลากยา: เฉพาะยาที่ติ๊กว่าจ่ายจริงแล้ว · ปุ่มอยู่ที่เดิมเสมอ จางเมื่อไม่มียาให้พิมพ์
   const printable = meds.filter((l) => l.recorded).length;
   const head = (
     <div className="hb-visit-head">
       <b>{thDateFull(v.date)}</b>
       <span className="muted small">{[v.doctor, v.diagnosis].filter(Boolean).join(" · ")}</span>
-      {meds.length > 0 && <span className={`lab-chip ${reviewClass(v.review)}`}>{v.review ? reviewLabel(v.review) : v.pending ? "รอบันทึกยา" : "ยังไม่ได้บันทึก"}</span>}
+      {meds.length > 0 && <span className={`lab-chip ${skipped ? "" : reviewClass(v.review)}`}>{v.review ? reviewLabel(v.review) : skipped ? skipLabel(v.skip, staleDays) : v.pending ? "รอบันทึกยา" : "ยังไม่ได้บันทึก"}</span>}
       {meds.length > 0 && v.review && <button type="button" className="link-btn small" disabled={busy} onClick={onReopen}>แก้</button>}
+      {meds.length > 0 && skipped && <button type="button" className="link-btn small" disabled={busy} onClick={() => setForce(true)}>บันทึก</button>}
       {v.vitals ? <span className="muted small hb-visit-vitals">วัดที่คลินิก: {v.vitals}</span> : null}
     </div>
   );
