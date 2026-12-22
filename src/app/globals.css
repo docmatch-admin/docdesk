@@ -1988,6 +1988,8 @@ button.lab-card { cursor: pointer; }
 .lab-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-end; justify-content: space-between; }
 .lab-head h1 { margin: 0 0 2px; }
 .lab-head p { margin: 0; }
+.hb-refresh { display: flex; align-items: center; gap: 10px; }
+.hb-refresh .btn { display: inline-flex; align-items: center; gap: 6px; }
 .lab-sync { font-size: 13px; padding: 4px 12px; border-radius: 999px; background: var(--neutral-soft); color: var(--muted-strong); white-space: nowrap; }
 .lab-sync.ok { background: var(--success-soft); color: var(--success-ink); }
 .lab-sync.bad { background: var(--danger-soft); color: var(--danger-ink); font-weight: 600; }

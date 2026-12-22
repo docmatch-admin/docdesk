@@ -109,15 +109,17 @@ test("รับประทานยาครบ: นับเฉพาะมื
   assert.equal(R.adherence([], [], "2026-12-17", "12:30").pct, null);
 });
 
-test("รอบันทึกยา: เฉพาะคนไข้ที่ผูกแชท LINE · ไม่นับ visit ที่มีแต่วัคซีน · ยาชื่อตัวใหญ่ · ซ่อนวัคซีนจากรายการยา", async () => {
+test("รอบันทึกยา: ทุกคน (ไม่มี LINE ก็ขึ้น ติดป้าย line=false) · ไม่นับ visit ที่มีแต่วัคซีน · ยาชื่อตัวใหญ่ · ซ่อนวัคซีนจากรายการยา", async () => {
   const r = await S.listBook({ tab: "wait" }, NOW);
   assert.equal(r.from, "2026-11-18", "ย้อนหลัง 30 วัน");
-  assert.deepEqual(r.rows.map((x) => x.vn), ["V1"], "V2 ผูกแชท Facebook · V3 มีแต่วัคซีน");
-  assert.deepEqual(r.rows[0].drugs, ["AMOXICILLIN 500 MG", "PARACETAMOL 500 MG"]);
-  assert.equal(r.rows[0].review, null);
-  assert.equal(r.summary.waitMeds, 1);
+  assert.deepEqual(r.rows.map((x) => x.vn).sort(), ["V1", "V2"], "V2 ผูกแค่ Facebook ก็ขึ้น · V3 มีแต่วัคซีน");
+  const v1 = r.rows.find((x) => x.vn === "V1"), v2 = r.rows.find((x) => x.vn === "V2");
+  assert.deepEqual(v1.drugs, ["AMOXICILLIN 500 MG", "PARACETAMOL 500 MG"]);
+  assert.equal(v1.review, null);
+  assert.deepEqual([v1.line, v2.line], [true, false], "ผูก LINE = ได้เตือนกินยา · Facebook = ไม่มี LINE");
+  assert.equal(r.summary.waitMeds, 2);
   assert.equal(r.summary.waitVax, 2, "V1 วันนี้ + V3 เมื่อวาน");
-  assert.equal(await S.hbWaitCount(NOW), 2, "เมนูนับทั้งยาและวัคซีนที่รอบันทึก");
+  assert.equal(await S.hbWaitCount(NOW), 3, "เมนูนับทั้งยาและวัคซีนที่รอบันทึก");
 });
 
 test("บันทึกยาจาก visit: เริ่มวันที่มาตรวจ · คำนวณวันสุดท้าย · ปิดงานเมื่อบันทึกตัวสุดท้าย · คนไข้เห็นในสมุดทันที · ไม่ส่ง LINE", async () => {
@@ -135,8 +137,8 @@ test("บันทึกยาจาก visit: เริ่มวันที่
   await S.recordVisitMed(STAFF, "5077", { vn: "V1", icode: "A1", dose: "2 เม็ด", meal: "after", times: ["08:00"], days: 3, last: true });
   assert.equal(state.tables.hb_meds.length, 2);
   const list = await S.listBook({ tab: "wait" }, NOW);
-  assert.equal(R.reviewLabel(list.rows[0].review), "บันทึกแล้ว 2 รายการ");
-  assert.equal(list.summary.waitMeds, 0);
+  assert.equal(R.reviewLabel(list.rows.find((x) => x.vn === "V1").review), "บันทึกแล้ว 2 รายการ");
+  assert.equal(list.summary.waitMeds, 1, "เหลือ V2 (ไม่มี LINE)");
   // สมุดของคนไข้ (LIFF)
   const meds = await P.medsData("U1", "hn:000005077", NOW);
   assert.ok(JSON.stringify(meds).includes("AMOXICILLIN 500 MG"));
@@ -153,10 +155,10 @@ test("บันทึกยา: visit ของคนอื่น / วัคซ
 test("ไม่มียาที่ต้องบันทึก → ปิดงาน · แก้ = กลับมารอบันทึก", async () => {
   await S.markNoMeds(STAFF, "5077", "V1");
   let r = await S.listBook({ tab: "wait" }, NOW);
-  assert.equal(R.reviewLabel(r.rows[0].review), "ไม่มียาที่ต้องบันทึก");
+  assert.equal(R.reviewLabel(r.rows.find((x) => x.vn === "V1").review), "ไม่มียาที่ต้องบันทึก");
   await S.reopenVisit("5077", "V1");
   r = await S.listBook({ tab: "wait" }, NOW);
-  assert.equal(r.rows[0].review, null);
+  assert.equal(r.rows.find((x) => x.vn === "V1").review, null);
 });
 
 test("แก้ยา: ยาที่คนไข้บันทึกเองแก้ไม่ได้ · หยุดยาแล้วหายจากสมุด", async () => {
@@ -377,8 +379,8 @@ test("หน้ายาคนไข้: ยาจาก visit ล่าสุ�
   assert.equal(d.clinic.find((c) => c.icode === "P1").requested, true);
   await S.markNoMeds(STAFF, "5077", "V1");
   let w = await S.listBook({ tab: "wait" }, NOW);
-  assert.equal(w.rows[0].asked, 1);
-  assert.equal(w.summary.waitMeds, 1, "ปิดงาน visit แล้วแต่ยังมีคำขอ = ยังเป็นงาน");
+  assert.equal(w.rows.find((x) => x.vn === "V1").asked, 1);
+  assert.equal(w.summary.waitMeds, 2, "ปิดงาน visit แล้วแต่ยังมีคำขอ = ยังเป็นงาน (+ V2)");
   const b = await S.patientBook("5077", NOW);
   await S.recordVisitMed(STAFF, "5077", { vn: "V1", icode: "P1", dose: "1 เม็ด", meal: "after", times: ["08:00"], days: 3, last: true });
   assert.equal(state.tables.hb_med_requests[0].status, "done");

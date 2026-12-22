@@ -159,6 +159,17 @@ Deno.serve(async (req) => {
       }
       return json(result);
     }
+    // ปุ่ม/เปิดหน้า "รอบันทึกยา" ใน DocDesk: ดึง visit + ยาของวันนี้ทันที (server เท่านั้น) เหมือนรอบ cron
+    if (b.action === "today") {
+      if (!isServer) return json({ error: "forbidden" }, 403);
+      const today = bangkokToday();
+      const visits = await withTimeout(visitsOn(today), 30_000);
+      await saveVisits(admin, visits);
+      const d = await withTimeout(drugsBetween(today, today), 30_000);
+      const drugs = await saveDrugs(admin, d);
+      await syncClinicVaccines(admin, d).catch((e) => console.error("vaccine sync failed", e instanceof Error ? e.message : e));
+      return json({ date: today, cached: visits.length, drugs });
+    }
     // ล่าสุดก่อน
     const sortVisits = <T extends { time: string; seq: number }>(v: T[]) => v.sort((a, z) => z.time.localeCompare(a.time) || z.seq - a.seq);
     if (b.action === "visits") {

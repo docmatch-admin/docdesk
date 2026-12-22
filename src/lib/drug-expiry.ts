@@ -14,16 +14,27 @@ export function expFromIso(d: string): string | null {
   return m ? `${m[3]}/${m[2]}/${p2((Number(m[1]) + 543) % 100)}` : null;
 }
 
-export async function drugExpiries(icodes: string[]): Promise<Map<string, DrugExpiry>> {
+// จำผลไว้ 10 นาทีต่อรหัสยา (พิมพ์ยาตัวเดิมหลายคนติดกันไม่ต้องถามระบบยาซ้ำ) · null = ระบบยาไม่มีล็อตของยานี้
+const EXP_TTL_MS = 10 * 60_000;
+const expCache = new Map<string, { at: number; v: DrugExpiry | null }>();
+
+export async function drugExpiries(icodes: string[], now = Date.now()): Promise<Map<string, DrugExpiry>> {
   const out = new Map<string, DrugExpiry>();
   const token = process.env.RCPT_PATIENT_TOKEN;
   if (!token || !icodes.length) return out;
+  const need: string[] = [];
+  for (const ic of new Set(icodes)) {
+    const c = expCache.get(ic);
+    if (c && now - c.at < EXP_TTL_MS) { if (c.v) out.set(ic, c.v); } else need.push(ic);
+  }
+  if (!need.length) return out;
+  icodes = need;
   try {
     const res = await fetch(`${RCPT_URL}/rest/v1/rpc/docdesk_drug_expiry`, {
       method: "POST",
       headers: { apikey: RCPT_KEY, Authorization: `Bearer ${RCPT_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({ p_token: token, p_icodes: icodes.slice(0, 50) }),
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(4_000),
     });
     if (!res.ok) { console.error("drug expiry: ระบบยาตอบ", res.status); return out; }
     const rows = (await res.json()) as { icode?: unknown; lot_no?: unknown; expiry_date?: unknown }[];
@@ -31,6 +42,7 @@ export async function drugExpiries(icodes: string[]): Promise<Map<string, DrugEx
       const exp = typeof r.expiry_date === "string" ? expFromIso(r.expiry_date) : null;
       if (typeof r.icode === "string" && exp) out.set(r.icode, { lotNo: typeof r.lot_no === "string" && r.lot_no.trim() ? r.lot_no.trim() : null, expiry: exp });
     }
+    for (const ic of icodes) expCache.set(ic, { at: now, v: out.get(ic) ?? null });
   } catch (e) {
     console.error("drug expiry fetch failed", e instanceof Error ? e.message : e);
   }

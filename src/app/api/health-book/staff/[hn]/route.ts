@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { draftDrugLabel } from "@/lib/drug-label-store";
 import { requireAppointmentStaff } from "@/lib/auth";
 import { addStaffMed, closeAsk, HbStaffError, markNoMeds, patientBook, recordVisitMed, reopenVisit, saveStaffHeight, saveStaffVaccine, markNoVaccines, reopenVaccines, updateStaffMed } from "@/lib/health-book-staff";
 
@@ -30,7 +31,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ hn: str
   if (!b || typeof b !== "object") return NextResponse.json({ error: "ข้อมูลไม่ถูกต้อง" }, { status: 400 });
   try {
     switch (b.action) {
-      case "recordMed": await recordVisitMed(user.id, hn, b); break;
+      case "recordMed":
+        await recordVisitMed(user.id, hn, b);
+        // ร่างข้อมูลฉลากยาไว้ก่อนเลย (ยาที่ยังไม่มี) พอกดพิมพ์ฉลากไม่ต้องรอ AI · ไม่ถ่วงการบันทึก
+        if (typeof b.icode === "string") { const icode = b.icode; after(() => draftDrugLabel(icode).then(() => undefined).catch(() => undefined)); }
+        break;
       case "noMeds": await markNoMeds(user.id, hn, b.vn); break;
       case "reopen": await reopenVisit(hn, b.vn); break;
       case "addMed": await addStaffMed(user.id, hn, b); break;

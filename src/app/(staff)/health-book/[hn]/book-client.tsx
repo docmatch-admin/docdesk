@@ -41,6 +41,12 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
     if (r?.ok && j) { setBook(j); setFailed(null); } else setFailed(j?.error ?? "โหลดไม่สำเร็จ");
   }, [hn]);
   useEffect(() => { load(); }, [load]);
+  // ยาเพิ่งสั่ง: ดึงยาวันนี้จาก iService ทันทีที่เปิดหน้า (ไม่ต้องรอรอบ) แล้วโหลดใหม่ถ้าได้ข้อมูลใหม่
+  useEffect(() => {
+    let off = false;
+    fetch("/api/health-book/staff/refresh", { method: "POST" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (!off && j && !j.skipped) load(); }).catch(() => {});
+    return () => { off = true; };
+  }, [load]);
   useEffect(() => {
     if (!book || !focusVn) return;
     document.getElementById(`visit-${focusVn}`)?.scrollIntoView({ block: "center" });

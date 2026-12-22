@@ -13,8 +13,8 @@ import { shortHn } from "@/lib/health-book-rules";
 
 interface Summary { waitMeds: number; waitVax: number; users: number }
 interface UserRow { uid: string; name: string | null; avatar: string | null; books: { label: string; hn: string | null; personId: string | null }[]; usedAt: string }
-interface WaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; drugs: string[]; review: VisitReview; asked?: number; skip?: "finished" | "stale" | null }
-interface VaxRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; vaccines: string[]; review: VaxReview }
+interface WaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; line?: boolean; drugs: string[]; review: VisitReview; asked?: number; skip?: "finished" | "stale" | null }
+interface VaxRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; line?: boolean; vaccines: string[]; review: VaxReview }
 interface SelfRow { id: string; name: string; relation: string; owner: string | null; avatar: string | null; inChat: boolean; createdAt: string; meds: number; lastUsed: string | null }
 interface AllRow { hn: string; name: string; accounts: number; linkedAt: string; usedAt: string | null; meds: number }
 type Row = WaitRow | VaxRow | SelfRow | AllRow | UserRow;
@@ -62,6 +62,9 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
   const [total, setTotal] = useState(0);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
+  // ยาจาก iService: ดึงวันนี้ทันทีเมื่อเปิดหน้ารอบันทึก และทุก 30 วินาทีระหว่างเปิดหน้าไว้
+  const [fetchedAt, setFetchedAt] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
   const abort = useRef<AbortController | null>(null);
   // คอม: กล่องตารางสูงเต็มที่ว่าง (CSS ของหน้าผลแล็บ) → ขอแถวเท่าที่ใส่ได้ที่ความสูงแถวปกติ แล้วยืดแถวให้เต็มพอดี
@@ -122,11 +125,29 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
       setRowsTab(parseHbTab(j.tab));
       setTotal(j.total ?? 0);
       setSummary(j.summary ?? null);
+      if (j.fetchedAt !== undefined) setFetchedAt(j.fetchedAt ?? null);
       if (typeof j.page === "number" && j.page !== page) setPage(j.page);
     }
     setLoading(false);
   }, [tab, qd, page, date, size, sort]);
   useEffect(() => { load(); }, [load]);
+  const liveTab = (tab === "wait" || tab === "vaccine") && (!date || date === today);
+  const refreshBusy = useRef(false);
+  const refresh = useCallback(async () => {
+    if (refreshBusy.current) return;
+    refreshBusy.current = true; setRefreshing(true);
+    const r = await fetch("/api/health-book/staff/refresh", { method: "POST" }).catch(() => null);
+    const j = r?.ok ? await r.json().catch(() => null) : null;
+    refreshBusy.current = false; setRefreshing(false);
+    if (j && !j.skipped) { if (j.fetchedAt) setFetchedAt(j.fetchedAt); load(); }
+  }, [load]);
+  useEffect(() => {
+    if (!liveTab) return;
+    refresh();
+    const t = window.setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 30_000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveTab]);
 
   const pick = (t: HbStaffTab) => {
     if (t !== tab) { const by = HB_TAB_SORTS[t][0] ?? "active"; setSort({ by, dir: HB_SORT_DEFAULT_DIR[by] }); }
@@ -174,8 +195,9 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
       <div className="lab-head">
         <div>
           <h1>สมุดสุขภาพ</h1>
-          <p className="muted small">ยาและวัคซีนที่บันทึกจะแสดงในสมุดของคนไข้ทาง LINE ทันที · แสดงเฉพาะคนไข้ที่ผูก LINE แล้ว</p>
+          <p className="muted small">ยาและวัคซีนที่บันทึกจะแสดงในสมุดของคนไข้ทาง LINE ทันที · คนไข้ที่ไม่มี LINE บันทึกยาและพิมพ์ฉลากได้เหมือนกัน</p>
         </div>
+        {(tab === "wait" || tab === "vaccine") && <Refresh at={fetchedAt} busy={refreshing} onRefresh={refresh} />}
       </div>
       <div className="lab-cards">
         <button type="button" className={`card lab-card warn ${tab === "wait" ? "on" : ""}`} onClick={() => pick("wait")}>
@@ -219,6 +241,17 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
   );
 }
 
+/** เวลาที่ดึงยาจาก iService ล่าสุด + ปุ่มดึงทันที */
+function Refresh({ at, busy, onRefresh }: { at: string | null; busy: boolean; onRefresh: () => void }) {
+  const hm = at ? new Date(at).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }) : null;
+  return (
+    <div className="hb-refresh">
+      <span className="muted small">{busy ? "กำลังดึงยาจาก iService…" : hm ? `ยาจาก iService อัปเดต ${hm} น.` : "ยังไม่ได้ดึงยาวันนี้"}</span>
+      <button type="button" className="btn small ghost" disabled={busy} onClick={onRefresh}><Icon name="reopen" size={14} />ดึงยาล่าสุด</button>
+    </div>
+  );
+}
+
 function Head({ tab, sort, onSort }: { tab: HbStaffTab; sort: { by: HbSort; dir: "asc" | "desc" }; onSort: (by: HbSort) => void }) {
   const cols: Record<HbStaffTab, (string | [string, HbSort])[]> = {
     wait: [["คนไข้", "name"], ["มาตรวจ", "date"], "แพทย์", "ยาใน iService", ["สมุด", "status"]],
@@ -249,10 +282,10 @@ function Head({ tab, sort, onSort }: { tab: HbStaffTab; sort: { by: HbSort; dir:
 
 
 function DeskRow({ r, tab, no, today, onOpen, onSelf }: { r: Row; tab: HbStaffTab; no: number; today: string; onOpen: (hn: string, vn?: string) => void; onSelf: (id: string) => void }) {
-  const who = (name: string, hn?: string) => (
+  const who = (name: string, hn?: string, noLine = false) => (
     <td className="lab-who">
       {hn ? <button type="button" className="lab-open" onClick={(e) => { e.stopPropagation(); onOpen(hn); }}>{name}</button> : <b>{name}</b>}
-      {hn && <span className="muted small"> · HN {shortHn(hn)}</span>}
+      {hn && <span className="muted small"> · HN {shortHn(hn)}{noLine ? " · ไม่มี LINE" : ""}</span>}
     </td>
   );
   if (tab === "wait") {
@@ -260,7 +293,7 @@ function DeskRow({ r, tab, no, today, onOpen, onSelf }: { r: Row; tab: HbStaffTa
     return (
       <tr className="lab-click" onClick={() => onOpen(w.hn, w.vn)}>
         <td className="lab-no-col lab-no">{no}</td>
-        {who(w.name, w.hn)}
+        {who(w.name, w.hn, w.line === false)}
         <td data-label="มาตรวจ" className="nowrap">{thDateShort(w.date, today)} {hhmm(w.time)}</td>
         <td data-label="แพทย์">{w.doctor ?? "–"}</td>
         <td data-label="ยาใน iService" className="hb-drugs" title={w.drugs.join(", ")}>{w.drugs.join(", ")}</td>
@@ -276,7 +309,7 @@ function DeskRow({ r, tab, no, today, onOpen, onSelf }: { r: Row; tab: HbStaffTa
     return (
       <tr className="lab-click" onClick={() => onOpen(v.hn, v.vn)}>
         <td className="lab-no-col lab-no">{no}</td>
-        {who(v.name, v.hn)}
+        {who(v.name, v.hn, v.line === false)}
         <td data-label="มาตรวจ" className="nowrap">{thDateShort(v.date, today)} {hhmm(v.time)}</td>
         <td data-label="แพทย์">{v.doctor ?? "–"}</td>
         <td data-label="วัคซีนใน iService" className="hb-drugs" title={v.vaccines.join(", ")}>{v.vaccines.join(", ")}</td>
@@ -366,7 +399,7 @@ function MobileItem({ r, tab, no, today, onOpen, onSelf }: { r: Row; tab: HbStaf
   return (
     <div className="lab-m-item" onClick={() => onOpen(hn, w?.vn ?? v?.vn)}>
       <div className="lab-m-top">
-        <span className="lab-m-name"><span className="lab-no">{no}.</span> {name}<span className="muted"> · HN {shortHn(hn)}</span></span>
+        <span className="lab-m-name"><span className="lab-no">{no}.</span> {name}<span className="muted"> · HN {shortHn(hn)}{(w ?? v)?.line === false ? " · ไม่มี LINE" : ""}</span></span>
         <span className="lab-m-date">{w ? `${thDateShort(w.date, today)} ${hhmm(w.time)}` : v ? `${thDateShort(v.date, today)} ${hhmm(v.time)}` : a ? `${a.accounts} บัญชี` : ""}</span>
       </div>
       <div className="lab-m-meta">
