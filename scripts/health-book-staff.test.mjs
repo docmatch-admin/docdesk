@@ -450,3 +450,23 @@ test("หน้าสมุด: visit ที่ยาหมดแล้วไม
   assert.equal((await S.hbSettings()).staleDays, 30);
   await assert.rejects(S.saveHbSettings({ staleDays: 0 }), /1–365/);
 });
+
+test("ยาฉีดคุมกำเนิด: ขึ้นในสมุดวัคซีนด้วยชื่อที่ถูก · DEPO-MEDROL ไม่ใช่ยาคุม", async () => {
+  assert.equal(R.isVaccineLine("1003836", "Depo monat 25mg/5mg", []), true);
+  assert.equal(R.isVaccineLine("X1", "DEPO-MEDROL 40 MG", []), false);
+  assert.equal(R.isVaccineLine("X2", "DEPO-TESTOSTERONE 250 MG", []), false);
+  assert.equal(R.vaccineNameFor("1003836", "Depo monat 25mg/5mg", []), "ยาฉีดคุมกำเนิด 1 เดือน");
+  assert.equal(R.vaccineNameFor("X3", "DMPA 150 MG/ML", []), "ยาฉีดคุมกำเนิด 3 เดือน");
+  assert.equal(R.contraceptiveLabel("ฉีดยาคุมกำเนิด 3 เดือน"), "ยาฉีดคุมกำเนิด 3 เดือน");
+  assert.equal(R.contraceptiveLabel("ฉีดยาคุมกำเนิด 1 เดือน"), "ยาฉีดคุมกำเนิด 1 เดือน");
+  assert.equal(R.vaccineNameFor("V9", "INFLUENZA VACCINE", []), "INFLUENZA VACCINE", "วัคซีนจริงเหมือนเดิม");
+  const VS = await import("../src/lib/vaccine-series.ts");
+  assert.equal(VS.vaccineGroupOf("Depo monat 25mg/5mg", "วัคซีน"), "ยาฉีดคุมกำเนิด 1 เดือน", "ชุดนัดชื่อกว้าง ๆ (ฉีดยา-วัคซีน) แต่ยาวันนั้นเป็นยาคุม");
+  assert.equal(VS.vaccineGroupOf("INFLUENZA VACCINE", "วัคซีน"), "ไข้หวัดใหญ่");
+  // ยาคุมใน visit ไม่ขึ้นในรอบันทึกยา แต่ไปอยู่รอบันทึกวัคซีน
+  state.tables.his_visit_drug_cache.push({ vn: "V1", icode: "1003836", drug_name: "Depo monat 25mg/5mg", qty: 1, unit: "VIAL", usage_text: null, visit_date: "2026-12-17" });
+  const w = await S.listBook({ tab: "wait" }, NOW);
+  assert.ok(!w.rows.find((x) => x.vn === "V1").drugs.some((d) => /DEPO/.test(d)));
+  const v = await S.listBook({ tab: "vaccine" }, NOW);
+  assert.ok(v.rows.find((x) => x.vn === "V1").vaccines.some((d) => /DEPO/i.test(d)));
+});

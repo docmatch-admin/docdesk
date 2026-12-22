@@ -2,7 +2,7 @@
 // ไม่ต้องบันทึกซ้ำ · ระบบนัดเป็นตัวส่งเตือน LINE ตามเดิม
 import { supabaseAdmin } from "./supabase/admin";
 import { hnVariants } from "./patient-link-store";
-import { isVaccineLine, normalizeVaccineCodes, vaccineNameFor } from "./health-book-staff-rules";
+import { contraceptiveLabel, isContraceptive, isVaccineLine, normalizeVaccineCodes, vaccineNameFor } from "./health-book-staff-rules";
 
 export const CLINIC_PLACE = "แฮปปี้เวลล์ คลินิกเวชกรรม";
 const OPEN = new Set(["scheduled", "confirmed", "reschedule_requested"]);
@@ -40,9 +40,11 @@ export async function vaccineSeriesOf(hns: string[]): Promise<Map<string, Vaccin
   for (const [sid, list] of bySeries) {
     const t = title.get(sid) ?? "";
     const tp = tplOf.get(t);
-    if (!tp && !VACCINE_WORD.test(t) && !list.some((r) => VACCINE_WORD.test(r.purpose_text ?? ""))) continue;
+    const purposes = list.map((r) => r.purpose_text ?? "").join(" ");
+    const contra = isContraceptive(t) || isContraceptive(purposes);
+    if (!tp && !contra && !VACCINE_WORD.test(t) && !VACCINE_WORD.test(purposes)) continue;
     const drug = list.map((r) => drugOn.get(`${(r.hn ?? "").replace(/^0+/, "")}:${r.appoint_date}`)).find(Boolean) ?? null;
-    const plain = tp ? tp.vaccine : GENERIC_TITLE.test(t) ? "" : t.replace(/^วัคซีน\s*/, "").trim();
+    const plain = tp ? tp.vaccine : contra ? contraceptiveLabel(`${t} ${purposes}`) : GENERIC_TITLE.test(t) ? "" : t.replace(/^วัคซีน\s*/, "").trim();
     const name = drug ? vaccineGroupOf(drug, plain || drug) : plain || "วัคซีน";
     const doses = list.map((r, i): SeriesDose => ({
       apptId: r.id, seq: r.series_seq ?? i + 1, label: r.series_label?.trim() || `เข็ม ${r.series_seq ?? i + 1}`, date: r.appoint_date,
@@ -127,7 +129,7 @@ const GROUPS: [RegExp, string][] = [
   [/varicella|varivax|varilrix/i, "อีสุกอีใส"], [/\bmmr\b|measles|priorix/i, "หัด คางทูม หัดเยอรมัน"], [/japanese|\bje\b|imojev/i, "ไข้สมองอักเสบ (JE)"],
   [/typhoid|typhim/i, "ไทฟอยด์"], [/mening|menactra|nimenrix/i, "ไข้กาฬหลังแอ่น"], [/\brsv\b|arexvy|abrysvo/i, "RSV"], [/covid|comirnaty|spikevax/i, "โควิด-19"], [/rota/i, "โรต้า"],
 ];
-export const vaccineGroupOf = (drugName: string, fallback: string) => GROUPS.find(([re]) => re.test(drugName))?.[1] ?? fallback;
+export const vaccineGroupOf = (drugName: string, fallback: string) => (isContraceptive(drugName) ? contraceptiveLabel(drugName) : GROUPS.find(([re]) => re.test(drugName))?.[1] ?? fallback);
 
 export async function hisVaccineRows(hn: string): Promise<SeriesVaxRow[]> {
   const db = supabaseAdmin();
