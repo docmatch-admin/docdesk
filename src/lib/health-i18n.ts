@@ -7,7 +7,7 @@ export type HealthLang = "th" | "en";
 
 const WORDS: Record<string, string> = {
   // เมนูและหัวข้อ
-  "สมุดสุขภาพ": "Health Book", "วันนี้": "Today", "ยา": "Medicines", "ค่าสุขภาพ": "Health readings", "ประวัติ": "History", "การตั้งค่า": "Settings",
+  "สมุดสุขภาพ": "Health Book", "วันนี้": "Today", "ยา": "Medicines", "ค่าสุขภาพ": "Vitals", "ประวัติ": "History", "การตั้งค่า": "Settings",
   "เมนูหลัก": "Main menu", "ย้อนกลับ": "Back", "กราฟ": "Chart", "กราฟ 7 วัน": "7-day chart", "แฮปปี้เวลล์ คลินิกเวชกรรม": "HappiWell Clinic",
   "ยาของฉัน": "My medicines", "ยาวันนี้": "Today's medicines", "ผลแล็บ": "Lab results", "วัคซีน": "Vaccines", "วัคซีน\u200b": "Vaccine: ", "นัดหมาย": "Appointments",
   "ความดัน": "Blood pressure", "น้ำตาล": "Blood sugar", "ความดันและน้ำตาล": "Blood pressure & sugar", "วัคซีนและผลแล็บ": "Vaccines & lab results",

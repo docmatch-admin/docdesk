@@ -129,7 +129,7 @@
 
 /* เมนูล่าง */
 .nav { position: fixed; left: 0; right: 0; bottom: 0; height: calc(68px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: var(--c); border-top: 1px solid var(--l); display: flex; z-index: 5; }
-.nav button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--m); font-size: 14px; font-weight: 500; border: 0; background: none; cursor: pointer; }
+.nav button { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 11px; gap: 3px; white-space: nowrap; color: var(--m); font-size: 14px; font-weight: 500; border: 0; background: none; cursor: pointer; }
 .nav .on { color: var(--navOn); font-weight: 700; }
 
 /* ฟอร์ม */
