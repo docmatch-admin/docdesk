@@ -5,7 +5,7 @@ export const metadata: Metadata = { title: "สมุดสุขภาพ", rob
 
 /**
  * สมุดสุขภาพของคนไข้ (LIFF จากริชเมนู LINE) · ยา ความดัน น้ำตาล วัคซีน ประวัติจากคลินิก
- * ?s=meds|bp|sugar|history|me เปิดหน้านั้นเลย · ?demo=1 ข้อมูลตัวอย่าง (เฉพาะตอนพัฒนา)
+ * ?s=meds|bp|sugar|history|me|appts|labs|vaccines เปิดหน้านั้นเลย · ?demo=1 ข้อมูลตัวอย่าง (เฉพาะตอนพัฒนา)
  */
 export default async function HealthPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const q = await searchParams;
