@@ -282,16 +282,23 @@ export async function homeData(userId: string, subject?: unknown, now = Date.now
   // นัดของคนที่กำลังดู: HN ตรงกัน หรือนัดที่ยังไม่มี HN ที่ส่งถึงแชทของบัญชีนี้ (เฉพาะตอนดูของตัวเอง)
   const nextAppt = appts.find((a) => (want.hn ? a.hn === want.hn : true) || (!a.hn && want.self)) ?? null;
   const slots = daySlots(meds, logs, day, clock);
-  const [vaccines, points] = await Promise.all([withSeries(((vax ?? []) as Parameters<typeof viewVax>[0][]).map(viewVax), want.hn), pointsBalance(want.subject, now).catch(() => null)]);
+  // ที่เหลือดึงพร้อมกันทีเดียว (เดิมรอทีละอย่าง)
+  const [vaccines, points, body, trends, watch] = await Promise.all([
+    withSeries(((vax ?? []) as Parameters<typeof viewVax>[0][]).map(viewVax), want.hn),
+    pointsBalance(want.subject, now).catch(() => null),
+    bodyOf(want.subject, want.hn),
+    want.hn ? homeTrends(want.hn).catch(() => []) : Promise.resolve([]),
+    lastLab ? watchCount(lastLab.id) : Promise.resolve(null),
+  ]);
   return {
     points,
-    people, prefs, active: want, isNew: false, today: day, clock, body: await bodyOf(want.subject, want.hn), trends: want.hn ? await homeTrends(want.hn).catch(() => []) : [],
+    people, prefs, active: want, isNew: false, today: day, clock, body, trends,
     slots, takenCount: slots.reduce((n, s) => n + s.items.filter((i) => i.taken).length, 0), doseCount: slots.reduce((n, s) => n + s.items.length, 0),
     hasMeds: (everMeds ?? 0) > 0,
     bp: (bp ?? [])[0] ? viewVital((bp as VitalRow[])[0], t) : null,
     sugar: (sugar ?? [])[0] ? viewVital((sugar as VitalRow[])[0], t) : null,
     vaccine: nextDose(vaccines, day),
-    lab: lastLab ? { id: lastLab.id, date: (lastLab.notified_at ?? lastLab.order_datetime ?? "").slice(0, 10), isNew: !lastLab.first_viewed_at, ...(await watchCount(lastLab.id).then((w) => ({ watch: w.n, watchLevel: w.worst }))) } : null,
+    lab: lastLab && watch ? { id: lastLab.id, date: (lastLab.notified_at ?? lastLab.order_datetime ?? "").slice(0, 10), isNew: !lastLab.first_viewed_at, watch: watch.n, watchLevel: watch.worst } : null,
     appt: nextAppt ? { date: nextAppt.date, time: nextAppt.time, purpose: nextAppt.purpose } : null,
   };
 }

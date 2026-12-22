@@ -50,9 +50,21 @@ type Api = <T>(action: string, body?: Record<string, unknown>) => Promise<T>;
 // LIFF
 // ---------------------------------------------------------------------------
 const LIFF_SDK = "https://static.line-scdn.net/liff/edge/2/sdk.js";
+// หน้าแรกครั้งล่าสุดเก็บในเครื่อง: เปิดสมุดแล้วเห็นทันที แล้วค่อยอัปเดตจากเซิร์ฟเวอร์ · ใช้เฉพาะของวันเดียวกัน (ยาวันนี้เปลี่ยนทุกวัน)
+const HOME_CACHE = "hb-home";
+const bkkToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+function readHomeCache(): { home: Home; sub: string | null } | null {
+  try {
+    const c = JSON.parse(localStorage.getItem(HOME_CACHE) ?? "null") as { v?: number; home?: Home; sub?: string | null } | null;
+    return c?.v === 1 && c.home?.active && c.home.today === bkkToday() ? { home: c.home, sub: c.sub ?? null } : null;
+  } catch { return null; }
+}
+const writeHomeCache = (home: Home, sub: string | null) => { try { localStorage.setItem(HOME_CACHE, JSON.stringify({ v: 1, home, sub })); } catch { /* ไม่มีที่เก็บ */ } };
+const dropHomeCache = () => { try { localStorage.removeItem(HOME_CACHE); } catch { /* ไม่มีที่เก็บ */ } };
 interface Liff {
   init(o: { liffId: string }): Promise<void>; isLoggedIn(): boolean; login(o?: { redirectUri?: string }): void; getIDToken(): string | null;
   isInClient(): boolean; openWindow(o: { url: string; external: boolean }): void; closeWindow(): void; getProfile(): Promise<{ displayName: string }>;
+  getDecodedIDToken(): { sub?: string } | null;
 }
 const win = () => window as unknown as { liff?: Liff };
 function loadSdk(): Promise<Liff> {
@@ -134,6 +146,9 @@ function Root({ lang, className, children }: { lang: HealthLang; className: stri
 
 export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
   const liffRef = useRef<Liff | null>(null);
+  // ระหว่างแสดงหน้าแรกจากเครื่อง LIFF อาจยังไม่พร้อม: คำสั่งที่กดรอ LIFF ก่อน
+  const liffWait = useRef<{ p: Promise<void>; done: () => void } | null>(null);
+  if (!liffWait.current) { let done = () => {}; const p = new Promise<void>((r) => { done = r; }); liffWait.current = { p, done }; }
   const [boot, setBoot] = useState<"loading" | "ready" | { error: string }>("loading");
   const [home, setHome] = useState<Home | null>(null);
   const [stack, setStack] = useState<Screen[]>([{ n: "home" }]);
@@ -148,6 +163,7 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
 
   const api: Api = useCallback(async <T,>(action: string, body: Record<string, unknown> = {}) => {
     if (demo) return (await import("./demo")).demoApi(action, body) as Promise<T>;
+    if (!liffRef.current) await liffWait.current!.p;
     const idToken = liffRef.current?.getIDToken();
     if (!idToken) throw new ApiError("กรุณาเปิดจาก LINE อีกครั้ง", 401);
     const res = await fetch("/api/health-book", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, idToken, ...body }) }).catch(() => null);
@@ -163,10 +179,11 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
   const loadHome = useCallback(async (subject?: string) => {
     const h = await api<Home>("home", subject ? { subject } : {});
     setHome(h);
+    if (!demo && h.active) writeHomeCache(h, liffRef.current?.getDecodedIDToken()?.sub ?? null); else dropHomeCache();
     setTheme(h.prefs.theme); setSize(h.prefs.textSize); keepLang(h.prefs.lang);
     try { localStorage.setItem("hb-look", JSON.stringify({ theme: h.prefs.theme, size: h.prefs.textSize })); } catch { /* ไม่มีที่เก็บ */ }
     return h;
-  }, [api]);
+  }, [api, demo]);
 
   // เปิดแอป: LIFF → หน้าแรก (ธีม/ขนาดอักษรครั้งก่อนจากเครื่อง ไม่ต้องรอเซิร์ฟเวอร์)
   useEffect(() => {
@@ -180,23 +197,32 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
     const sp = new URLSearchParams(location.search);
     const q = sp.get("s") ?? new URLSearchParams((sp.get("liff.state") ?? "").replace(/^[^?]*\?/, "")).get("s");
     const startAt: Screen | null = q === "meds" ? { n: "meds" } : q === "bp" ? { n: "vitals", kind: "bp" } : q === "sugar" ? { n: "vitals", kind: "sugar" } : q === "history" ? { n: "history" } : q === "me" ? { n: "me" } : q === "appts" ? { n: "appts" } : q === "labs" ? { n: "labs" } : q === "vaccines" ? { n: "vaccines" } : q === "points" ? { n: "points" } : null;
+    // มีหน้าแรกของวันนี้ในเครื่อง → แสดงเลย ไม่ต้องรอ LINE และเซิร์ฟเวอร์
+    const cached = demo ? null : readHomeCache();
+    if (cached) { setHome(cached.home); if (startAt) setStack([startAt]); setBoot("ready"); }
     (async () => {
       try {
         if (!demo) {
           if (!liffId) { setBoot({ error: "ยังไม่ได้ตั้งค่าสมุดสุขภาพ กรุณาติดต่อคลินิก" }); return; }
           const liff = await loadSdk();
           await liff.init({ liffId });
-          if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+          if (!liff.isLoggedIn()) { dropHomeCache(); liff.login({ redirectUri: location.href }); return; }
           liffRef.current = liff;
+          liffWait.current!.done();
+          // บัญชี LINE คนละคนกับที่เก็บไว้: ไม่แสดงของคนเดิม
+          const sub = liff.getDecodedIDToken()?.sub ?? null;
+          if (cached && cached.sub && sub && cached.sub !== sub) { dropHomeCache(); setHome(null); setBoot("loading"); }
         }
         await loadHome();
-        if (startAt) setStack([startAt]);
+        if (startAt && !cached) setStack([startAt]);
         setBoot("ready");
       } catch (e) {
+        // แสดงจากเครื่องอยู่แล้ว: อัปเดตไม่ได้ก็ใช้ของเดิมต่อ
+        if (cached && liffRef.current) { flash(e instanceof ApiError ? e.message : "อัปเดตไม่สำเร็จ ข้อมูลอาจไม่ล่าสุด"); return; }
         setBoot({ error: e instanceof ApiError ? e.message : "เปิดผ่าน LINE ไม่สำเร็จ กรุณาเปิดจากแอป LINE อีกครั้ง" });
       }
     })();
-  }, [demo, liffId, loadHome]);
+  }, [demo, liffId, loadHome, flash]);
 
   // ปุ่มย้อนกลับของเครื่อง: ย้อนหน้าในแอป
   const push = useCallback((sc: Screen) => { history.pushState({ hb: 1 }, ""); setStack((st) => [...st, sc]); window.scrollTo(0, 0); }, []);

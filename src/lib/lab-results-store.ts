@@ -1,5 +1,6 @@
 // ผลแล็บจากแล็บนอก: sync → เก็บ PDF ใน Storage (private) → จับคู่ HN → แจ้งคนไข้ทาง LINE + แจ้งทีมในกลุ่ม LINE
 // ข้อมูลผลแล็บไม่ส่งเข้า AI: ไม่มีค่าผลในข้อความแชท ข้อความแจ้งเป็น sender_type 'system' ที่ suggest.ts ข้ามอยู่แล้ว
+import { createPublicKey, verify as cryptoVerify, type KeyObject } from "node:crypto";
 import { addDays, bangkokToday, dayButtonLabel, EN_PHRASES, englishDate, OPEN_STATUSES, pickLanguage, type LanguagePack } from "./appointment-rules";
 import { languagePack } from "./appointment-language";
 import { BmlError, bmlEnabled, bmlLabPdf, bmlListLabs, sameCursor, type BmlCursor, type BmlLabItem } from "./bml-client";
@@ -433,10 +434,44 @@ async function notifyTeam(r: LabResult, reachable: boolean | null): Promise<bool
 // ---------------------------------------------------------------------------
 // คนไข้เปิดดูผล (LIFF): ยืนยันว่า LINE userId เป็นบัญชีที่ผูก HN ของผลนี้
 // ---------------------------------------------------------------------------
-/** ตรวจ ID token ของ LIFF กับ LINE คืน userId */
+// ID token จาก LIFF เซ็นแบบ ES256 · ตรวจลายเซ็นเองด้วยกุญแจสาธารณะของ LINE (เก็บไว้ 1 วัน) ไม่ต้องถาม LINE ทุกครั้ง
+// ตรวจเองไม่ผ่านหรือไม่รู้จักกุญแจ → ถาม LINE แบบเดิม
+const LINE_JWKS = "https://api.line.me/oauth2/v2.1/certs";
+let jwks: { at: number; keys: Map<string, KeyObject> } | null = null;
+async function loadJwks() {
+  const res = await fetch(LINE_JWKS, { signal: AbortSignal.timeout(4000) }).catch(() => null);
+  const body = res?.ok ? ((await res.json().catch(() => null)) as { keys?: Record<string, string>[] } | null) : null;
+  if (body?.keys) jwks = { at: Date.now(), keys: new Map(body.keys.filter((k) => k.kid && k.kty === "EC").map((k) => [k.kid, createPublicKey({ key: k, format: "jwk" })])) };
+}
+async function lineKey(kid: string): Promise<KeyObject | null> {
+  if (!jwks || Date.now() - jwks.at > 86400_000) await loadJwks();
+  // กุญแจใหม่ที่ยังไม่รู้จัก: ดึงใหม่ได้ไม่เกินนาทีละครั้ง
+  else if (!jwks.keys.has(kid) && Date.now() - jwks.at > 60_000) await loadJwks();
+  return jwks?.keys.get(kid) ?? null;
+}
+/** คืน userId ถ้าตรวจได้เอง · null = ให้ LINE ตรวจ */
+export async function verifyLineIdTokenLocal(idToken: string, clientId: string, now = Date.now()): Promise<string | null> {
+  const [h, p, sig] = idToken.split(".");
+  if (!h || !p || !sig) return null;
+  try {
+    const head = JSON.parse(Buffer.from(h, "base64url").toString()) as { alg?: string; kid?: string };
+    if (head.alg !== "ES256" || !head.kid) return null;
+    const key = await lineKey(head.kid);
+    if (!key) return null;
+    const ok = cryptoVerify("sha256", Buffer.from(`${h}.${p}`), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(sig, "base64url"));
+    if (!ok) return null;
+    const c = JSON.parse(Buffer.from(p, "base64url").toString()) as { iss?: string; aud?: string; exp?: number; sub?: string };
+    if (c.iss !== "https://access.line.me" || c.aud !== clientId || !c.sub || !c.exp || c.exp * 1000 < now) return null;
+    return c.sub;
+  } catch { return null; }
+}
+
+/** ตรวจ ID token ของ LIFF คืน userId (ตรวจเองก่อน ไม่ได้ค่อยถาม LINE) */
 export async function verifyLineIdToken(idToken: string): Promise<string> {
   const clientId = process.env.LINE_LOGIN_CHANNEL_ID?.trim();
   if (!clientId) throw new LabError("ยังไม่ได้ตั้งค่า LINE Login", 503);
+  const local = await verifyLineIdTokenLocal(idToken, clientId);
+  if (local) return local;
   const res = await fetch("https://api.line.me/oauth2/v2.1/verify", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },

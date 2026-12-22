@@ -110,6 +110,7 @@ const WORDS: Record<string, string> = {
   "มกราคม": "January", "กุมภาพันธ์": "February", "มีนาคม": "March", "เมษายน": "April", "พฤษภาคม": "May", "มิถุนายน": "June", "กรกฎาคม": "July", "สิงหาคม": "August", "กันยายน": "September", "ตุลาคม": "October", "พฤศจิกายน": "November", "ธันวาคม": "December",
   "ผลตรวจออกแล้ว": "Your results are ready.", "กรุณามาพบแพทย์": "Please see the doctor.", "แพทย์จะอธิบายผลและแนวทางดูแลให้ที่คลินิก ผลของครั้งนี้จะแสดงในสมุดหลังพบแพทย์": "The doctor will explain your results at the clinic. They will appear in your book after the visit.",
   "นัดพบแพทย์": "Book a doctor visit", "คำแนะนำจากคลินิก": "Advice from the clinic", "ขอนัดฉีดวัคซีน": "Book a vaccination", "ส่งคำขอแล้ว เจ้าหน้าที่จะติดต่อกลับ": "Request sent. Our staff will contact you.",
+  "อัปเดตไม่สำเร็จ ข้อมูลอาจไม่ล่าสุด": "Could not update. Data may be out of date.",
   // แต้มสุขภาพ
   "แต้มสุขภาพ": "Health points", "แต้ม": "points", "แต้มที่ใช้ได้": "Points available", "แต้ม · แลกส่วนลดที่คลินิก": "points · redeem for clinic discounts",
   "แต้มสุขภาพใช้ได้กับคนไข้ที่มีประวัติที่คลินิก ให้เจ้าหน้าที่ผูกสมุดกับประวัติก่อน": "Health points are for patients with a clinic record. Ask our staff to link your book to your record first.",
