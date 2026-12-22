@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import OpenAI from "openai";
-import { adjustForUnsupported, chatParams, parseJsonReply, unsupportedParam, type AiTask } from "./ai-params";
+import { adjustForUnsupported, chatParams, parseJsonReply, unsupportedParam, type AiTask, type ReasoningEffort } from "./ai-params";
 import { modelFor } from "./ai-models";
 import { recordLlmUsage } from "./llm-usage";
 import { supabaseAdmin } from "./supabase/admin";
@@ -53,6 +53,8 @@ export interface CallModelInput {
   model?: string;
   /** รูปแนบให้โมเดลอ่าน (เช่น สลิปโอนเงิน) ส่งเป็น data URL ไม่ต้องเปิดลิงก์สาธารณะ */
   images?: { data: Buffer; mime: string }[];
+  /** โมเดล reasoning เท่านั้น ไม่ระบุ = ตามงาน */
+  effort?: ReasoningEffort;
 }
 
 /**
@@ -67,7 +69,7 @@ const MAX_ATTEMPTS = 4;
 export async function callModel<T>(input: CallModelInput): Promise<T> {
   // งานแปลใช้โมเดลแปล (ว่าง = โมเดลหลัก) งานอื่นใช้โมเดลหลัก
   const model = input.model ?? await modelFor(input.task === "translate" ? "translate" : "draft");
-  let params = chatParams({ model, task: input.task, temperature: input.temperature });
+  let params = chatParams({ model, task: input.task, temperature: input.temperature, effort: input.effort });
   for (const p of learned.get(model) ?? []) params = adjustForUnsupported(params, p, input.task) ?? params;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     try {

@@ -5,6 +5,7 @@ import { thaiDateTime } from "@/lib/time-format";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { MAX_UPLOAD_BYTES, uploadStaffImage } from "@/lib/upload-client";
+import { notReusableReason, starCandidates, type Repeat } from "@/lib/example-quality";
 import { LabPricesPanel } from "./lab-prices-panel";
 
 interface Item { id: string; category: string; title: string; content: string; active: boolean; updated_at: string; source: string; review_status: string }
@@ -31,6 +32,7 @@ export function KnowledgeClient({ embedded = false }: { embedded?: boolean } = {
   const [imported, setImported] = useState<Example[]>([]);
   const [sync, setSync] = useState<SyncStatus | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [repeats, setRepeats] = useState<Repeat[]>([]);
 
   const load = useCallback(async () => {
     const [{ data: k }, { data: e }] = await Promise.all([
@@ -48,6 +50,11 @@ export function KnowledgeClient({ embedded = false }: { embedded?: boolean } = {
     setSync((s?.value as SyncStatus | undefined) ?? null);
   }, [sb]);
   useEffect(() => { load(); }, [load]);
+  // คำนวณเฉพาะตอนเปิดแท็บคำตอบ (ยังไม่รัน migration 095 = ไม่มีรายการแนะนำ)
+  useEffect(() => {
+    if (tab === "ex") sb.rpc("example_repeats").then(({ data }) => setRepeats((data ?? []) as Repeat[]));
+  }, [sb, tab]);
+  const candidates = useMemo(() => starCandidates(examples, repeats), [examples, repeats]);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -179,6 +186,12 @@ export function KnowledgeClient({ embedded = false }: { embedded?: boolean } = {
               <a className="btn ghost small" href="/api/examples/export?min_use=2" download>⬇ ส่งออกข้อมูลสำหรับเทรน (.jsonl)</a>
             </div>
           </div>
+          {!onlyImported && !q && candidates.length > 0 && (
+            <section className="star-picks" aria-label="แนะนำให้ตั้งเป็นมาตรฐาน">
+              <h3>แนะนำให้ตั้งเป็นมาตรฐาน ({candidates.length})</h3>
+              {candidates.map((x) => <ExampleRow key={x.id} x={x} asked={x.repeats} onChange={load} />)}
+            </section>
+          )}
           {ex.length === 0 && <div className="empty">ยังไม่มีคำตอบที่เรียนรู้ — ระบบจะเก็บอัตโนมัติทุกครั้งที่เจ้าหน้าที่ตอบ</div>}
           {ex.map((x) => (
             <ExampleRow key={x.id} x={x} onChange={load} />
@@ -261,15 +274,18 @@ function QuickMediaPanel() {
   );
 }
 
-function ExampleRow({ x, onChange }:{ x: Example; onChange: () => void }) {
+function ExampleRow({ x, asked, onChange }: { x: Example; asked?: number; onChange: () => void }) {
   const sb = useMemo(() => supabaseBrowser(), []);
   const [editing, setEditing] = useState(false);
   const [answer, setAnswer] = useState(x.answer);
+  const unused = x.starred ? null : notReusableReason(x);
   return (
     <div className={`card ex-item ${x.active ? "" : "off"}`}>
       <div className="row between">
         <div className="muted small">
           {x.starred && "⭐ คำตอบมาตรฐาน · "}ถูกเลือกใช้ {x.use_count} ครั้ง · {dateTh(x.created_at)}
+          {asked ? <> <span className="chip">ลูกค้าถามคล้ายกัน {asked} ครั้ง</span></> : null}
+          {unused && <> <span className="chip orange">AI ไม่ใช้: {unused}</span></>}
         </div>
         <div className="row">
           <button className="btn ghost small" onClick={async () => {

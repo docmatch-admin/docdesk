@@ -147,10 +147,10 @@ export const LONG_ANSWER_MAX_CONFIDENCE = 0.74;
 const normalizeText = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /** คำตอบยาวเกินกำหนด: ลดความมั่นใจ ยกเว้นคำตอบดาวที่เจ้าหน้าที่ตั้งใจเขียนไว้แล้ว */
-export function applyLengthGuard<T extends { text: string; confidence: number; note?: string }>(option: T, starredAnswers: string[] = []): T {
-  if ([...option.text].length <= MAX_ANSWER_CHARS) return option;
+export function applyLengthGuard<T extends { text: string; confidence: number; note?: string }>(option: T, starredAnswers: string[] = [], maxChars = MAX_ANSWER_CHARS): T {
+  if ([...option.text].length <= maxChars) return option;
   if (starredAnswers.some((a) => normalizeText(a) === normalizeText(option.text))) return option;
-  const warning = `คำตอบยาวเกิน ${MAX_ANSWER_CHARS} ตัวอักษร`;
+  const warning = `คำตอบยาวเกิน ${maxChars} ตัวอักษร`;
   return {
     ...option,
     confidence: Math.max(0, Math.min(option.confidence - LONG_ANSWER_PENALTY, LONG_ANSWER_MAX_CONFIDENCE)),

@@ -34,7 +34,11 @@ export async function markConversationSensitive(conversationId: string, reason: 
 
   const { data: msgs } = await db.from("messages").select("id").eq("conversation_id", conversationId);
   const ids = ((msgs ?? []) as { id: string }[]).map((m) => m.id);
-  if (ids.length) await db.from("reply_examples").delete().in("source_message_id", ids);
+  if (ids.length) {
+    await db.from("reply_examples").delete().in("source_message_id", ids);
+    const { error: readingErr } = await db.from("message_image_readings").delete().in("message_id", ids);
+    if (readingErr) console.error("delete image readings (migration 095?)", readingErr.message);
+  }
 
   if (assignee) {
     const { data: staff } = await db.from("staff").select("role, can_view_sensitive").eq("id", assignee).maybeSingle();

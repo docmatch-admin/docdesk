@@ -188,6 +188,9 @@ export async function purgeExpiredMedia(now = Date.now()) {
   await db.from("messages")
     .update({ media_path: null, media_preview_path: null, media_deleted_at: new Date(now).toISOString() })
     .in("id", rows.map((r) => r.id));
+  // รูปหมดอายุ ข้อความที่ AI อ่านจากรูปต้องหมดตาม (ยังไม่รัน migration 095 = ข้าม)
+  const { error: readingErr } = await db.from("message_image_readings").delete().in("message_id", rows.map((r) => r.id));
+  if (readingErr) console.error("delete image readings (migration 095?)", readingErr.message);
   return rows.length;
 }
 

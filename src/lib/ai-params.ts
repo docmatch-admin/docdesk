@@ -26,7 +26,7 @@ export interface ChatParamsInput {
   model: string;
   task: AiTask;
   temperature?: number;
-  /** บังคับ effort ใช้ตอนลองใหม่หลังโมเดลไม่รับ "minimal" */
+  /** บังคับ effort เช่น คำถามซับซ้อนให้คิดมากขึ้น (ไม่ระบุ = ตามงาน) */
   effort?: ReasoningEffort;
 }
 

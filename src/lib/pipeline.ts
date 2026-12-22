@@ -23,6 +23,7 @@ import { buildOutMediaUrl } from "./media-url";
 import { CHAT_BUCKET, consumeUploadAny, downloadFile, loadRetentionDays, QUICK_BUCKET, removeFiles, storeImage, type StoredFile, type StoredMedia } from "./media-store";
 import { FILE_LINK_DAYS, formatFileSize, MAX_FILE_BYTES } from "./files";
 import { MAX_IMAGE_BYTES } from "./media";
+import { notReusableReason } from "./example-quality";
 import { AUTO_SEND_MIN_CONFIDENCE, generateSuggestions, pendingCustomerText } from "./suggest";
 import { supabaseAdmin } from "./supabase/admin";
 import { fromThai, toThai } from "./translate";
@@ -794,6 +795,8 @@ async function learnFromStaffReply(input: ReplyInput, messageId: string | null) 
   const q = scrubPII(await maskForLearning(input.conversationId, question)).trim();
   const a = scrubPII(await maskForLearning(input.conversationId, input.textTh)).trim();
   if (q.length < 3 || a.length < 4) return;
+  // คำตอบเฉพาะคนหรือตอบรับสั้นๆ ไม่ช่วยลูกค้าคนอื่น เก็บไว้ทำให้ AI สับสน
+  if (notReusableReason({ question: q, answer: a })) return;
 
   const embedding = await embed(q);
   await db.from("reply_examples").insert({

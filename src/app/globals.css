@@ -2931,3 +2931,18 @@ body > .rl-print { display: none; }
 .lab-chip-hold { margin-left: 6px; }
 .lab-drawer-box.bad { border-color: var(--danger-border); background: var(--danger-soft); }
 .lab-drawer-box.bad b { color: var(--danger-ink); }
+
+/* ฐานข้อมูล & คำตอบ: คำตอบที่แนะนำให้ติดดาว และหน้าทดสอบคำตอบ AI */
+.star-picks { margin: 16px 0 24px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
+.star-picks h3 { margin: 0; }
+.review { display: flex; flex-direction: column; gap: 16px; }
+.review-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.review-item { display: flex; flex-direction: column; gap: 16px; }
+.review-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.review-cols .pre { overflow-wrap: anywhere; }
+.review-votes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 760px) {
+  .review-cols { grid-template-columns: minmax(0, 1fr); }
+  .review-votes { gap: 8px; }
+  .review-votes .btn { padding: 0 4px; }
+}
