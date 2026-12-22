@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { ProviderSelect } from "./provider-select";
 import type { ProviderOption } from "@/lib/providers";
 import {
-  addDays, bangkokToday, daysBetween, DEFAULT_CLINIC_HOURS, DEFAULT_SLOT_ID, defaultSeriesLabel, isClosedDate, isWithinOpenHours, nextOpenDate, offsetForExactDays,
+  addDays, bangkokToday, daysBetween, DEFAULT_CLINIC_HOURS, DEFAULT_SLOT_ID, defaultSeriesLabel, instructionsForPurpose, isClosedDate, isWithinOpenHours, nextOpenDate, offsetForExactDays,
   offsetFromDays, pastDate, planFromTemplate, relativeDate, bookableSlotsForDate, thaiMediumDate, withAllDay,
   type Appointment, type ClinicSchedule, type DateUnit, type SeriesFrom, type TimeMode,
 } from "@/lib/appointment-rules";
@@ -271,7 +271,7 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
   const set = (patch: Partial<AppointmentDraft>) => setForm((f) => ({ ...f, ...patch }));
   const creating = !appointmentId;
   // ช่องที่พยาบาลแก้เองแล้ว ห้ามเติมทับเมื่อข้อมูลจาก iService มาถึงทีหลัง
-  const touched = useRef({ patient_name: false, phone: false });
+  const touched = useRef({ patient_name: false, phone: false, instructions: false });
   const [phoneNote, setPhoneNote] = useState<{ hn: string; text: string; kind: "iservice" | "patients" | "none" | "loading" } | null>(null);
   const [hisNameNow, setHisNameNow] = useState(hisName ?? "");
 
@@ -379,10 +379,23 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
   const [otherOpen, setOtherOpen] = useState(isOther);
   useEffect(() => { if (isOther) setOtherOpen(true); }, [isOther]);
 
+  // เหตุผลที่ไม่ได้กดจากปุ่ม (คำขอจองจากเว็บ / AI รับนัด / พิมพ์เอง): เติมการปฏิบัติตัวจาก preset ที่ชื่อตรงในข้อความ
+  // เติมเฉพาะนัดใหม่ และไม่ทับข้อความที่เจ้าหน้าที่พิมพ์หรือลบเอง
+  const autoInstructions = useRef("");
+  useEffect(() => {
+    if (!creating || !data || touched.current.instructions || (form.purpose_id && form.purpose_id !== otherPreset?.id)) return;
+    const next = instructionsForPurpose(form.purpose_text, mainPresets) || (form.purpose_id ? otherPreset?.reminder_extra_text ?? "" : "");
+    setForm((f) => {
+      if (f.instructions.trim() && f.instructions !== autoInstructions.current) return f;
+      autoInstructions.current = next;
+      return f.instructions === next ? f : { ...f, instructions: next };
+    });
+  }, [data, form.purpose_text, form.purpose_id]);
+
   function pickPurpose(p: PurposePreset | null) {
     const previous = presets.find((x) => x.id === form.purpose_id);
     // การปฏิบัติตัวที่ยังเป็นค่าของ preset เดิม (หรือว่าง) เปลี่ยนตาม preset ใหม่ ถ้าแก้เองแล้วไม่ทับ
-    const instructionsUntouched = !form.instructions.trim() || form.instructions === (previous?.reminder_extra_text ?? "");
+    const instructionsUntouched = !form.instructions.trim() || form.instructions === (previous?.reminder_extra_text ?? "") || (!touched.current.instructions && form.instructions === autoInstructions.current);
     const fill = (x: PurposePreset | undefined) => (instructionsUntouched ? { instructions: x?.reminder_extra_text ?? "" } : {});
     if (!p || p === otherPreset) {
       setOtherOpen(true);
@@ -674,7 +687,7 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
 
       <div className="appt-grid">
         <label className="span4">การปฏิบัติตัว (ส่งในข้อความนัดและพิมพ์บนใบนัด)
-          <textarea rows={2} value={form.instructions} onChange={(e) => set({ instructions: e.target.value })} placeholder="เช่น งดน้ำงดอาหาร 8–12 ชม." />
+          <textarea rows={2} value={form.instructions} onChange={(e) => { touched.current.instructions = true; set({ instructions: e.target.value }); }} placeholder="เช่น งดน้ำงดอาหาร 8–12 ชม." />
         </label>
         <div className="span2 appt-field">
           <span className="appt-field-label">ผู้นัด</span>

@@ -2083,3 +2083,16 @@ test("การ์ดใบนัดขึ้นชื่อเป็น คุ�
     assert.doesNotMatch(flex, /คุณ(น\.ส\.|นาง|นาย)/);
   }
 });
+
+test("เหตุผลนัดจากคำขอจอง/พิมพ์เอง ได้การปฏิบัติตัวของ preset ที่ชื่ออยู่ในข้อความ", () => {
+  const fast = "งดน้ำงดอาหาร 8–12 ชม. (ดื่มน้ำเปล่าได้)";
+  const presets = [
+    { name: "เจาะเลือด", reminder_extra_text: "งดอาหาร" }, { name: "ตรวจสุขภาพ", reminder_extra_text: fast },
+    { name: "ทำแผล", reminder_extra_text: null }, { name: "ตรวจ", reminder_extra_text: "สั้นกว่า" },
+  ];
+  assert.equal(rules.instructionsForPurpose("แพ็กเกจตรวจสุขภาพ ชุดใหญ่ (ผู้ชาย) + EKG", presets), fast);
+  assert.equal(rules.instructionsForPurpose("ตรวจ สุขภาพ", presets), fast);
+  assert.equal(rules.instructionsForPurpose("ตรวจคลื่นไฟฟ้าหัวใจ (EKG)", presets.slice(0, 3)), "", "EKG อย่างเดียวไม่ต้องงดอาหาร");
+  assert.equal(rules.instructionsForPurpose("ทำแผล", presets), "");
+  assert.equal(rules.instructionsForPurpose("", presets), "");
+});

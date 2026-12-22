@@ -1080,3 +1080,20 @@ export function pickExactNameMatches(
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// การปฏิบัติตัวของเหตุผลนัดที่พิมพ์เอง / มาจากคำขอจอง
+// ---------------------------------------------------------------------------
+/**
+ * เหตุผลนัดที่ไม่ได้กดเลือกจากปุ่ม (คำขอจองจากเว็บ, นัดที่ AI รับไว้, พิมพ์เอง) → การปฏิบัติตัวของ preset ที่ชื่ออยู่ในข้อความนั้น
+ * เช่น "แพ็กเกจตรวจสุขภาพ ชุดใหญ่ (ผู้ชาย) + EKG" ใช้ของ preset "ตรวจสุขภาพ" · ตรงหลายตัวใช้ชื่อที่ยาวสุด
+ */
+export function instructionsForPurpose(text: string, presets: { name: string; reminder_extra_text: string | null }[]): string {
+  const norm = (v: string) => v.toLowerCase().replace(/\s+/g, "");
+  const purpose = norm(text);
+  if (!purpose) return "";
+  const best = presets
+    .filter((p) => norm(p.name).length >= 3 && !!p.reminder_extra_text?.trim() && purpose.includes(norm(p.name)))
+    .sort((a, b) => norm(b.name).length - norm(a.name).length)[0];
+  return best?.reminder_extra_text?.trim() ?? "";
+}
