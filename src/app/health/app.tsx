@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import s from "./health.module.css";
 import { toEnglish, usageToEnglish, type HealthLang } from "@/lib/health-i18n";
+import { PointsScreen, type PointsCode, type PointsData } from "./points";
 import { Btn, CHead, Card, Chart, Icon, Level, LEVEL_COLOR, Logo, Nav, Seg, Status, Switch, Tile, Top, type NavTab, type Tone } from "./ui";
 import { mealText, normalizeDrugName, shortHn, thLongDate, thMonthYear, thShortDate, SLOT_PRESETS } from "@/lib/health-book-rules";
 
@@ -21,6 +22,7 @@ interface Home {
   people: Person[]; prefs: Prefs; active: Person | null; body?: { heightCm: number | null; estimate: number | null }; isNew: boolean; today?: string; clock?: string; slots?: Slot[]; takenCount?: number; doseCount?: number;
   hasMeds?: boolean; bp?: Vital | null; sugar?: Vital | null; vaccine?: { name: string; doseNo: number; due: string } | null;
   lab?: { id: string; date: string; isNew: boolean; watch: number; watchLevel?: LabLevel } | null; appt?: { date: string; time: string; purpose: string } | null;
+  points?: { balance: number; expires: string; soon: boolean } | null;
 }
 interface ApptView { id: string; who: string; hn: string | null; purpose: string; date: string; time: string; instructions: string | null; status: "scheduled" | "confirmed" | "reschedule_requested"; request: { date: string; time: string } | null }
 interface BookReq { id: string; who: string; purpose: string; date: string; time: string }
@@ -90,8 +92,8 @@ const fromLocalInput = (v: string) => new Date(`${v}:00+07:00`).toISOString();
 // ---------------------------------------------------------------------------
 type Screen =
   | { n: "home" } | { n: "homeEdit" } | { n: "meds" } | { n: "medAdd" } | { n: "vitals"; kind: "bp" | "sugar" } | { n: "history" }
-  | { n: "visit"; vn: string } | { n: "lab"; id: string } | { n: "vaccines" } | { n: "vaccineAdd" } | { n: "me" } | { n: "familyAdd" } | { n: "appts" } | { n: "labs" } | { n: "trend"; name: string; unit: string };
-const TAB_OF: Record<Screen["n"], NavTab | "none" | null> = { trend: "history", appts: "none", labs: "history", home: "home", homeEdit: null, meds: "meds", medAdd: null, vitals: "vitals", history: "history", visit: "history", lab: "history", vaccines: "history", vaccineAdd: null, me: "me", familyAdd: null };
+  | { n: "visit"; vn: string } | { n: "lab"; id: string } | { n: "vaccines" } | { n: "vaccineAdd" } | { n: "me" } | { n: "familyAdd" } | { n: "appts" } | { n: "labs" } | { n: "trend"; name: string; unit: string } | { n: "points" };
+const TAB_OF: Record<Screen["n"], NavTab | "none" | null> = { trend: "history", points: "me", appts: "none", labs: "history", home: "home", homeEdit: null, meds: "meds", medAdd: null, vitals: "vitals", history: "history", visit: "history", lab: "history", vaccines: "history", vaccineAdd: null, me: "me", familyAdd: null };
 
 const TEXT_ATTRS = ["aria-label", "placeholder", "title", "alt"] as const;
 /** แปลข้อความและ attribute ใต้ root เป็นอังกฤษ ตามที่ React วาดและอัปเดต (ภาษาไทยเดิมอยู่ในโค้ด) */
@@ -177,7 +179,7 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
     // ?s= ตรง หรือมาจาก LIFF (liff.state="?s=appts") ก่อน SDK พาไปหน้าจริง
     const sp = new URLSearchParams(location.search);
     const q = sp.get("s") ?? new URLSearchParams((sp.get("liff.state") ?? "").replace(/^[^?]*\?/, "")).get("s");
-    const startAt: Screen | null = q === "meds" ? { n: "meds" } : q === "bp" ? { n: "vitals", kind: "bp" } : q === "sugar" ? { n: "vitals", kind: "sugar" } : q === "history" ? { n: "history" } : q === "me" ? { n: "me" } : q === "appts" ? { n: "appts" } : q === "labs" ? { n: "labs" } : q === "vaccines" ? { n: "vaccines" } : null;
+    const startAt: Screen | null = q === "meds" ? { n: "meds" } : q === "bp" ? { n: "vitals", kind: "bp" } : q === "sugar" ? { n: "vitals", kind: "sugar" } : q === "history" ? { n: "history" } : q === "me" ? { n: "me" } : q === "appts" ? { n: "appts" } : q === "labs" ? { n: "labs" } : q === "vaccines" ? { n: "vaccines" } : q === "points" ? { n: "points" } : null;
     (async () => {
       try {
         if (!demo) {
@@ -248,6 +250,7 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
     case "vaccines": body = <VaccinesScreen key={subject} ctx={ctx} />; break;
     case "vaccineAdd": body = <VaccineAdd ctx={ctx} />; break;
     case "me": body = <MeScreen ctx={ctx} />; break;
+    case "points": body = <PointsLoad key={subject} ctx={ctx} />; break;
     case "familyAdd": body = <FamilyAdd ctx={ctx} />; break;
     case "appts": body = <ApptsScreen ctx={ctx} />; break;
     case "labs": body = <HistoryScreen key={subject + "lab"} ctx={ctx} initialKind="lab" />; break;
@@ -393,7 +396,12 @@ function HomeHead({ ctx }: { ctx: Ctx }) {
   return (
     <header className={s.head}>
       <Logo />
+      <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+      {ctx.home.points ? <button type="button" className={s.ptsChip} aria-label={`แต้มสุขภาพ ${ctx.home.points.balance} แต้ม`} onClick={() => ctx.push({ n: "points" })}>
+        <Icon n="star" size={18} color="var(--pts)" w={2.2} /><b>{ctx.home.points.balance.toLocaleString("en-US")}</b>{ctx.home.points.soon && ctx.home.points.balance > 0 ? <i aria-hidden="true" /> : null}
+      </button> : null}
       <button type="button" aria-label="การเตือนกินยา" className={`${s.iconBtn} ${s.edge}`} onClick={() => ctx.push({ n: "meds" })}><Icon n="bell" size={24} w={1.8} /></button>
+      </span>
     </header>
   );
 }
@@ -1243,6 +1251,9 @@ function MeScreen({ ctx }: { ctx: Ctx }) {
           <AddFamilyRow onClick={() => ctx.push({ n: "familyAdd" })} />
         </div>
       </Card>
+      {ctx.home.points ? <Card flat>
+        <button type="button" className={s.rowlink} style={{ minHeight: 56 }} onClick={() => ctx.push({ n: "points" })}><span className={s.grow}><b>แต้มสุขภาพ</b><small>{ctx.home.points.balance.toLocaleString("en-US")} แต้ม · แลกส่วนลดที่คลินิก</small></span><Icon n="chev" color="var(--q)" /></button>
+      </Card> : null}
       <div className={`${s.label} ${s.labelTight}`}>การตั้งค่า</div>
       <Card flat mt8>
         <div className={s.rows}>
@@ -1581,6 +1592,17 @@ function TrendChart({ points, refText, today }: { points: TrendData["points"]; r
         );
       })}
     </svg>
+  );
+}
+
+function PointsLoad({ ctx }: { ctx: Ctx }) {
+  const [d, setD, err] = useLoad(() => ctx.api<PointsData>("points", { subject: ctx.subject }), [ctx.subject]);
+  const reload = async () => { setD(await ctx.api<PointsData>("points", { subject: ctx.subject })); void ctx.loadHome(); };
+  if (!d) return <><Top title="แต้มสุขภาพ" onBack={ctx.back} /><Loading err={err} /></>;
+  return (
+    <PointsScreen d={d} today={ctx.home.today ?? ""} onBack={ctx.back}
+      onRedeem={async (r) => { try { const c = await ctx.api<PointsCode>("redeem", { subject: ctx.subject, rewardId: r.id }); await reload(); return c; } catch (e) { ctx.fail(e); return null; } }}
+      onCancel={async (code) => { try { await ctx.api("redeemCancel", { subject: ctx.subject, code }); await reload(); ctx.flash("ยกเลิกแล้ว คืนแต้มให้แล้ว"); } catch (e) { ctx.fail(e); } }} />
   );
 }
 

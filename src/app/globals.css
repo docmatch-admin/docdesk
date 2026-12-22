@@ -2729,6 +2729,13 @@ button.lab-card { cursor: pointer; }
 .hb-list .lab-table .hb-drugs { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hb-settings .set-group2-head ~ * { margin-top: 12px; }
 .hb-settings .hb-rows + .hb-actions { margin-top: 4px; }
+/* แต้มสุขภาพ: ช่องตัวเลขกว้างเท่ากันทุกแถว */
+.hb-pts-in { width: 104px; flex: none; }
+.hb-pts-in input { text-align: right; }
+.hb-rows > .hb-reward { align-items: flex-end; }
+.hb-reward > .small { height: 40px; display: flex; align-items: center; gap: 6px; }
+.hb-reward > .icon-btn { margin-bottom: 4px; }
+@media (max-width: 640px) { .hb-rows > .hb-reward { flex-wrap: wrap; } .hb-reward > .grow { flex-basis: 100%; } }
 .hb-mhead, .hb-narrow { display: none; }
 .hb-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .hb-who .hb-line-av { width: 28px; height: 28px; font-size: 13px; }

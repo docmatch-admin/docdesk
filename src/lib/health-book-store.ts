@@ -11,6 +11,7 @@ import {
 import { clinicVaccineRows, mergeVaccines, numberDoses, vaccineGroupOf } from "./vaccine-series";
 import { homeTrends, labTrend, patientLabValues, watchCount } from "./lab-values-store";
 import { labAdvice } from "./lab-advice";
+import { pointsBalance, pointsView, redeemPoints, cancelCode as cancelPointsCode, PointsError } from "./health-points";
 import { LiffAppointmentError, liffConfirmAppointment, liffRequestReschedule, liffRescheduleOptions, loadClinicSchedule } from "./appointment-store";
 import { addDays, rescheduleDays, slotsForDate, type ClinicSchedule } from "./appointment-rules";
 import { thaiDate, thaiWeekday } from "./booking-rules";
@@ -281,8 +282,9 @@ export async function homeData(userId: string, subject?: unknown, now = Date.now
   // นัดของคนที่กำลังดู: HN ตรงกัน หรือนัดที่ยังไม่มี HN ที่ส่งถึงแชทของบัญชีนี้ (เฉพาะตอนดูของตัวเอง)
   const nextAppt = appts.find((a) => (want.hn ? a.hn === want.hn : true) || (!a.hn && want.self)) ?? null;
   const slots = daySlots(meds, logs, day, clock);
-  const vaccines = await withSeries(((vax ?? []) as Parameters<typeof viewVax>[0][]).map(viewVax), want.hn);
+  const [vaccines, points] = await Promise.all([withSeries(((vax ?? []) as Parameters<typeof viewVax>[0][]).map(viewVax), want.hn), pointsBalance(want.subject, now).catch(() => null)]);
   return {
+    points,
     people, prefs, active: want, isNew: false, today: day, clock, body: await bodyOf(want.subject, want.hn), trends: want.hn ? await homeTrends(want.hn).catch(() => []) : [],
     slots, takenCount: slots.reduce((n, s) => n + s.items.filter((i) => i.taken).length, 0), doseCount: slots.reduce((n, s) => n + s.items.length, 0),
     hasMeds: (everMeds ?? 0) > 0,
@@ -890,4 +892,23 @@ export async function labAdviceRequest(userId: string, subject: unknown, id: unk
   await db.from("messages").insert({ conversation_id: cid, direction: "in", sender_type: "system", language: "th", external_id: null, body });
   await db.from("conversations").update({ last_message_at: at, last_message_preview: body.slice(0, 120) }).eq("id", cid);
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// แต้มสุขภาพ (คนไข้ที่มี HN)
+// ---------------------------------------------------------------------------
+const pointsErr = (e: unknown): never => { if (e instanceof PointsError) throw new HbError(e.message, e.status); throw e; };
+export async function pointsData(userId: string, subject: unknown, now = Date.now()) {
+  const p = await personFor(userId, subject);
+  return pointsView(p.subject, now).catch(pointsErr);
+}
+export async function redeemReward(userId: string, b: Record<string, unknown>, now = Date.now()) {
+  const p = await personFor(userId, b.subject);
+  return redeemPoints(p.subject, b.rewardId, now).catch(pointsErr);
+}
+export async function cancelRedeem(userId: string, b: Record<string, unknown>) {
+  const p = await personFor(userId, b.subject);
+  const view = await pointsView(p.subject);
+  if (!view.codes.some((c) => c.code === b.code)) throw new HbError("ไม่พบรหัสนี้", 404);
+  return cancelPointsCode(b.code).catch(pointsErr);
 }

@@ -19,7 +19,7 @@ function fragments(file) {
 
 test("ข้อความไทยในหน้าคนไข้แปลครบ", () => {
   const missing = [];
-  for (const f of ["src/app/health/app.tsx", "src/app/health/ui.tsx"]) {
+  for (const f of ["src/app/health/app.tsx", "src/app/health/ui.tsx", "src/app/health/points.tsx"]) {
     for (const t of fragments(f)) {
       if (/[ก-๙]/.test(toEnglish(t))) missing.push(`${f.split("/").pop()}: ${t}`);
     }

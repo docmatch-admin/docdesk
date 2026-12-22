@@ -1,5 +1,6 @@
 /** ข้อมูลตัวอย่างของหน้า /health?demo=1 (ใช้ตอนพัฒนาเท่านั้น ไม่มีใน production) */
 import { usageText } from "@/lib/health-book-staff-rules";
+import type { PointsData } from "./points";
 import { bpLevel, daySlots, levelLabel, normalizeDrugName, sugarLevel, type LogLite, type MedLite } from "@/lib/health-book-rules";
 
 const TZ = "Asia/Bangkok";
@@ -73,6 +74,38 @@ const vaxData = (sub: string) => {
   return { subject: sub, today: today(), next: nx ? { name: nx.name.replace(/ \(.*\)/, ""), doseNo: nx.doseNo + 1, due: nx.nextDue! } : null, groups: [...g].map(([name, doses]) => ({ name, doses })) };
 };
 
+/** ข้อมูลจำลองสำหรับดูหน้าตา */
+const DEMO_POINTS: PointsData = {
+  eligible: true, started: true, startOn: "2026-01-01",
+  how: [
+    { group: "คุมโรคได้ดี", items: [{ what: "ความดันที่คลินิกอยู่ในเกณฑ์", when: "เดือนละครั้ง", pts: 30 }, { what: "ค่าน้ำตาลสะสม (HbA1c) อยู่ในเกณฑ์", when: "ทุก 3 เดือน", pts: 80 }] },
+    { group: "มาตามนัด", items: [{ what: "มาตรงวันนัด", when: "เดือนละไม่เกิน 2 ครั้ง", pts: 10 }] },
+  ],
+  codes: [],
+  balance: 240,
+  expires: "2026-12-31",
+  log: [
+    { date: "2026-12-18", pts: 30, what: "ความดันที่คลินิกอยู่ในเกณฑ์", note: "128/78" },
+    { date: "2026-12-18", pts: 10, what: "มาตรงวันนัด" },
+    { date: "2026-12-14", pts: 3, what: "บันทึกความดัน 4 วันในสัปดาห์" },
+    { date: "2026-12-02", pts: 80, what: "ค่าน้ำตาลสะสมอยู่ในเกณฑ์", note: "6.6%" },
+    { date: "2026-12-02", pts: 10, what: "ตรวจค่าน้ำตาลสะสม" },
+    { date: "2026-11-20", pts: -300, what: "แลกส่วนลดตรวจสุขภาพชุดเล็ก" },
+    { date: "2026-11-18", pts: 30, what: "ความดันที่คลินิกอยู่ในเกณฑ์", note: "132/80" },
+    { date: "2026-11-18", pts: 10, what: "ฉีดวัคซีนไข้หวัดใหญ่" },
+  ],
+  rewards: [
+    { id: "flu", name: "วัคซีนไข้หวัดใหญ่", off: 20, cost: 60 },
+    { id: "lab", name: "ตรวจแล็บ 1 รายการ", off: 20, cost: 60 },
+    { id: "ekg", name: "ตรวจคลื่นไฟฟ้าหัวใจ", off: 40, cost: 120 },
+    { id: "pcv", name: "วัคซีนปอดอักเสบ", off: 60, cost: 180 },
+    { id: "chkM", name: "ตรวจสุขภาพชุดใหญ่ชาย", off: 80, cost: 240 },
+    { id: "chkS", name: "ตรวจสุขภาพชุดเล็ก", off: 100, cost: 300 },
+    { id: "chkF", name: "ตรวจสุขภาพชุดใหญ่หญิง", off: 100, cost: 300 },
+  ],
+};
+const pts: PointsData = structuredClone(DEMO_POINTS);
+
 export async function demoApi(action: string, b: Record<string, unknown>): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 120));
   const sub = (typeof b.subject === "string" ? b.subject : prefs.activeSubject) as string;
@@ -82,7 +115,7 @@ export async function demoApi(action: string, b: Record<string, unknown>): Promi
       const sl = slotsOf(active.subject);
       const last = (k: "bp" | "sugar") => { const r = vitals.filter((v) => v.subject === active.subject && v.kind === k).sort((a, c) => c.measured_at.localeCompare(a.measured_at))[0]; return r ? view(r) : null; };
       const vd = vaxData(active.subject);
-      return { people, prefs, active, isNew: false, today: today(), clock: clock(), slots: sl, takenCount: 0, doseCount: 0, hasMeds: medsOf(active.subject).length > 0, bp: last("bp"), sugar: last("sugar"), vaccine: vd.next, lab: active.hn ? { id: "lab1", date: add(T, -1), isNew: true, watch: 0 } : null, appt: active.subject === people[0].subject ? { date: add(T, 9), time: "09:00–10:00", purpose: "ฟังผลเลือด" } : null };
+      return { people, prefs, active, isNew: false, today: today(), clock: clock(), slots: sl, takenCount: 0, doseCount: 0, hasMeds: medsOf(active.subject).length > 0, bp: last("bp"), sugar: last("sugar"), vaccine: vd.next, lab: active.hn ? { id: "lab1", date: add(T, -1), isNew: true, watch: 0 } : null, appt: active.subject === people[0].subject ? { date: add(T, 9), time: "09:00–10:00", purpose: "ฟังผลเลือด" } : null, points: active.hn ? { balance: pts.balance, expires: pts.expires, soon: today().slice(5, 7) === "12" } : null };
     }
     case "prefs": prefs = { ...prefs, ...Object.fromEntries(Object.entries(b).filter(([k]) => ["homeCards", "textSize", "theme", "reminders", "activeSubject", "lang"].includes(k))) } as typeof prefs; return prefs;
     case "meds": return medsData(sub);
@@ -123,6 +156,19 @@ export async function demoApi(action: string, b: Record<string, unknown>): Promi
         { tone: "good", text: "ไม่พบเชื้อซิฟิลิส", en: "No syphilis found." },
       ] }) };
     case "labAdvice": return { ok: true };
+    case "points": return { ...pts, expires: `${today().slice(0, 4)}-12-31`, eligible: !!people.find((p) => p.subject === sub)?.hn };
+    case "redeem": {
+      const r = pts.rewards.find((x) => x.id === b.rewardId);
+      if (!r || pts.balance < r.cost) throw new Error("แต้มไม่พอ");
+      const c = { code: "HW4K7Q".slice(0, 2) + Math.random().toString(36).slice(2, 6).toUpperCase().replace(/[01OI]/g, "7"), name: r.name, off: r.off, cost: r.cost, expires: add(T, 30) };
+      pts.balance -= r.cost; pts.log.unshift({ date: today(), pts: -r.cost, what: `แลกส่วนลด${r.name}` }); pts.codes = [c, ...(pts.codes ?? [])];
+      return c;
+    }
+    case "redeemCancel": {
+      const c = (pts.codes ?? []).find((x) => x.code === b.code);
+      if (c) { pts.balance += c.cost; pts.codes = (pts.codes ?? []).filter((x) => x !== c); pts.log = pts.log.filter((l) => l.what !== `แลกส่วนลด${c.name}` || l.pts !== -c.cost); }
+      return { ok: true };
+    }
     case "appts": return { today: today(), multi: true, appointments: appts, requests: bookReqs };
     case "apptConfirm": { const a = appts.find((x) => x.id === b.id); if (a) a.status = "confirmed"; return { today: today(), multi: true, appointments: appts }; }
     case "apptOptions": return { appointmentId: b.id, days: [1, 2, 3, 5, 6, 7, 8, 10, 12].map((n) => ({ date: add(T, n), slots: [{ id: "morning", label: "ช่วงเช้า", start: "08:00", end: "12:00" }, { id: "afternoon", label: "ช่วงบ่าย", start: "13:00", end: "18:00" }] })) };

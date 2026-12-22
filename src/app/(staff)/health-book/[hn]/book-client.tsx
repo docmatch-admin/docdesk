@@ -10,6 +10,7 @@ import {
   thDateFull, thDateShort, TIME_PRESETS, usageText, whenShort, type Plan as RxPlan,
 } from "@/lib/health-book-staff-rules";
 import { LabValuesModal } from "./lab-values-modal";
+import { PointsCard } from "./points-card";
 import { LabelDrawer, type LabelSource } from "./label-drawer";
 import { VisitHistoryBlock } from "../../inbox/visit-history";
 import type { BookMed, BookVaccine, BookVisit, BookVisitVax, BookVital, PatientBook, VisitDrugLine } from "@/lib/health-book-staff";
@@ -134,6 +135,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
           </div>
           <div className="hb-col">
             <VitalsCard vitals={book.vitals} t={book.thresholds} today={today} adherencePct={book.adherence.pct} missed={book.adherence.missed} />
+            <PointsCard hn={hn} flash={flash} />
             <section className="card hb-card">
               <header><h3>วัคซีน</h3><button type="button" className="link-btn" onClick={() => { setErr(null); setModal({ kind: "vaccine", v: null, name: "", doseNo: "1", doseTotal: "", givenOn: today, nextDue: "" }); }}>+ เพิ่ม</button></header>
               {!book.vaccines.length ? <div className="muted small hb-empty">ยังไม่มีวัคซีนในสมุด</div> : (

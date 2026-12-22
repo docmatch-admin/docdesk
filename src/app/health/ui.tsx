@@ -22,6 +22,8 @@ const ICON: Record<string, ReactNode> = {
   cal: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>,
   steth: <><path d="M6 3v6a5 5 0 0010 0V3" /><path d="M11 14v2a5 5 0 0010 0v-1" /><circle cx="21" cy="13" r="2" /></>,
   sliders: <><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></>,
+  gift: <><rect x="3" y="8" width="18" height="13" rx="2" /><path d="M3 12h18M12 8v13" /><path d="M12 8c-1.5-3-5-4-6-2s2 2 6 2zM12 8c1.5-3 5-4 6-2s-2 2-6 2z" /></>,
+  star: <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" />,
   grip: <><circle cx="9" cy="6" r="1" /><circle cx="15" cy="6" r="1" /><circle cx="9" cy="12" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="9" cy="18" r="1" /><circle cx="15" cy="18" r="1" /></>,
 };
 export type IconName = keyof typeof ICON;
@@ -37,7 +39,7 @@ export function Icon({ n, size = 20, color = "currentColor", w = 2 }: { n: strin
 /** สีประจำเรื่อง */
 export const TONE = {
   med: ["var(--med)", "var(--medT)"], bp: ["var(--bp)", "var(--bpT)"], sugar: ["var(--sug)", "var(--sugT)"],
-  vac: ["var(--vac)", "var(--vacT)"], lab: ["var(--lab)", "var(--labT)"], clinic: ["var(--lk)", "var(--al)"],
+  vac: ["var(--vac)", "var(--vacT)"], lab: ["var(--lab)", "var(--labT)"], clinic: ["var(--lk)", "var(--al)"], pts: ["var(--pts)", "var(--ptsT)"],
 } as const;
 export type Tone = keyof typeof TONE;
 

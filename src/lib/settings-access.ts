@@ -16,7 +16,7 @@ export type SettingsArea =
   // นัดหมาย
   | "apptContact" | "apptMessaging" | "apptTemplate" | "purposes" | "providers" | "clinicHours" | "closures" | "seriesTemplates" | "bookingTemplates" | "testSend"
   // สมุดสุขภาพ
-  | "hbThresholds" | "hbVaccines"
+  | "hbThresholds" | "hbVaccines" | "hbPoints"
   // เจ้าหน้าที่ (บัญชีพนักงาน · admin เท่านั้น)
   | "staffAccounts"
   // ทีมและระบบ
@@ -31,7 +31,7 @@ const AGENT: Partial<Record<SettingsArea, Access>> = {
   purposes: "edit", closures: "edit", seriesTemplates: "edit", providers: "edit", tags: "edit", tagRules: "edit", display: "edit",
   // เห็นแต่แก้ไม่ได้
   apptContact: "view", apptMessaging: "view", apptTemplate: "view", bookingTemplates: "view",
-  hbThresholds: "view", hbVaccines: "view",
+  hbThresholds: "view", hbVaccines: "view", hbPoints: "view",
   clinicHours: "view", businessHours: "view", autoClose: "view", lineQuota: "view", health: "view",
 };
 
@@ -47,7 +47,7 @@ export const SECTION_AREAS: Record<SettingsSection, SettingsArea[]> = {
   ai: ["aiModels", "aiMode", "channels", "persona"],
   chat: ["businessHours", "autoClose", "tags", "tagRules", "sensitive"],
   appointments: ["apptContact", "apptMessaging", "apptTemplate", "purposes", "providers", "clinicHours", "closures", "seriesTemplates", "bookingTemplates", "testSend"],
-  healthbook: ["hbThresholds", "hbVaccines"],
+  healthbook: ["hbThresholds", "hbVaccines", "hbPoints"],
   staff: ["staffAccounts"],
   team: ["scoring", "retention", "dataRetention", "audit"],
   display: ["display"],

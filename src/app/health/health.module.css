@@ -5,7 +5,7 @@
   --bg: #f3f5f9; --c: #fff; --n: #0f1b3d; --m: #4a5468; --q: #7a8397; --l: #e6e9f0; --s: #eef1f6; --ib: #c9ced8;
   --a: #1e3a8a; --at: #fff; --al: #e8edfa; --lk: #1e40af; --navOn: #1e3a8a;
   --med: #6b4fd8; --medT: #efebfc; --bp: #1769d1; --bpT: #e6effb; --sug: #b0388a; --sugT: #f8e9f3;
-  --vac: #0e8a82; --vacT: #e2f3f1; --lab: #4a56c8; --labT: #ecedfa; --dia: #12a19c; --band: #e5f4ea; --labBand: #e5f4ea;
+  --vac: #0e8a82; --vacT: #e2f3f1; --pts: #b45309; --ptsT: #fdf0d5; --lab: #4a56c8; --labT: #ecedfa; --dia: #12a19c; --band: #e5f4ea; --labBand: #e5f4ea;
   --ok: #15803d; --wa: #b45309; --da: #b91c1c; --hi: #c2410c; --hiT: #ffedd5; --lo: #1d4ed8; --loT: #dbeafe; --okT: #dcfce7; --vh: #c81e1e; --vhOn: #fff; --sw: #c9ced8; --sh: rgba(15, 27, 61, .10); --ov: rgba(15, 27, 61, .45); --segOn: #fff;
   --happi: #2f5fd0; --well: #e0393e;
   min-height: 100dvh; background: var(--bg); color: var(--n);
@@ -16,7 +16,7 @@
   --bg: #0b1020; --c: #151b2e; --n: #e9edf7; --m: #a3acc2; --q: #7c86a0; --l: #262e45; --s: #1e2539; --ib: #3a4560;
   --a: #4f6bef; --at: #fff; --al: #1d2750; --lk: #9aaeff; --navOn: #9aaeff;
   --med: #a894ff; --medT: #272150; --bp: #62a8ff; --bpT: #142847; --sug: #f07cc8; --sugT: #3a1c34;
-  --vac: #40d0c3; --vacT: #103431; --lab: #9da6ff; --labT: #222750; --dia: #4fd6cf; --band: #123020; --labBand: #1f5a35;
+  --vac: #40d0c3; --vacT: #103431; --pts: #fbbf24; --ptsT: #3a2a0b; --lab: #9da6ff; --labT: #222750; --dia: #4fd6cf; --band: #123020; --labBand: #1f5a35;
   --ok: #4ade80; --wa: #fbbf24; --da: #f87171; --hi: #fb923c; --hiT: #43230f; --lo: #60a5fa; --loT: #15274a; --okT: #12301f; --vh: #dc2626; --vhOn: #fff; --sw: #3a4560; --sh: rgba(0, 0, 0, .5); --ov: rgba(0, 0, 0, .6); --segOn: #2e3958;
   --happi: #93a6ff; --well: #ff8a8a;
   color-scheme: dark;
@@ -26,7 +26,7 @@
     --bg: #0b1020; --c: #151b2e; --n: #e9edf7; --m: #a3acc2; --q: #7c86a0; --l: #262e45; --s: #1e2539; --ib: #3a4560;
     --a: #4f6bef; --at: #fff; --al: #1d2750; --lk: #9aaeff; --navOn: #9aaeff;
     --med: #a894ff; --medT: #272150; --bp: #62a8ff; --bpT: #142847; --sug: #f07cc8; --sugT: #3a1c34;
-    --vac: #40d0c3; --vacT: #103431; --lab: #9da6ff; --labT: #222750; --dia: #4fd6cf; --band: #123020; --labBand: #1f5a35;
+    --vac: #40d0c3; --vacT: #103431; --pts: #fbbf24; --ptsT: #3a2a0b; --lab: #9da6ff; --labT: #222750; --dia: #4fd6cf; --band: #123020; --labBand: #1f5a35;
     --ok: #4ade80; --wa: #fbbf24; --da: #f87171; --hi: #fb923c; --hiT: #43230f; --lo: #60a5fa; --loT: #15274a; --okT: #12301f; --vh: #dc2626; --vhOn: #fff; --sw: #3a4560; --sh: rgba(0, 0, 0, .5); --ov: rgba(0, 0, 0, .6); --segOn: #2e3958;
     --happi: #93a6ff; --well: #ff8a8a;
     color-scheme: dark;
@@ -235,3 +235,22 @@
 /* ยาที่คลินิกสั่ง: ย้ายเวลาเตือน / ขอแก้วิธีกิน */
 .medActs { display: flex; gap: 16px; align-items: center; margin-top: 8px; }
 .linkbtn { border: 0; background: none; padding: 6px 0; font: inherit; font-size: 15px; font-weight: 600; color: var(--lk); cursor: pointer; }
+
+/* แต้มสุขภาพ */
+.ptsBig { display: flex; align-items: baseline; gap: 8px; margin-top: 10px; }
+.ptsBig b { font-size: 44px; line-height: 1; font-weight: 700; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+.ptsBar { height: 10px; border-radius: 6px; background: var(--s); overflow: hidden; margin: 12px 0 8px; }
+.ptsBar > i { display: block; height: 100%; border-radius: 6px; background: var(--pts); }
+.ptsWarn { display: flex; align-items: center; gap: 10px; margin: 12px 16px 0; padding: 12px 16px; border-radius: 14px; background: var(--hiT); color: var(--hi); font-weight: 600; font-size: 16px; }
+.ptsRow { display: flex; align-items: center; gap: 12px; min-height: 60px; }
+.ptsRow > span:first-child { flex: 1; min-width: 0; }
+.ptsRow small { display: block; font-size: 15px; color: var(--m); }
+.ptsPlus { font-weight: 700; font-size: 17px; color: var(--ok); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ptsMinus { font-weight: 700; font-size: 17px; color: var(--m); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ptsGet { font-weight: 700; font-size: 16px; color: var(--pts); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ptsBtn { height: 40px; min-width: 96px; padding: 0 14px; border-radius: 12px; border: 0; background: var(--a); color: var(--at); font-weight: 600; font-size: 16px; cursor: pointer; font-family: inherit; white-space: nowrap; }
+.ptsBtn:disabled { background: var(--s); color: var(--q); cursor: default; }
+.ptsCode { font-size: 34px; font-weight: 700; letter-spacing: 4px; text-align: center; padding: 18px 0; border-radius: 14px; background: var(--s); margin: 14px 0 10px; font-variant-numeric: tabular-nums; }
+.ptsChip { position: relative; height: 36px; padding: 0 12px 0 10px; border-radius: 18px; border: 0; background: var(--ptsT); color: var(--n); display: flex; align-items: center; gap: 5px; font-family: inherit; font-size: 16px; cursor: pointer; }
+.ptsChip b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.ptsChip i { position: absolute; top: 2px; right: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--hi); box-shadow: 0 0 0 2px var(--bg); }

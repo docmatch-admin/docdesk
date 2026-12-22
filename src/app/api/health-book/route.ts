@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   HbError, addMed, appointmentsData, confirmAppointment, requestReschedule, newBookingOptions, requestNewBooking, cancelBookingRequest, rescheduleOptions, addPerson, addVaccine, addVital, deleteVital, historyData, homeData, labAdviceRequest, labData, lineUserFromToken, markDose, medsData, usePrn,
-  setHeight, startBook, trendData, startClinicMed, requestMed, updateMed, updatePrefs, vaccinesData, visitData, vitalsData,
+  setHeight, startBook, trendData, pointsData, redeemReward, cancelRedeem, startClinicMed, requestMed, updateMed, updatePrefs, vaccinesData, visitData, vitalsData,
 } from "@/lib/health-book-store";
 
 export const runtime = "nodejs";
@@ -40,6 +40,9 @@ const ACTIONS: Record<string, (userId: string, b: Record<string, unknown>) => Pr
   bookOptions: (u) => newBookingOptions(u),
   bookRequest: (u, b) => requestNewBooking(u, b),
   bookCancel: (u, b) => cancelBookingRequest(u, b.id),
+  points: (u, b) => pointsData(u, b.subject),
+  redeem: (u, b) => redeemReward(u, b),
+  redeemCancel: (u, b) => cancelRedeem(u, b),
 };
 
 export async function POST(req: Request) {

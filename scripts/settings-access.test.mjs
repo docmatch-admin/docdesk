@@ -49,7 +49,7 @@ const req = (method, body) => new Request("https://app.test/api/x", {
 // 1) สิทธิ์ตามหมวด
 test("agent: แก้ได้ / เห็นอย่างเดียว / ไม่เห็น ตามสเปก · admin แก้ได้ทุกอย่าง · ห้องยาไม่มีหน้าตั้งค่า", () => {
   const edit = ["purposes", "closures", "seriesTemplates", "providers", "tags", "tagRules", "display"];
-  const view = ["apptContact", "apptMessaging", "apptTemplate", "bookingTemplates", "clinicHours", "businessHours", "lineQuota", "health", "autoClose", "hbThresholds", "hbVaccines"];
+  const view = ["apptContact", "apptMessaging", "apptTemplate", "bookingTemplates", "clinicHours", "businessHours", "lineQuota", "health", "autoClose", "hbThresholds", "hbVaccines", "hbPoints"];
   const hidden = ["staffAccounts", "aiModels", "aiMode", "channels", "persona", "sensitive", "scoring", "retention", "dataRetention", "aiUsage", "priceAlerts", "audit", "testSend"];
   for (const a of edit) assert.equal(access.areaAccess("agent", a), "edit", a);
   for (const a of view) assert.equal(access.areaAccess("agent", a), "view", a);
