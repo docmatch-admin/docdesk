@@ -29,7 +29,7 @@ function setup(mode) {
 const incoming = (text) => storeIncoming({ channelType: "web", externalId: SESSION, text });
 const conv = () => state.tables.conversations[0];
 const out = () => state.tables.messages.filter((m) => m.direction === "out");
-const openChat = (id) => ensureSuggestions(id, Date.now() + 60_000);
+const openChat = (id) => ensureSuggestions(id, Date.parse(nextTime()) + 60_000);
 beforeEach(() => setup("assist"));
 
 for (const mode of ["assist", "off"]) {

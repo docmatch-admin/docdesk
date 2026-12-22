@@ -118,13 +118,13 @@ test("assist: เรื่องด่วนยังขึ้นป้ายต
 test("เปิดแชทหลายครั้ง: สร้างครั้งเดียวต่อชุดข้อความ และสร้างใหม่เมื่อมีข้อความใหม่", async () => {
   setup("assist");
   const s = await incoming("วัคซีนราคาเท่าไหร่");
-  const first = await ensureSuggestions(s.conversationId);
-  const again = await ensureSuggestions(s.conversationId);
+  const first = await ensureSuggestions(s.conversationId, Date.parse(nextTime()));
+  const again = await ensureSuggestions(s.conversationId, Date.parse(nextTime()));
   assert.equal(calls.chat, 1);
   assert.equal(again.id, first.id);
 
   await incoming("แล้วเด็กฉีดได้ไหม");
-  await ensureSuggestions(s.conversationId);
+  await ensureSuggestions(s.conversationId, Date.parse(nextTime()));
   assert.equal(calls.chat, 2);
 });
 
@@ -132,7 +132,7 @@ test("เปิดแชทที่ตอบไปแล้ว: ไม่เร
   setup("assist");
   const s = await incoming("วัคซีนราคาเท่าไหร่");
   addOutbound("1,800 บาทค่ะ");
-  const r = await ensureSuggestions(s.conversationId);
+  const r = await ensureSuggestions(s.conversationId, Date.parse(nextTime()));
   assert.equal(r.skipped, "answered");
   assert.deepEqual(calls, { chat: 0, embed: 0 });
 });

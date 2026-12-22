@@ -442,6 +442,8 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
       if (!res.ok || selectedRef.current !== convId) return;
       const s = (await res.json()) as SuggestionResult;
       if (s.options?.length) setSuggestion((prev) => (prev?.id === s.id ? prev : s));
+      // ไม่ได้ร่างให้ข้อความนี้: ไม่โชว์คำแนะนำของข้อความก่อนหน้า กันกดส่งผิดเรื่อง
+      else if (s.skipped === "staff_only" || s.skipped === "staff_chatting" || s.skipped === "stale" || s.skipped === "no_reply_needed") setSuggestion(null);
     } catch {
       // ยังกด "แนะนำใหม่" เองได้
     } finally {

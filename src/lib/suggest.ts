@@ -9,6 +9,7 @@ import { LAB_RULES } from "./lab-pricing";
 import { loadLabContext } from "./lab-store";
 import { readChatImages, type MessageReading } from "./chat-image";
 import { applyImageGuard, describeReading, isReadable, mayReadImages } from "./chat-image-rules";
+import { greetingOption, isGreetingOnly, isStaffOnly, skipOnOpen } from "./draft-need";
 import { isReusable } from "./example-quality";
 import { bangkokDate } from "./llm-usage";
 import { DEFAULT_CLINIC_PROFILE, getSetting, isWithinBusinessHours, resolveAiMode } from "./mode";
@@ -97,7 +98,7 @@ export async function ensureSuggestions(conversationId: string, now = Date.now()
       .order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (lastIn && now - Date.parse(lastIn.created_at as string) < SERVER_DRAFT_WINDOW_MS) return { ...empty, skipped: "in_progress" };
   }
-  return generateSuggestions(conversationId);
+  return generateSuggestions(conversationId, { onOpen: true, now });
 }
 
 /** ค้นความรู้: แยกโควตาในฐานข้อมูล ยังไม่รัน migration 095 = ค้นแบบเดิมแล้วแยกในโค้ด */
@@ -116,6 +117,8 @@ async function searchKnowledge(vec: string): Promise<KnowledgeHit[]> {
 export interface GenerateOptions {
   force?: boolean;
   now?: number;
+  /** เจ้าหน้าที่เปิดแชท: ข้ามเมื่อเจ้าหน้าที่กำลังคุยอยู่ หรือแชทค้างนานแล้ว */
+  onOpen?: boolean;
   /** ทดสอบคำตอบกับแชทเก่า: เห็นข้อความถึงเวลานี้เท่านั้น ไม่บันทึก ไม่ติดแท็ก ไม่เปลี่ยนสถานะแชท */
   replayUntil?: string;
 }
@@ -163,6 +166,20 @@ export async function generateSuggestions(conversationId: string, opts: Generate
         suggested_tags: (existing.suggested_tags ?? []) as string[],
       };
     }
+
+    if (isGreetingOnly(question)) {
+      const options = [greetingOption()];
+      const { data: saved } = await db.from("suggestions")
+        .insert({ conversation_id: conversationId, trigger_message_id: lastId, options, needs_human: false }).select("id").single();
+      return { id: saved?.id ?? null, options, needs_human: false };
+    }
+    // ร่างไปก็ได้แค่ "เจ้าหน้าที่จะติดต่อกลับ" ให้คนตอบเลย
+    if (isStaffOnly(question)) {
+      await db.from("conversations").update({ needs_human: true }).eq("id", conversationId);
+      return { id: null, options: [], needs_human: true, skipped: "staff_only" };
+    }
+    const skip = opts.onOpen ? skipOnOpen(question, msgs, now) : null;
+    if (skip) return { id: null, options: [], needs_human: false, skipped: skip };
   }
 
   // ข้อมูลที่ไม่ขึ้นกับคำถามดึงพร้อมกันทีเดียว ทุกคำสั่งคือ round trip ไป Supabase การรอทีละตัวทำให้ร่างช้าหลายวินาที

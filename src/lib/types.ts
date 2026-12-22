@@ -48,8 +48,8 @@ export interface SuggestionResult {
   needs_human: boolean;
   reason?: string;
   suggested_tags?: string[];
-  /** ไม่ได้ร่างคำตอบเพราะอะไร: ตอบแล้ว / แค่ขอบคุณหรือรับทราบ / เกินเพดาน / ระบบกำลังร่างอยู่ */
-  skipped?: "answered" | "no_reply_needed" | "cap" | "in_progress";
+  /** ไม่ได้ร่างคำตอบเพราะอะไร: ตอบแล้ว / แค่ขอบคุณหรือรับทราบ / เกินเพดาน / ระบบกำลังร่างอยู่ / เรื่องที่คนต้องตอบ / เจ้าหน้าที่กำลังคุยอยู่ / ค้างเกิน 3 วัน */
+  skipped?: "answered" | "no_reply_needed" | "cap" | "in_progress" | "staff_only" | "staff_chatting" | "stale";
 }
 
 export interface Conversation {
