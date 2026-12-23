@@ -417,6 +417,19 @@ async function courseList(): Promise<string[]> {
   const v = (data as { value?: unknown } | null)?.value;
   return Array.isArray(v) ? normalizeCourseList(v) : DEFAULT_COMPLETE_COURSE;
 }
+/** วิธีใช้ที่คนนี้ได้ครั้งล่าสุด (ยาจากคลินิก ย้อนหลัง 1 ปี) · ใช้ก่อน preset ของยา */
+async function lastPlansOf(subject: string, icodes: string[], day: string): Promise<Map<string, Plan>> {
+  const out = new Map<string, Plan>();
+  if (!icodes.length) return out;
+  const since = new Date(Date.parse(`${day}T12:00:00Z`) - 365 * 86400_000).toISOString().slice(0, 10);
+  const { data } = await supabaseAdmin().from("hb_meds").select("icode, dose, method, meal, times, prn, alt_day, note")
+    .eq("subject", subject).eq("source", "clinic").in("icode", [...new Set(icodes)]).gte("start_date", since)
+    .order("start_date", { ascending: false }).order("created_at", { ascending: false }).limit(500);
+  for (const m of (data ?? []) as { icode: string; dose: string | null; method: string | null; meal: Plan["meal"]; times: string[] | null; prn: boolean; alt_day: boolean; note: string | null }[]) {
+    if (!out.has(m.icode)) out.set(m.icode, { dose: m.dose ?? "", method: m.method ?? "รับประทาน", meal: m.meal, times: m.times ?? [], prn: m.prn, altDay: m.alt_day, note: m.note ?? "" });
+  }
+  return out;
+}
 async function knownPlan(icode: string, usage: string | null, unit: string | null, preset: Map<string, Plan>): Promise<Plan | null> {
   return preset.get(icode) ?? confidentPlan(usage, unit);
 }
@@ -445,6 +458,7 @@ async function clinicDrugs(subject: string, hn: string, day: string, inBook: { n
   const { data: pr } = all.length ? await db.from("hb_drug_presets").select("icode, plan").in("icode", [...new Set(all.map((l) => l.icode))]) : { data: [] };
   const preset = new Map<string, Plan>();
   for (const r of (pr ?? []) as { icode: string; plan: unknown }[]) { const pl = normalizePlan(r.plan); if (pl) preset.set(r.icode, pl); }
+  for (const [icode, pl] of await lastPlansOf(subject, all.map((l) => l.icode), day)) preset.set(icode, pl);
   const out: ClinicDrug[] = [];
   const seen = new Set<string>();
   for (const l of all.sort((a, b) => dateOf.get(b.vn)!.localeCompare(dateOf.get(a.vn)!))) {
@@ -481,7 +495,7 @@ export async function startClinicMed(userId: string, b: Record<string, unknown>,
   const { data: line } = await db.from("his_visit_drug_cache").select("qty, unit, usage_text").eq("vn", d.vn).eq("icode", d.icode).maybeSingle();
   const l = line as { qty: number | string | null; unit: string | null; usage_text: string | null } | null;
   const { data: pr } = await db.from("hb_drug_presets").select("plan").eq("icode", d.icode).maybeSingle();
-  const plan = normalizePlan((pr as { plan?: unknown } | null)?.plan) ?? confidentPlan(l?.usage_text, l?.unit);
+  const plan = (await lastPlansOf(p.subject, [d.icode], day)).get(d.icode) ?? normalizePlan((pr as { plan?: unknown } | null)?.plan) ?? confidentPlan(l?.usage_text, l?.unit);
   if (!plan) throw new HbError("ยานี้ยังไม่มีวิธีกิน กดขอให้เจ้าหน้าที่ใส่ให้");
   const { error } = await db.from("hb_meds").insert({
     subject: p.subject, name: d.name, dose: plan.dose || null, times: plan.prn ? [] : plan.times, meal: plan.method === "รับประทาน" ? plan.meal : null,

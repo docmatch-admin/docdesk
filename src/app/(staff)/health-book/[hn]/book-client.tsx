@@ -16,7 +16,7 @@ import { VisitHistoryBlock } from "../../inbox/visit-history";
 import type { BookMed, BookVaccine, BookVisit, BookVisitVax, BookVital, PatientBook, VisitDrugLine } from "@/lib/health-book-staff";
 
 /** วิธีใช้ในฟอร์ม: + จำนวนวัน (ข้อความ) · auto = จำนวนวันคำนวณเอง · code = รหัสวิธีใช้ที่พิมพ์อยู่ · from = มาจากไหน */
-type Plan = RxPlan & { days: string; auto: boolean; code: string; from: "preset" | "iservice" | null };
+type Plan = RxPlan & { days: string; auto: boolean; code: string; from: "person" | "preset" | null; on?: string };
 type Modal =
   | { kind: "visit"; visit: BookVisit; queue: VisitDrugLine[]; i: number; plan: Plan }
   | { kind: "med"; med: BookMed | null; name: string; start: string; plan: Plan }
@@ -86,7 +86,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
     const queue = v.lines.filter((l) => picked[v.vn]?.has(l.icode));
     if (!queue.length) return;
     setErr(null);
-    setModal({ kind: "visit", visit: v, queue, i: 0, plan: planFor(queue[0], book.presets[queue[0].icode]) });
+    setModal({ kind: "visit", visit: v, queue, i: 0, plan: planFor(queue[0], book.personPlans[queue[0].icode], book.presets[queue[0].icode]) });
   };
   const chatId = book.accounts[0]?.conversationId ?? null;
   const ageText = book.age != null ? `${book.age} ปี` : null;
@@ -189,7 +189,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
                   setModal(null);
                   setPicked((c) => ({ ...c, [modal.visit.vn]: new Set() }));
                   flash(`บันทึกยาแล้ว ${modal.queue.length} รายการ · คนไข้เห็นในสมุดทันที`);
-                } else setModal({ ...modal, i: modal.i + 1, plan: planFor(modal.queue[modal.i + 1], book.presets[modal.queue[modal.i + 1].icode]) });
+                } else setModal({ ...modal, i: modal.i + 1, plan: planFor(modal.queue[modal.i + 1], book.personPlans[modal.queue[modal.i + 1].icode], book.presets[modal.queue[modal.i + 1].icode]) });
               }} />
           )}
           {modal.kind === "med" && (
@@ -223,11 +223,12 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00
 const qtyText = (l: VisitDrugLine) => (l.qty != null ? `× ${Number.isInteger(l.qty) ? l.qty : l.qty.toFixed(1)}${l.unit ? ` ${l.unit}` : ""}` : "");
 const planBody = (p: Plan) => ({ dose: p.dose, method: p.method, meal: p.meal, times: p.prn ? [] : p.times, prn: p.prn, altDay: p.altDay, note: p.note, days: p.days === "" ? null : Number(p.days) });
 
-/** ค่าตั้งต้น: วิธีใช้ที่จำไว้ของยานี้ (บันทึกครั้งก่อน) → วิธีใช้จาก iService (ถ้ามี) → ค่าเริ่มต้น · จำนวนวันคำนวณจากจำนวนที่จ่าย */
-function planFor(l: VisitDrugLine, preset?: RxPlan): Plan {
-  const base = preset ?? guessPlan(l.usage, l.unit);
+/** ค่าตั้งต้น: วิธีใช้ที่คนนี้ได้ครั้งล่าสุด → preset ของยา → ว่าง · จำนวนวันคำนวณจากจำนวนที่จ่าย */
+function planFor(l: VisitDrugLine, mine?: RxPlan & { on: string }, preset?: RxPlan): Plan {
+  const src = mine ?? preset;
+  const base: RxPlan = src ? { dose: src.dose, method: src.method, meal: src.meal, times: src.times, prn: src.prn, altDay: src.altDay, note: src.note } : guessPlan(null, l.unit);
   const days = autoDays(l.qty, l.unit, base.dose, base.times.length, base);
-  return { ...base, note: base.note || (l.course ? "รับประทานจนหมด" : ""), days: days ? String(days) : "", auto: true, code: "", from: preset ? "preset" : l.usage ? "iservice" : null };
+  return { ...base, note: base.note || (l.course ? "รับประทานจนหมด" : ""), days: days ? String(days) : "", auto: true, code: "", from: mine ? "person" : preset ? "preset" : null, on: mine?.on };
 }
 
 // ---------------------------------------------------------------------------
@@ -364,7 +365,7 @@ function PlanFields({ plan, onPlan, qty, unit, start }: { plan: Plan; onPlan: (p
         <input className="hb-code" value={plan.code} placeholder="เช่น 13pt · 1/2 1a · edb4 · ap2 · mdi2x2 · 1prn" maxLength={20} autoComplete="off" spellCheck={false}
           onChange={(e) => typeCode(e.target.value)} />
         <span className={`hb-code-hint ${plan.code.trim() && !decoded ? "bad" : ""}`}>
-          {!plan.code.trim() ? (plan.from === "preset" ? "เติมจากวิธีใช้ที่บันทึกครั้งก่อนของยานี้ ตรวจแล้วแก้ได้" : plan.from === "iservice" ? "เติมจากวิธีใช้ใน iService ตรวจแล้วแก้ได้" : "พิมพ์รหัสแล้วระบบเติมให้ หรือเลือกเองด้านล่าง")
+          {!plan.code.trim() ? (plan.from === "person" ? `เติมจากที่คนนี้ใช้ครั้งก่อน${plan.on ? ` (${thDateFull(plan.on)})` : ""} ตรวจแล้วแก้ได้` : plan.from === "preset" ? "เติมจากวิธีใช้ตั้งต้นของยานี้ ตรวจแล้วแก้ได้" : "พิมพ์รหัสแล้วระบบเติมให้ หรือเลือกเองด้านล่าง")
             : decoded ? usageText(decoded) : "ไม่รู้จักรหัสนี้"}
         </span>
       </label>

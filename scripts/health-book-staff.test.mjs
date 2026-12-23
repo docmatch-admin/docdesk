@@ -221,6 +221,17 @@ test("วิธีใช้แบบใหม่: บันทึกวิธี
   const b = await S.patientBook("5077", NOW);
   assert.equal(b.presets.P1.prn, true);
   assert.equal(b.presets.P1.note, "ห่างกัน 4–6 ชั่วโมง");
+  // คนนี้ได้ยานี้แล้ว: ครั้งหน้าเติมจากของคนนี้ (personPlans) · แก้ของคนนี้แล้ว preset ไม่เปลี่ยน
+  assert.equal(b.personPlans.P1.note, "ห่างกัน 4–6 ชั่วโมง");
+  assert.equal(b.personPlans.P1.on, "2026-12-17");
+  await S.recordVisitMed(STAFF, "5077", { vn: "V9", icode: "P1", dose: "2 เม็ด", method: "รับประทาน", meal: "after", prn: true, times: [], note: "", days: 3, last: true });
+  assert.equal(state.tables.hb_drug_presets.length, 1);
+  assert.equal(state.tables.hb_drug_presets[0].plan.dose, "1 เม็ด", "preset เดิมไม่ถูกทับ");
+  state.tables.his_visit_cache.push({ vn: "V10", hn: "000005077", patient_name: "สมใจ รักดี", visit_date: "2026-12-19", visit_time: "09:00", doctor_name: "นพ.วิทยา" });
+  state.tables.his_visit_drug_cache.push({ vn: "V10", icode: "P1", drug_name: "PARACETAMOL 500 MG", qty: 10, unit: "TAB", usage_text: null, visit_date: "2026-12-19" });
+  const b2 = await S.patientBook("5077", NOW + 3 * 86400_000);
+  assert.equal(b2.personPlans.P1.dose, "2 เม็ด", "จำของคนนี้ครั้งล่าสุด");
+  assert.equal(b2.presets.P1.dose, "1 เม็ด");
   const eye = await S.recordVisitMed(STAFF, "5077", { vn: "V1", icode: "C1", dose: "1-2 หยด", method: "หยอดตาขวา", meal: "after", times: ["08:00", "18:00"] }).catch((e) => e);
   assert.ok(eye instanceof Error, "C1 ไม่อยู่ใน visit นี้");
 });
