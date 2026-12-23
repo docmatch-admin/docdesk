@@ -25,8 +25,8 @@ const hhmm = (t: string | null) => (t ?? "").slice(0, 5);
 
 /** สัดส่วนความกว้างคอลัมน์ต่อแท็บ (table-layout: fixed) ให้ช่องไม่ขยับเมื่อเปลี่ยนหน้า · #, ...คอลัมน์, ปุ่มทำรายการ */
 const COL_WIDTHS: Record<HbStaffTab, number[]> = {
-  wait: [4, 22, 11, 16, 22, 13, 12],
-  vaccine: [4, 22, 11, 16, 22, 13, 12],
+  wait: [3, 31, 10, 13, 24, 11, 8],
+  vaccine: [3, 31, 10, 13, 24, 11, 8],
   users: [4, 26, 48, 14, 8],
   self: [4, 24, 16, 14, 17, 13, 12],
   all: [4, 22, 10, 22, 10, 14, 10, 8],
@@ -283,7 +283,7 @@ function Head({ tab, sort, onSort }: { tab: HbStaffTab; sort: { by: HbSort; dir:
 
 function DeskRow({ r, tab, no, today, onOpen, onSelf }: { r: Row; tab: HbStaffTab; no: number; today: string; onOpen: (hn: string, vn?: string) => void; onSelf: (id: string) => void }) {
   const who = (name: string, hn?: string, noLine = false) => (
-    <td className="lab-who">
+    <td className="lab-who" title={`${name}${hn ? ` · HN ${shortHn(hn)}` : ""}${noLine ? " · ไม่มี LINE" : ""}`}>
       {hn ? <button type="button" className="lab-open" onClick={(e) => { e.stopPropagation(); onOpen(hn); }}>{name}</button> : <b>{name}</b>}
       {hn && <span className="muted small"> · HN {shortHn(hn)}{noLine ? " · ไม่มี LINE" : ""}</span>}
     </td>
