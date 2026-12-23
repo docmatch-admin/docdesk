@@ -11,9 +11,9 @@ const CORS = {
   "Cache-Control": "no-store",
 };
 
-/** ระบบใบเสร็จ: header x-docdesk-token = POINTS_API_TOKEN (ยังไม่ตั้ง = ปิด) */
+/** ระบบใบเสร็จ: header x-docdesk-token = POINTS_API_TOKEN · ไม่ได้ตั้ง ใช้รหัสเดียวกับ API มัดจำ (DEPOSIT_API_TOKEN) · ไม่มีทั้งคู่ = ปิด */
 function deny(req: Request): NextResponse | null {
-  const want = process.env.POINTS_API_TOKEN ?? "";
+  const want = process.env.POINTS_API_TOKEN || process.env.DEPOSIT_API_TOKEN || "";
   if (want.length < 24) return NextResponse.json({ error: "points api disabled" }, { status: 503, headers: CORS });
   const a = Buffer.from(req.headers.get("x-docdesk-token") ?? ""), b = Buffer.from(want);
   return a.length === b.length && timingSafeEqual(a, b) ? null : NextResponse.json({ error: "unauthorized" }, { status: 401, headers: CORS });
