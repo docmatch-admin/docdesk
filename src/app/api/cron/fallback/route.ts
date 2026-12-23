@@ -3,6 +3,7 @@ import { pushPendingBookings } from "@/lib/booking-store";
 import { touchHeartbeat } from "@/lib/health";
 import { purgeExpiredMedia, purgeStaleUploads } from "@/lib/media-store";
 import { autoCloseQuietChats, runFallback } from "@/lib/pipeline";
+import { expireKnowledge } from "@/lib/teach-store";
 import { syncWebsiteIfDue } from "@/lib/website-sync";
 
 export const runtime = "nodejs";
@@ -35,13 +36,19 @@ async function handle(req: Request) {
   } catch (e) {
     console.error("booking push failed", e);
   }
+  let knowledgeExpired = 0;
+  try {
+    knowledgeExpired = await expireKnowledge();
+  } catch (e) {
+    console.error("expire knowledge failed (migration 096?)", e);
+  }
   let websiteSynced = false;
   try {
     websiteSynced = await syncWebsiteIfDue();
   } catch (e) {
     console.error("website sync failed", e);
   }
-  return NextResponse.json({ ...result, mediaPurged, autoClosed, pushed, websiteSynced });
+  return NextResponse.json({ ...result, mediaPurged, autoClosed, pushed, knowledgeExpired, websiteSynced });
 }
 
 export const GET = handle;

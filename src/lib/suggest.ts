@@ -121,12 +121,22 @@ export interface GenerateOptions {
   onOpen?: boolean;
   /** ทดสอบคำตอบกับแชทเก่า: เห็นข้อความถึงเวลานี้เท่านั้น ไม่บันทึก ไม่ติดแท็ก ไม่เปลี่ยนสถานะแชท */
   replayUntil?: string;
+  /** แอดมินลองถาม: ใช้ข้อความนี้แทนแชทจริง ไม่บันทึกอะไร */
+  sandboxText?: string;
+}
+
+const SANDBOX_ID = "00000000-0000-0000-0000-000000000000";
+
+/** แอดมินลองถามแบบลูกค้า: ใช้ความรู้ กฎ และตัวกันชุดเดียวกับแชทจริง */
+export async function answerAsCustomer(text: string): Promise<{ answer: string; needs_human: boolean; note: string | null }> {
+  const r = await generateSuggestions(SANDBOX_ID, { sandboxText: text });
+  return { answer: r.options[0]?.text ?? "", needs_human: r.needs_human, note: r.options[0]?.note ?? null };
 }
 
 /** force = เจ้าหน้าที่กด "แนะนำใหม่": ข้ามกฎประหยัดทั้งหมดและเรียก LLM เสมอ */
 export async function generateSuggestions(conversationId: string, opts: GenerateOptions = {}): Promise<SuggestionResult> {
   const { replayUntil } = opts;
-  const replay = !!replayUntil;
+  const replay = !!replayUntil || opts.sandboxText !== undefined;
   const force = !!opts.force || replay;
   const now = opts.now ?? (replayUntil ? Date.parse(replayUntil) : Date.now());
   const db = supabaseAdmin();
@@ -138,7 +148,9 @@ export async function generateSuggestions(conversationId: string, opts: Generate
     .neq("imported", true) // ประวัติเก่าอาจมีราคาเก่า
     .neq("sender_type", "system"); // ข้อความอัตโนมัติของเพจไม่ใช่การตอบ
   if (replayUntil) msgQuery = msgQuery.lte("created_at", replayUntil);
-  const { data: rows } = await msgQuery.order("created_at", { ascending: false }).limit(30);
+  const { data: rows } = opts.sandboxText !== undefined
+    ? { data: [{ id: conversationId, direction: "in", sender_type: "customer", body: opts.sandboxText, body_th: null, created_at: new Date(now).toISOString() }] }
+    : await msgQuery.order("created_at", { ascending: false }).limit(30);
   const msgs = ((rows ?? []) as MsgRow[]).reverse();
   const { text: question, lastId } = pendingCustomerText(msgs);
   // ส่งมาแต่รูป: ไม่รู้ว่าเป็นรูปอะไร ไม่ส่งให้ AI เอง เจ้าหน้าที่กด "แนะนำใหม่" ได้

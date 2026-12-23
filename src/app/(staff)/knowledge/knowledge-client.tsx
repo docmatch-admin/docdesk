@@ -8,7 +8,7 @@ import { MAX_UPLOAD_BYTES, uploadStaffImage } from "@/lib/upload-client";
 import { notReusableReason, starCandidates, type Repeat } from "@/lib/example-quality";
 import { LabPricesPanel } from "./lab-prices-panel";
 
-interface Item { id: string; category: string; title: string; content: string; active: boolean; updated_at: string; source: string; review_status: string }
+interface Item { id: string; category: string; title: string; content: string; active: boolean; updated_at: string; source: string; review_status: string; expires_at?: string | null }
 const GUIDE_CATEGORY = "แนวทางซักอาการ";
 interface SyncStatus { last_success_at: string | null; error: string | null; needs_confirm?: boolean; count?: number; pages?: number; pages_error?: string | null }
 interface Example { id: string; question: string; answer: string; starred: boolean; use_count: number; active: boolean; created_at: string; source?: string; import_batch_id?: string | null }
@@ -35,8 +35,11 @@ export function KnowledgeClient({ embedded = false }: { embedded?: boolean } = {
   const [repeats, setRepeats] = useState<Repeat[]>([]);
 
   const load = useCallback(async () => {
+    const kbCols = "id, category, title, content, active, updated_at, source, review_status";
     const [{ data: k }, { data: e }] = await Promise.all([
-      sb.from("knowledge_items").select("id, category, title, content, active, updated_at, source, review_status").order("category").order("title"),
+      sb.from("knowledge_items").select(`${kbCols}, expires_at`).order("category").order("title")
+        // ยังไม่รัน migration 096
+        .then((r) => (r.error ? sb.from("knowledge_items").select(kbCols).order("category").order("title") : r)),
       sb.from("reply_examples").select("id, question, answer, starred, use_count, active, created_at")
         .order("starred", { ascending: false }).order("use_count", { ascending: false }).order("created_at", { ascending: false }).limit(500),
     ]);
@@ -158,13 +161,13 @@ export function KnowledgeClient({ embedded = false }: { embedded?: boolean } = {
                       )}
                       <button className="btn ghost small" onClick={() => setForm({ id: i.id, category: i.category, title: i.title, content: i.content })}>แก้ไข</button>
                       <button className="btn ghost small" onClick={async () => {
-                        await sb.from("knowledge_items").update({ active: !i.active }).eq("id", i.id); load();
+                        await sb.from("knowledge_items").update({ active: !i.active, ...(!i.active && i.expires_at ? { expires_at: null } : {}) }).eq("id", i.id); load();
                       }}>{i.active ? "ปิดใช้" : "เปิดใช้"}</button>
                     </div>
                   )}
                 </div>
                 <div className="pre">{i.content}</div>
-                <div className="muted small">อัปเดต {dateTh(i.updated_at)}</div>
+                <div className="muted small">อัปเดต {dateTh(i.updated_at)}{i.expires_at && ` · ${i.active ? "ใช้ถึง" : "หมดอายุ"} ${dateTh(new Date(Date.parse(i.expires_at) - 1).toISOString())}`}</div>
               </div>
             ))}
           </div>
