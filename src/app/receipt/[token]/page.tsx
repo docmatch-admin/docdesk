@@ -1,3 +1,4 @@
+import { dmyTimeAt } from "@/lib/date-format";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { thaiFullDate } from "@/lib/appointment-rules";
@@ -8,9 +9,7 @@ import { PrintButton } from "./print-button";
 export const metadata: Metadata = { title: "ใบรับเงินมัดจำ", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
-const dateTime = (iso: string | null) => iso
-  ? new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso)) + " น."
-  : "-";
+const dateTime = (iso: string | null) => (iso ? `${dmyTimeAt(iso)} น.` : "-");
 
 /** ใบรับเงินมัดจำ: หน้าตาเดียวกับใบเสร็จ thermal 80mm ของระบบใบเสร็จ (หัวกระดาษ/ตัวอักษร/เส้นประ/ยอดรวม/ผู้รับเงิน)
  *  ลิงก์ที่ส่งให้ลูกค้าในแชท เปิดได้โดยไม่ต้องล็อกอิน (โทเคนสุ่ม) */

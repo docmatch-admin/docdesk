@@ -130,7 +130,8 @@ export function weekStart(day: string) {
 }
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
 /** วันที่แบบไทย 2 หลัก วว/ดด/ปป */
-export const dmyTh = (d: string) => `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}/${String(Number(d.slice(0, 4)) + 543).slice(2)}`;
+// วัน/เดือน/ปี "05/01/70" (แบบเดียวกับ date-format.dmy · ไฟล์นี้ไม่ import เพื่อให้ test โหลดตรงได้)
+export const dmyTh = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${String((Number(d.slice(0, 4)) + 543) % 100).padStart(2, "0")}`;
 
 // ---------------------------------------------------------------------------
 // ข้อมูลเข้า → แต้ม

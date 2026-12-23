@@ -1095,7 +1095,7 @@ body > .appt-slip { display: none; }
 .set-table-wrap { max-width: 100%; }
 .set-check small { white-space: normal; }
 @container apptset (max-width: 639px) { .set-checks { flex-direction: column; gap: 10px; } .set-table.preset-table { min-width: 560px; } .set-table.hours-grid { min-width: 520px; } }
-.appt-settings .set-closure > input { min-width: 0; }
+.appt-settings .set-closure > input, .appt-settings .set-closure > .date-input { min-width: 0; }
 .appt-settings input[type=time], .appt-settings input[type=date] { min-width: 0; max-width: 100%; }
 .appt-settings .set-group { padding: 6px 0; }
 .appt-settings .set-group > h4 { margin-bottom: 2px; }
@@ -1301,7 +1301,7 @@ body > .appt-slip { display: none; }
 .tpl-preview-item b { display: block; font-size: var(--fs-help); color: var(--muted-strong); margin-bottom: 4px; }
 .tpl-preview-item pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--fs-help); line-height: var(--lh); }
 .set-closure { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.set-closure > input[type=date] { width: 180px; }
+.set-closure > .date-input { width: 180px; flex: none; }
 .set-closure > input:not([type=date]) { flex: 1; min-width: 180px; width: auto; }
 .closure-row { justify-content: space-between; min-height: 40px; border-bottom: 1px solid var(--line); }
 .test-send { gap: 8px; flex-wrap: wrap; }
@@ -2990,3 +2990,14 @@ body > .rl-print { display: none; }
   .teach-modes { grid-column: 1 / -1; }
   .teach-modes button { flex: 1; }
 }
+
+/* ช่องวันที่ (components/date-input): กล่องคือ input type=date ตัวจริง ซ่อนตัวเลขของเบราว์เซอร์ แล้ววาง วว/ดด/ปป (พ.ศ.) ทับ
+   ทุกเครื่องเห็นแบบเดียวกัน ไม่ขึ้นกับภาษาของเบราว์เซอร์ */
+.date-input { display: grid; min-width: 0; }
+.date-input > input, .date-input > .date-input-text { grid-area: 1 / 1; }
+.date-input > input { color: transparent; cursor: pointer; }
+.date-input > input::-webkit-datetime-edit { color: transparent; }
+.date-input > input::-webkit-calendar-picker-indicator { cursor: pointer; }
+.date-input > .date-input-text { align-self: center; pointer-events: none; color: var(--ink); white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
+.date-input > .date-input-text.ph { color: var(--muted); }
+.date-input > input:disabled + .date-input-text { color: var(--muted); }

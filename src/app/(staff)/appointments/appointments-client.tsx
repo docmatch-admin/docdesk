@@ -1,5 +1,6 @@
 "use client";
 
+import { DateInput } from "@/components/date-input";
 import { dmy } from "@/lib/date-format";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -228,8 +229,8 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
                 <Icon name="search" size={16} />
                 <input type="search" aria-label="ค้นหานัด" placeholder="ชื่อ / HN / เบอร์" value={q} onChange={(e) => setQ(e.target.value)} />
               </label>
-              <label className="raw small">ตั้งแต่<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-              <label className="raw small">ถึง<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+              <label className="raw small">ตั้งแต่<DateInput value={from} onChange={setFrom} /></label>
+              <label className="raw small">ถึง<DateInput value={to} onChange={setTo} /></label>
               <select aria-label="กรองตามสถานะ" className="appt-purpose-filter" value={status} onChange={(e) => setStatus(e.target.value)}>
                 <option value="">ทุกสถานะ (รวมมาแล้ว/ไม่มา)</option>
                 {(Object.keys(STATUS_LABEL) as (keyof typeof STATUS_LABEL)[]).map((k) => <option key={k} value={k}>{STATUS_LABEL[k]}</option>)}

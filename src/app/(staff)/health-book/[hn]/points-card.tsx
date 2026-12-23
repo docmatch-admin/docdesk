@@ -1,9 +1,9 @@
 "use client";
 // แต้มสุขภาพของคนไข้ (ฝั่งเจ้าหน้าที่): ยอด · ติ๊กโรคเรื้อรัง · ตรวจตา/เท้า · ปรับแต้ม · รหัสที่ยังไม่ใช้
+import { dmy } from "@/lib/date-format";
 import { useCallback, useEffect, useState } from "react";
 import type { StaffPoints } from "@/lib/health-points";
 
-const dmy = (d: string) => `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}/${String(Number(d.slice(0, 4)) + 543).slice(2)}`;
 const n = (v: number) => v.toLocaleString("en-US");
 const fmtCode = (c: string) => `${c.slice(0, 3)} ${c.slice(3)}`;
 

@@ -364,9 +364,9 @@ function useLoad<T>(fn: () => Promise<T>, deps: unknown[]): [T | null, (v: T) =>
 }
 const Loading = ({ err }: { err?: string | null }) => err ? <div className={s.empty}>{err}</div> : <><div className={s.skel} /><div className={s.skel} /></>;
 
-/** ช่องวันที่: แสดงแบบไทย วว/ดด/ปปปป (พ.ศ.) ทุกเครื่อง · แตะแล้วเปิดตัวเลือกวันที่ของเครื่อง */
+/** ช่องวันที่: แสดง วว/ดด/ปป (พ.ศ.) ทุกเครื่อง · แตะแล้วเปิดตัวเลือกวันที่ของเครื่อง */
 function DateField({ id, label, value, onChange, min, max, placeholder = "ไม่กำหนด" }: { id: string; label: string; value: string; onChange: (v: string) => void; min?: string; max?: string; placeholder?: string }) {
-  const shown = value ? `${value.slice(8, 10)}/${value.slice(5, 7)}/${Number(value.slice(0, 4)) + 543}` : "";
+  const shown = value ? thShortDate(value) : "";
   return (
     <div className={s.field}>
       <label htmlFor={id}>{label}</label>
@@ -1055,7 +1055,7 @@ function VisitScreen({ ctx, vn }: { ctx: Ctx; vn: string }) {
   const [d, , err] = useLoad(() => ctx.api<VisitData>("visit", { subject: ctx.subject, vn }), [ctx.subject, vn]);
   return (
     <>
-      <Top title={d ? `ตรวจรักษา ${thShortDate(d.date, d.date).trim()} ${Number(d.date.slice(0, 4)) + 543}` : "ตรวจรักษา"} onBack={ctx.back} />
+      <Top title={d ? `ตรวจรักษา ${thShortDate(d.date)}` : "ตรวจรักษา"} onBack={ctx.back} />
       {!d ? <Loading err={err} /> : (
         <>
           <Card flat first style={{ padding: "2px 16px" }}>
@@ -1333,7 +1333,8 @@ function FamilyAdd({ ctx }: { ctx: Ctx }) {
 // นัดหมาย (ปุ่มเดียวกับในแชท: ยืนยัน / ขอเลื่อน เลือกวัน+ช่วงเวลา / ให้เจ้าหน้าที่โทร)
 // ---------------------------------------------------------------------------
 const WD_LONG = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
-const fullDay = (d: string) => `${WD_LONG[weekdayOf(d)]} ${thShortDate(d, d).trim()} ${Number(d.slice(0, 4)) + 543}`;
+// รายละเอียดนัด: เขียนเต็ม "วันพุธที่ 23 ธันวาคม 2569"
+const fullDay = (d: string) => `วัน${WD_LONG[weekdayOf(d)]}ที่ ${thLongDate(d)}`;
 const APPT_STATUS: Record<ApptView["status"], [string, string, string]> = {
   scheduled: ["รอยืนยัน", "var(--m)", "var(--s)"], confirmed: ["ยืนยันแล้ว", "var(--ok)", "var(--band)"], reschedule_requested: ["ขอเลื่อน", "var(--lk)", "var(--al)"],
 };

@@ -1,5 +1,6 @@
 "use client";
 
+import { DateInput } from "@/components/date-input";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -218,7 +219,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
         </div>
         <div className="lab-filters">
           <label className="search-box lab-search"><Icon name="search" size={16} /><input type="search" aria-label="ค้นชื่อ / HN" placeholder="ค้นชื่อ / HN" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-          {(tab === "wait" || tab === "vaccine") && <label className="lab-date">วันที่<input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} /></label>}
+          {(tab === "wait" || tab === "vaccine") && <label className="lab-date">วันที่<DateInput value={date} max={today} onChange={setDate} /></label>}
           {(tab === "wait" || tab === "vaccine") && date && <button type="button" className="link-btn small" onClick={() => setDate("")}>ดูทั้งหมด 30 วัน</button>}
         </div>
       </div>

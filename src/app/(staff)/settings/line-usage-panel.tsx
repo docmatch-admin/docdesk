@@ -1,5 +1,6 @@
 "use client";
 
+import { dmy } from "@/lib/date-format";
 import { useEffect, useState } from "react";
 import { SetGroup, SetLine, useTabAlert } from "./settings-save";
 import { LINE_KIND_LABEL, LINE_KINDS, quotaForecast, type LineUsageSummary } from "@/lib/line-usage-rules";
@@ -63,7 +64,7 @@ export function LineUsagePanel({ initial }: { initial?: Usage } = {}) {
   );
 }
 
-const thaiDate = (d: string) => new Date(`${d}T12:00:00+07:00`).toLocaleDateString("th-TH", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Bangkok" });
+const thaiDate = (d: string) => dmy(d);
 
 /** ถ้าใช้อัตรานี้ (ตั้งแต่ต้นเดือน) จะหมดประมาณวันที่ไหน */
 function Forecast({ limit, used }: { limit: number | null; used: number }) {

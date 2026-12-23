@@ -1,5 +1,6 @@
 "use client";
 
+import { DateInput } from "@/components/date-input";
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../icons";
 import { SetGroup, useAreaAccess, useSaveUnit } from "./settings-save";
@@ -38,7 +39,7 @@ export function PointsSettings() {
     <div className="hb-settings">
       <SetGroup title="แต้มสุขภาพ" area="hbPoints" dirty={dirty} info="คนไข้ที่มี HN และผูก LINE เก็บแต้มจากข้อมูลที่คลินิก (นัด แล็บ ความดันที่คลินิก วัคซีน) และการบันทึกในสมุด · แต้มหมดอายุทุกสิ้นปี">
         <div className="hb-two">
-          <label className="hb-field">เริ่มนับแต้มวันที่<input type="date" value={c.startOn} onChange={(e) => e.target.value && setC({ ...c, startOn: e.target.value })} /></label>
+          <label className="hb-field">เริ่มนับแต้มวันที่<DateInput value={c.startOn} onChange={(v) => v && setC({ ...c, startOn: v })} /></label>
           <label className="hb-field">แต้มสูงสุดต่อเดือน{intIn(c.monthCap, (n) => setC({ ...c, monthCap: n }), 5)}</label>
         </div>
         <div className="hb-two">

@@ -1,5 +1,6 @@
 "use client";
 
+import { DateInput } from "@/components/date-input";
 import { dmyAt, dmyTimeAt } from "@/lib/date-format";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -257,8 +258,8 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
         </div>
         <div className="lab-filters">
           <label className="search-box lab-search"><Icon name="search" size={16} /><input type="search" aria-label="ค้นชื่อ / HN" placeholder="ค้นชื่อ / HN" value={q} onChange={(e) => { setOnlyId(null); setQ(e.target.value); }} /></label>
-          <label className="lab-date">ตั้งแต่<input type="date" value={from} onChange={(e) => { setOnlyId(null); setFrom(e.target.value); }} /></label>
-          <label className="lab-date">ถึง<input type="date" value={to} onChange={(e) => { setOnlyId(null); setTo(e.target.value); }} /></label>
+          <label className="lab-date">ตั้งแต่<DateInput value={from} onChange={(v) => { setOnlyId(null); setFrom(v); }} /></label>
+          <label className="lab-date">ถึง<DateInput value={to} onChange={(v) => { setOnlyId(null); setTo(v); }} /></label>
           {(from || to) && <button type="button" className="link-btn small" onClick={() => { setFrom(""); setTo(""); }}>ล้างวันที่</button>}
         </div>
       </div>

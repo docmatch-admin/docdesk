@@ -1,5 +1,6 @@
 "use client";
 
+import { DateInput } from "@/components/date-input";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { bangkokToday, thaiFullDate } from "@/lib/appointment-rules";
 import {
@@ -259,7 +260,7 @@ export function ClinicHoursSettings({ initialSlots = [] }: { initialSlots?: Slot
       <SetGroup title="วันหยุดพิเศษ" area="closures" info="วันที่ปิดทั้งวัน ฟอร์มนัดจะไม่ให้เลือก · เพิ่ม/ลบแล้วมีผลทันที">
         <SetLine label="เพิ่มวันหยุด" desc="วันและเหตุผล (ไม่ใส่ก็ได้)">
           <form className="row set-closure" onSubmit={addClosure}>
-            <input type="date" aria-label="วันหยุด" min={today} value={newClosure.date} onChange={(e) => setNewClosure({ ...newClosure, date: e.target.value })} />
+            <DateInput aria-label="วันหยุด" min={today} value={newClosure.date} onChange={(v) => setNewClosure({ ...newClosure, date: v })} />
             <input aria-label="เหตุผล" placeholder="เช่น วันหยุดสงกรานต์" value={newClosure.reason} onChange={(e) => setNewClosure({ ...newClosure, reason: e.target.value })} />
             <button className="btn ghost" disabled={!newClosure.date}>เพิ่มวันหยุด</button>
           </form>

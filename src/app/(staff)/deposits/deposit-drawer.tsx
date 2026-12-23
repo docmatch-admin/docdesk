@@ -1,5 +1,6 @@
 "use client";
 
+import { DateInput } from "@/components/date-input";
 import { dmyTimeAt } from "@/lib/date-format";
 import { useEffect, useState } from "react";
 import { thaiFullDate } from "@/lib/appointment-rules";
@@ -135,7 +136,7 @@ function DepositForm({ defaults: d, onIssued, onOpen }: { defaults: DepositDefau
         <label>HN<input value={f.hn} onChange={(e) => set({ hn: e.target.value })} inputMode="numeric" autoComplete="off" /></label>
         <label>เบอร์โทร<input value={f.phone} onChange={(e) => set({ phone: e.target.value })} inputMode="tel" autoComplete="off" /></label>
         <label className="span2">บริการที่จอง<input value={f.service} onChange={(e) => set({ service: e.target.value })} autoComplete="off" /></label>
-        <label className="span2">วันนัด<input type="date" value={f.appoint_date} onChange={(e) => set({ appoint_date: e.target.value })} /></label>
+        <label className="span2">วันนัด<DateInput value={f.appoint_date} onChange={(v) => set({ appoint_date: v })} /></label>
         <label className="span4">หมายเหตุ<input value={f.note} onChange={(e) => set({ note: e.target.value })} autoComplete="off" /></label>
       </div>
       <label className="raw dep-check"><input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} /> ตรวจในแอปธนาคาร/ถุงเงินแล้ว เงินเข้าจริงตามยอดนี้</label>
@@ -199,7 +200,7 @@ function DepositView({ id, isAdmin, onChanged }: { id: string; isAdmin: boolean;
 
       {mode === "move" && (
         <form className="appt-form" onSubmit={(e) => { e.preventDefault(); post("move", { appoint_date: date || null }, "โยกวันนัดแล้ว"); }}>
-          <div className="appt-grid"><label className="span2">วันนัดใหม่<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label></div>
+          <div className="appt-grid"><label className="span2">วันนัดใหม่<DateInput value={date} onChange={setDate} /></label></div>
           <div className="drawer-actions"><button className="btn primary" disabled={busy}>บันทึก</button><button type="button" className="btn ghost" onClick={() => setMode("view")}>ยกเลิก</button></div>
         </form>
       )}

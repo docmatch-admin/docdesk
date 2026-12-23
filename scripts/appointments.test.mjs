@@ -829,7 +829,7 @@ test("preset default_days → ช่องวัน หรือช่องเ�
   assert.deepEqual(rules.offsetFromDays(7), { value: 7, unit: "day" });
   assert.deepEqual(rules.offsetFromDays(30), { value: 1, unit: "month" });
   assert.deepEqual(rules.offsetFromDays(90), { value: 3, unit: "month" });
-  assert.equal(rules.thaiMediumDate("2026-11-23"), "จันทร์ 23 พ.ย. 2569");
+  assert.equal(rules.thaiMediumDate("2026-11-23"), "จันทร์ 23/11/69");
 });
 
 test("เลื่อนนัดถัดไปตาม: เฉพาะที่นับจากนัดก่อนหน้าเป็นทอดๆ แก้นัดแรกแล้วที่นับจากนัดแรกเลื่อนด้วย", () => {
@@ -1198,9 +1198,9 @@ test("ใบนัด series: ตารางเข็ม ✓ ฉีดแล้
   assert.equal(th.title, "ใบนัดวัคซีน");
   assert.equal(th.titleEditable, false);
   assert.deepEqual(th.series.map((r) => [r.label, r.when, r.current]), [
-    ["✓ เข็ม 1", "ฉีดแล้ว จันทร์ 9 พ.ย. 2569", false],
-    ["เข็ม 2", "พุธ 9 ธ.ค. 2569 · 08:00–12:00 น.", true],
-    ["เข็ม 3", "อาทิตย์ 9 พ.ค. 2570 · 13:00–18:00 น.", false],
+    ["✓ เข็ม 1", "ฉีดแล้ว จันทร์ 09/11/69", false],
+    ["เข็ม 2", "พุธ 09/12/69 · 08:00–12:00 น.", true],
+    ["เข็ม 3", "อาทิตย์ 09/05/70 · 13:00–18:00 น.", false],
   ]);
   assert.equal(th.seriesNote, null);
   const en = slipLib.slipView(data, "en");

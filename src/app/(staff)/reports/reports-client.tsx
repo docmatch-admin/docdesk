@@ -1,5 +1,6 @@
 "use client";
 
+import { DateInput } from "@/components/date-input";
 import { dmy, my } from "@/lib/date-format";
 import { tagLabel } from "@/lib/sensitive-rules";
 import { useEffect, useMemo, useState } from "react";
@@ -70,8 +71,8 @@ export function ReportsClient() {
           <button className={unit === "day" ? "on" : ""} onClick={() => changeUnit("day")}>รายวัน</button>
           <button className={unit === "month" ? "on" : ""} onClick={() => changeUnit("month")}>รายเดือน</button>
         </div>
-        <label>ตั้งแต่<input type="date" value={from} max={to} onChange={(e) => setRange({ from: e.target.value, to })} /></label>
-        <label>ถึง<input type="date" value={to} min={from} onChange={(e) => setRange({ from, to: e.target.value })} /></label>
+        <label>ตั้งแต่<DateInput value={from} max={to} onChange={(v) => setRange({ from: v, to })} /></label>
+        <label>ถึง<DateInput value={to} min={from} onChange={(v) => setRange({ from, to: v })} /></label>
         <label>แท็กที่ส่งออก
           <select value={picked ?? ""} onChange={(e) => setPicked(e.target.value || null)}>
             <option value="">ทุกแท็ก</option>

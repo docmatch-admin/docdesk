@@ -1,5 +1,6 @@
 "use client";
 
+import { DateInput } from "@/components/date-input";
 import { useEffect, useRef, useState } from "react";
 
 /**
@@ -42,7 +43,7 @@ export function MissedReschedule({ id, name, today, onDone, className = "btn gho
       {open && (
         <div className="missed-rs-pop" role="dialog" aria-label={`เลื่อนนัด ${name}`}>
           <label className="raw small">วันนัดใหม่
-            <input type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} />
+            <DateInput value={date} min={today} onChange={setDate} />
           </label>
           {err && <p className="err small">{err}</p>}
           <div className="missed-rs-actions">

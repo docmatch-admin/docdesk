@@ -1,5 +1,6 @@
 "use client";
 // แต้มสุขภาพ: แต้มเป็นหลัก · เงินบอกที่รางวัลถัดไป · แต้มหมดอายุทุกสิ้นปี
+import { dmy } from "@/lib/date-format";
 import { useState } from "react";
 import s from "./health.module.css";
 import { CHead, Card, Icon, Seg, Top } from "./ui";
@@ -13,7 +14,6 @@ export interface PointsData {
 }
 
 /** วันที่ตัวเลข วว/ดด/ปป (พ.ศ.) */
-const dmy = (d: string) => `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}/${String(Number(d.slice(0, 4)) + 543).slice(2)}`;
 const n = (v: number) => v.toLocaleString("en-US");
 const daysTo = (to: string, today: string) => Math.round((Date.parse(to) - Date.parse(today)) / 86400_000);
 

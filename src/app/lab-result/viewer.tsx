@@ -1,5 +1,6 @@
 "use client";
 
+import { bkkDay, dmyAt, dmyCE } from "@/lib/date-format";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const LIFF_SDK = "https://static.line-scdn.net/liff/edge/2/sdk.js";
@@ -87,7 +88,8 @@ export function errorFor(lang: Lang, status: number | null, serverError: string 
   return VIEWER_TEXT.en.genericFail;
 }
 
-const dateIn = (iso: string | null, locale: string) => (iso ? new Date(iso).toLocaleDateString(locale, { dateStyle: "long", timeZone: "Asia/Bangkok" }) : "–");
+// วัน/เดือน/ปี ตัวเลข: ไทย 23/12/69 · ภาษาอื่น 23/12/2026
+const dateIn = (iso: string | null, locale: string) => (iso ? (locale.startsWith("th") ? dmyAt(iso) : dmyCE(bkkDay(iso))) : "–");
 
 async function post<T>(path: string, body: Record<string, unknown>): Promise<{ ok: true; data: T } | { ok: false; error?: string; status: number | null }> {
   const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);

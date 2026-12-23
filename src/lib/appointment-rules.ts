@@ -156,7 +156,6 @@ export function normalizeAppointmentSettings(value: unknown): AppointmentSetting
 export const TZ = "Asia/Bangkok";
 const WEEKDAY_TH = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
 const MONTH_TH = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
-const MONTH_TH_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const MONTH_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAY_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -187,8 +186,8 @@ export const thaiFullDate = (date: string) =>
 /** "จ. 16 พ.ย. 69" สำหรับตารางและปุ่ม */
 export const thaiShortDate = (date: string) =>
   `${WEEKDAY_TH[weekday(date)]} ${dmy(date)}`;
-export const thaiMediumDate = (date: string) =>
-  `${WEEKDAY_TH[weekday(date)]} ${Number(date.slice(8, 10))} ${MONTH_TH_SHORT[Number(date.slice(5, 7)) - 1]} ${Number(date.slice(0, 4)) + 543}`;
+/** "พุธ 23/12/69" (ไม่ใช้ชื่อเดือนย่อ) */
+export const thaiMediumDate = (date: string) => `${WEEKDAY_TH[weekday(date)]} ${dmy(date)}`;
 export const englishDate = (date: string) =>
   `${WEEKDAY_EN[weekday(date)]}, ${Number(date.slice(8, 10))} ${MONTH_EN[Number(date.slice(5, 7)) - 1]} ${date.slice(0, 4)}`;
 /** "08:00" ตัวคั่น ":" ทั้งระบบ (ชื่อเดิมคงไว้ ใช้หลายที่) */

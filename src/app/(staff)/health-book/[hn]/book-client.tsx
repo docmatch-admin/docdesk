@@ -1,5 +1,6 @@
 "use client";
 
+import { DateInput } from "@/components/date-input";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -435,7 +436,7 @@ function MedForm({ m, busy, err, onChange, onClose, onSave, onStop }: { m: Extra
       <h2>{m.med ? `แก้วิธีใช้ยา · ${m.med.name}` : "เพิ่มยาที่คลินิกสั่ง"}</h2>
       {!m.med && <label className="hb-field">ชื่อยา<input value={m.name} placeholder="เช่น METFORMIN 500 MG" maxLength={120} autoFocus onChange={(e) => onChange({ ...m, name: e.target.value.toUpperCase() })} /></label>}
       <PlanFields plan={m.plan} onPlan={(plan) => onChange({ ...m, plan })} qty={null} unit={null} start={m.start} />
-      <label className="hb-field">เริ่มใช้<input type="date" value={m.start} onChange={(e) => e.target.value && onChange({ ...m, start: e.target.value })} /></label>
+      <label className="hb-field">เริ่มใช้<DateInput value={m.start} onChange={(v) => v && onChange({ ...m, start: v })} /></label>
       {err && <p className="error small" style={{ margin: 0 }}>{err}</p>}
       <div className="hb-actions">
         {onStop && (askStop
@@ -461,8 +462,8 @@ function VaccineForm({ m, busy, err, onChange, onClose, onSave, onRemove }: { m:
         <label className="hb-field">จากทั้งหมด (เข็ม)<input inputMode="numeric" value={m.doseTotal} placeholder="ไม่ระบุ" onChange={(e) => onChange({ ...m, doseTotal: num(e.target.value) })} /></label>
       </div>
       <div className="hb-two">
-        <label className="hb-field">วันที่ฉีด<input type="date" value={m.givenOn} onChange={(e) => onChange({ ...m, givenOn: e.target.value })} /></label>
-        <label className="hb-field">นัดเข็มถัดไป<input type="date" value={m.nextDue} min={m.givenOn ? addDays(m.givenOn, 1) : undefined} onChange={(e) => onChange({ ...m, nextDue: e.target.value })} /></label>
+        <label className="hb-field">วันที่ฉีด<DateInput value={m.givenOn} onChange={(v) => onChange({ ...m, givenOn: v })} /></label>
+        <label className="hb-field">นัดเข็มถัดไป<DateInput value={m.nextDue} min={m.givenOn ? addDays(m.givenOn, 1) : undefined} placeholder="ไม่นัด" onChange={(v) => onChange({ ...m, nextDue: v })} /></label>
       </div>
       {err && <p className="error small" style={{ margin: 0 }}>{err}</p>}
       <div className="hb-actions">
