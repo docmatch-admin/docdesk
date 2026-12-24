@@ -8,6 +8,8 @@ export const LAST_SLOT_BEFORE_CLOSE_MINUTES = 30;
 export interface BookingTemplates {
   confirm: string;
   ask_datetime: string;
+  ask_time: string;
+  ask_date: string;
   ask_service: string;
   offer_closed: string;
   offer_past: string;
@@ -18,6 +20,8 @@ export interface BookingTemplates {
 export const DEFAULT_BOOKING_TEMPLATES: BookingTemplates = {
   confirm: "ได้เลยค่ะ จอง{บริการ}ให้วัน{วัน}ที่ {วันที่} เวลา {เวลา} น. นะคะ 😊 มาถึงแจ้งชื่อที่เคาน์เตอร์ได้เลยค่ะ",
   ask_datetime: "ได้เลยค่ะ สะดวกมาวันไหน เวลากี่โมงดีคะ",
+  ask_time: "ได้เลยค่ะ วัน{วัน}ที่ {วันที่} สะดวกกี่โมงดีคะ",
+  ask_date: "ได้เลยค่ะ เวลา {เวลา} น. สะดวกมาวันไหนดีคะ",
   ask_service: "ได้เลยค่ะ สนใจจองบริการอะไรดีคะ",
   offer_closed: "เวลานั้นคลินิกปิดทำการค่ะ สะดวกเป็น{ตัวเลือก}ไหมคะ",
   offer_past: "เวลานั้นผ่านไปแล้วค่ะ สะดวกเป็น{ตัวเลือก}ไหมคะ",
@@ -28,6 +32,8 @@ export const DEFAULT_BOOKING_TEMPLATES: BookingTemplates = {
 export const BOOKING_TEMPLATE_LABEL: Record<keyof BookingTemplates, string> = {
   confirm: "ยืนยันนัด ใช้ {บริการ} {วัน} {วันที่} {เวลา}",
   ask_datetime: "ถามวันเวลา",
+  ask_time: "บอกวันแล้ว ถามเวลา ใช้ {วัน} {วันที่}",
+  ask_date: "บอกเวลาแล้ว ถามวัน ใช้ {เวลา}",
   ask_service: "ถามบริการ",
   offer_closed: "เวลาที่ขอคลินิกปิด ใช้ {ตัวเลือก}",
   offer_past: "เวลาผ่านไปแล้ว ใช้ {ตัวเลือก}",
@@ -223,6 +229,8 @@ export interface BookingDecision {
   name: string | null;
   is_change: boolean;
   slots: BookingSlot[];
+  /** ลูกค้าบอกมาครึ่งเดียว ถามเฉพาะส่วนที่ขาด */
+  missing?: "time" | "date";
 }
 
 export function decideBooking(req: BookingRequest, ctx: {
@@ -246,7 +254,12 @@ export function decideBooking(req: BookingRequest, ctx: {
   const match = matchService(service, ctx.catalog);
   if (match === "unavailable") return { ...base, action: "unavailable" };
   if (match === "unknown") return { ...base, action: "unknown_service" };
-  if (!date || !time) return { ...base, action: "ask_datetime" };
+  if (!date || !time) {
+    // วันที่ผ่านแล้วหรือวันที่ปิด ถามใหม่ทั้งวันและเวลา
+    const openDay = !!date && date >= localToday(ctx.now, ctx.hours.tz || "Asia/Bangkok") && !!bookableRange(date, ctx.hours);
+    const missing = openDay ? "time" as const : !date && time ? "date" as const : undefined;
+    return { ...base, action: "ask_datetime", ...(missing ? { missing } : {}) };
+  }
   if (isStillBookable(date, time, ctx.hours, ctx.now)) return { ...base, action: "confirm" };
 
   const passed = instantOf(date, time, ctx.hours.tz || "Asia/Bangkok") <= ctx.now;
@@ -264,7 +277,10 @@ export function bookingText(d: BookingDecision, t: BookingTemplates): string {
         บริการ: d.service ?? "", วัน: thaiWeekday(d.date as string), วันที่: thaiDate(d.date as string), เวลา: thaiTime(d.time as string),
       });
     case "ask_service": return t.ask_service;
-    case "ask_datetime": return t.ask_datetime;
+    case "ask_datetime":
+      if (d.missing === "time" && d.date) return fillTemplate(t.ask_time, { วัน: thaiWeekday(d.date), วันที่: thaiDate(d.date) });
+      if (d.missing === "date" && d.time) return fillTemplate(t.ask_date, { เวลา: thaiTime(d.time) });
+      return t.ask_datetime;
     case "offer_closed": return fillTemplate(t.offer_closed, { ตัวเลือก: options });
     case "offer_past": return fillTemplate(t.offer_past, { ตัวเลือก: options });
     default: return fillTemplate(t.unavailable, { บริการ: d.service ?? "" });
@@ -283,6 +299,26 @@ export function bookingOption(d: BookingDecision, t: BookingTemplates): Suggesti
       : undefined,
     booking: { action: d.action, service: d.service, date: d.date, time: d.time, name: d.name, is_change: d.is_change },
   };
+}
+
+/** ถามเรื่องอื่นมาพร้อมการจอง (ไม่นับช่อง "ราคา: ฿999" ของแบบฟอร์มจองจากเว็บ) */
+const OTHER_ASK = /ราคา(?!\s*[:：])|เท่าไ|กี่บาท|ค่าใช้จ่าย|แผนที่|ที่อยู่|พิกัด|โลเคชั่น|location|google|จอดรถ|งดอาหาร|งดน้ำ|เตรียมตัว|ใช้สิทธิ|บัตรทอง|ประกันสังคม|เบิก|ใช้เวลา|รอผล/i;
+export const asksBesidesBooking = (text: string) => OTHER_ASK.test(text);
+export const SIDE_UNANSWERED_NOTE = "ลูกค้าถามเรื่องอื่นมาด้วย ตรวจว่าตอบครบก่อนส่ง";
+
+/**
+ * รวมคำตอบเรื่องอื่นกับข้อความจองที่โค้ดตรวจแล้ว: ตอบคำถามก่อน แล้วค่อยเรื่องนัด
+ * ความมั่นใจใช้ค่าที่ต่ำกว่า คำตอบที่ยังไม่ยืนยันจึงไม่ถูกส่งเอง
+ */
+export function withSideAnswer(booking: SuggestionOption, side: SuggestionOption | null, question: string): SuggestionOption {
+  if (side) {
+    return {
+      ...booking, text: `${side.text}\n${booking.text}`, ref_ids: side.ref_ids, confidence: Math.min(booking.confidence, side.confidence),
+      note: [side.note, booking.note].filter(Boolean).join(" · ") || undefined,
+    };
+  }
+  if (!asksBesidesBooking(question)) return booking;
+  return { ...booking, confidence: Math.min(booking.confidence, 0.6), note: [booking.note, SIDE_UNANSWERED_NOTE].filter(Boolean).join(" · ") };
 }
 
 /** ลูกค้าขอจองบริการที่ระบุว่ายังไม่มี คืนคำที่พบ AI อาจตอบว่าไม่ใช่การจองหรือส่งให้คน ทั้งที่ควรตอบได้เลย */

@@ -1,3 +1,4 @@
+import { hasBookingSignal } from "./booking-rules";
 import { scrubPII } from "./pii";
 import { classifyClosingMessage, isAttachmentPlaceholder } from "./suggest-rules";
 
@@ -34,6 +35,10 @@ interface Candidate extends Pair { id: string; starred: boolean; active: boolean
 
 const HAS_PRICE = /\d[\d,]*\s*(บาท|฿|baht)|ราคา\s*\d/i;
 const HAS_NAME = /(?<!ขอบ|ขอบพระ)คุณ\s?(?!หมอ|พยาบาล|ลูกค้า|แม่|พ่อ|แพทย์|ภาพ|สมบัติ|ค่า|สามารถ|ต้อง|จะ|มี)[ก-๙]{2,}/;
+const HELLO = /^(สวัสดี|หวัดดี|ดีครับ|ดีค่ะ|hello|hi)[\s!.]*(ครับ|ค่ะ|คะ|คับ|จ้า)?[\s!.]*$/i;
+/** คำถามที่ติดดาวไปก็ไม่มีประโยชน์: ทักทาย มีสติกเกอร์หรือไฟล์ปน หรือเรื่องจอง ซึ่งระบบจองตอบเอง */
+const poorStarQuestion = (q: string) =>
+  HELLO.test(q.trim()) || q.split("\n").some(isAttachmentPlaceholder) || hasBookingSignal(q) || /วันที่ต้องการ/.test(q);
 const MAX_STAR_CHARS = 200;
 export const MAX_STAR_CANDIDATES = 10;
 
@@ -43,7 +48,7 @@ export function starCandidates<T extends Candidate>(examples: T[], repeats: Repe
   const starredGroups = new Set(examples.filter((e) => e.starred).map((e) => info.get(e.id)?.group_id).filter(Boolean));
   const seen = new Set<string>();
   return examples
-    .filter((e) => e.active && !e.starred && info.has(e.id) && !notReusableReason(e))
+    .filter((e) => e.active && !e.starred && info.has(e.id) && !notReusableReason(e) && !poorStarQuestion(e.question))
     .filter((e) => [...e.answer].length <= MAX_STAR_CHARS && !HAS_PRICE.test(e.answer) && !HAS_NAME.test(e.answer) && scrubPII(e.answer) === e.answer)
     .map((e) => ({ ...e, repeats: info.get(e.id)!.repeats }))
     .sort((a, b) => b.repeats - a.repeats || b.use_count - a.use_count || b.created_at.localeCompare(a.created_at))

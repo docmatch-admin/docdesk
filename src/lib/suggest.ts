@@ -3,6 +3,7 @@ import { callModel, embed } from "./ai";
 import {
   bookingCalendar, bookingOption, decideBooking, findUnavailableRequest, hasBookingSignal, localToday, maskBookingPii,
   resolveBookingDate, resolveBookingTime, type BookingRequest,
+  asksBesidesBooking, withSideAnswer,
 } from "./booking-rules";
 import { activeBookings, loadBookingCatalog, loadBookingTemplates, loadBusinessHours, loadConversationBookings } from "./booking-store";
 import { LAB_RULES } from "./lab-pricing";
@@ -16,7 +17,7 @@ import { DEFAULT_CLINIC_PROFILE, getSetting, isWithinBusinessHours, resolveAiMod
 import { applyNumberGuard, buildNumberSources } from "./number-guard";
 import { applyPriceConflictGuard, buildPriceEntries, findPriceConflicts, noPriceAnswer, type WebsitePriceRow } from "./price-catalog";
 import { scrubPII } from "./pii";
-import { lengthRule, maxAnswerChars, replyDepth } from "./reply-depth";
+import { lengthRule, MAX_DETAILED_CHARS, maxAnswerChars, replyDepth } from "./reply-depth";
 import { applySensitiveGuard, matchSensitive, SENSITIVE_PROMPT_RULES, SENSITIVE_TAG } from "./sensitive-rules";
 import { loadSensitiveKeywords, markConversationSensitive } from "./sensitive-store";
 import { applyClaimGuard, applyLengthGuard, applySameChannelGuard, hasUrgentSignal, pickStarredAnswer, pickStyleExamples, shouldSkipSuggestion, sortByStyle } from "./suggest-rules";
@@ -350,6 +351,7 @@ ${alreadySensitive ? `${SENSITIVE_PROMPT_RULES}\n` : ""}- booking: ดึงจ�
   - date: YYYY-MM-DD ปี ค.ศ. จากปฏิทินที่ให้ / time: HH:MM แบบ 24 ชั่วโมง เช่น บ่าย 3 = 15:00
   - name: ชื่อที่ลูกค้าบอกเองในแชท ถ้าไม่ได้บอกให้เป็น null
   - is_change: true เมื่อขอเปลี่ยนวันเวลาของนัดเดิม
+  - side_answer: ถ้าข้อความล่าสุดถามเรื่องอื่นมาพร้อมการจอง เช่น ราคารวม แผนที่ การงดอาหาร ให้ตอบทุกเรื่องนั้นที่นี่ เรื่องละ 1 บรรทัดสั้นๆ ตามกฎเดียวกับ options ห้ามพูดเรื่องวันเวลานัด คิวว่าง หรือยืนยันนัด เพราะระบบต่อท้ายให้เอง เรื่องไหนไม่มีข้อมูลให้บอกว่าเจ้าหน้าที่จะตรวจสอบให้ พร้อม side_confidence ถ้าไม่ได้ถามเรื่องอื่นให้เป็น ""
   - ไม่ต้องตัดสินว่ารับนัดได้ไหม ระบบตรวจเอง แม้บริการไม่มีหรือเวลาปิดก็ยังเป็น intent "booking" และไม่ต้องตั้ง needs_human เพราะเหตุนั้น
 
 ตัวอย่างสำนวนที่ดี ใช้เป็นแบบความยาวและน้ำเสียงเท่านั้น ห้ามนำราคา เวลา หรือเงื่อนไขในตัวอย่างไปตอบ ข้อเท็จจริงต้องมาจากข้อมูลที่ให้เท่านั้น:
@@ -358,6 +360,7 @@ ${[...STYLE_FEW_SHOT, ...clinicStyle.map((e) => e.answer)].map((s) => `- "${s}"`
 ตอบเป็น JSON:
 {"needs_human": boolean, "reason": "เหตุผลสั้นๆ ถ้า needs_human", "suggested_tags": ["..."],
  "sensitive": false, "intent": "booking|symptom|other", "red_flag": false, "used_image": false, "booking": {"service": "...", "date": "YYYY-MM-DD", "time": "HH:MM", "name": null, "is_change": false},
+ "side_answer": "", "side_confidence": 0.0,
  "options": [{"text": "...", "source": "knowledge|example|history", "ref_ids": ["..."], "confidence": 0.0, "kind": "ask|advice|other", "note": "ถ้ามี"}]}`;
 
   const user = `## ฐานข้อมูลคลินิก
@@ -395,7 +398,7 @@ ${safeQuestion || "(ส่งมาแต่รูป ดูรูปที่�
     ? Promise.resolve(db.from("reply_examples").select("id").in("id", examples.map((e) => e.id)).in("source", ["line_import", "manual_paste"]))
     : Promise.resolve({ data: [] as { id: string }[] });
   importedP.catch(() => {});
-  const out = await callModel<{ needs_human?: boolean; reason?: string; suggested_tags?: unknown; sensitive?: boolean; intent?: string; red_flag?: boolean; used_image?: boolean; booking?: BookingRequest; options?: Partial<SuggestionOption>[] }>({ task: "draft", system, user, temperature: 0.4, ...(depth === "detailed" ? { effort: "medium" as const } : {}) });
+  const out = await callModel<{ needs_human?: boolean; reason?: string; suggested_tags?: unknown; sensitive?: boolean; intent?: string; red_flag?: boolean; used_image?: boolean; booking?: BookingRequest; side_answer?: unknown; side_confidence?: unknown; options?: Partial<SuggestionOption>[] }>({ task: "draft", system, user, temperature: 0.4, ...(depth === "detailed" ? { effort: "medium" as const } : {}) });
   const suggested_tags = sanitizeSuggestedTags(out.suggested_tags, tagNames);
 
   const validSources: SuggestionSource[] = ["knowledge", "example", "history"];
@@ -410,6 +413,16 @@ ${safeQuestion || "(ส่งมาแต่รูป ดูรูปที่�
     // เวลาเปิดวันนี้มาจากค่าตั้งเวลาทำการ ใช้ยืนยันเวลาในคำตอบได้
     extraTrusted: [...(labContext ? [labContext] : []), todayHoursText(hours, new Date(now))],
   });
+  const guard = (o: SuggestionOption, maxChars: number): SuggestionOption => {
+    const checked = [
+      (x: SuggestionOption) => applyNumberGuard(x, numberSources),
+      (x: SuggestionOption) => applyPriceConflictGuard(x, question, priceEntries),
+      (x: SuggestionOption) => applyClaimGuard(x, numberSources.trusted),
+      (x: SuggestionOption) => applySameChannelGuard(x, convChannel),
+      (x: SuggestionOption) => applyLengthGuard(x, examples.filter((e) => e.starred).map((e) => e.answer), maxChars),
+    ].reduce((x, f) => f(x), o);
+    return pendingImage || (images.length && out.used_image === true) ? applyImageGuard(checked) : checked;
+  };
   let options: SuggestionOption[] = (out.options ?? [])
     .filter((o) => typeof o.text === "string" && o.text.trim())
     .slice(0, 3)
@@ -420,12 +433,7 @@ ${safeQuestion || "(ส่งมาแต่รูป ดูรูปที่�
       confidence: Math.max(0, Math.min(1, Number(o.confidence) || 0)),
       ...(o.note ? { note: String(o.note) } : {}),
     }))
-    .map((o) => applyNumberGuard(o, numberSources))
-    .map((o) => applyPriceConflictGuard(o, question, priceEntries))
-    .map((o) => applyClaimGuard(o, numberSources.trusted))
-    .map((o) => applySameChannelGuard(o, convChannel))
-    .map((o) => applyLengthGuard(o, examples.filter((e) => e.starred).map((e) => e.answer), maxAnswerChars(depth)))
-    .map((o) => (pendingImage || (images.length && out.used_image === true) ? applyImageGuard(o) : o));
+    .map((o) => guard(o, maxAnswerChars(depth)));
 
   // บริการไม่มีราคา: ตัวเลือกแรกเป็นข้อความจากเว็บ ไม่ขึ้นกับ AI
   const noPrice = noPriceAnswer(question, priceEntries);
@@ -448,10 +456,14 @@ ${safeQuestion || "(ส่งมาแต่รูป ดูรูปที่�
       date: bookingDate,
       time: bookingTime,
     }, { catalog, hours, now, current });
-    options = [bookingOption(decision, await loadBookingTemplates()), ...options].slice(0, 3);
+    const sideText = typeof out.side_answer === "string" ? out.side_answer.trim() : "";
+    const side = sideText
+      ? guard({ text: sideText, source: "knowledge", ref_ids: [], confidence: Math.max(0, Math.min(1, Number(out.side_confidence) || 0)) }, MAX_DETAILED_CHARS)
+      : null;
+    options = [withSideAnswer(bookingOption(decision, await loadBookingTemplates()), side, safeQuestion), ...options].slice(0, 3);
     // ปฏิเสธหรือเสนอเวลาอื่นไม่ได้รับปากอะไร ตอบได้เลย เว้นแต่มีเรื่องด่วน ไม่ใช้ hasSensitiveSignal เพราะติดคำว่าไข้ใน "วัคซีนไข้หวัดใหญ่"
     const noCommitment = decision.action === "unavailable" || decision.action === "offer_closed" || decision.action === "offer_past";
-    if (noCommitment && !hasUrgentSignal(question)) needs_human = false;
+    if (noCommitment && !side && !asksBesidesBooking(safeQuestion) && !hasUrgentSignal(question)) needs_human = false;
   }
   // เรื่องอาการ: โค้ดคัดกรอง red flag และกันคำแนะนำที่แพทย์ยังไม่อนุมัติ ไม่เชื่อ AI อย่างเดียว
   const redFlag = findRedFlag(customerText) ?? (out.red_flag === true ? "AI ประเมินว่ามีสัญญาณอันตราย" : null);

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
+import { dismissGap, listGaps } from "@/lib/teach-gaps";
 import { answerAsCustomer } from "@/lib/suggest";
 import { MAX_TEACH_CHARS, TEACH_ERRORS, type TeachProposal } from "@/lib/teach-rules";
 import { listTeachings, proposeTeaching, revertTeaching, saveTeaching, type TeachTurn } from "@/lib/teach-store";
@@ -13,6 +14,9 @@ const bad = (error: string, status = 400) => NextResponse.json({ error }, { stat
 export async function GET(req: Request) {
   const { error } = await requireAdmin();
   if (error) return error;
+  if (new URL(req.url).searchParams.get("view") === "gaps") {
+    return NextResponse.json({ gaps: await listGaps() }, { headers: { "Cache-Control": "no-store" } });
+  }
   const page = Math.max(0, Math.trunc(Number(new URL(req.url).searchParams.get("page"))) || 0);
   try {
     return NextResponse.json(await listTeachings(page), { headers: { "Cache-Control": "no-store" } });
@@ -44,6 +48,10 @@ export async function POST(req: Request) {
     if (b.action === "revert" && typeof b.id === "string") {
       const r = await revertTeaching(b.id, user.id);
       return r.ok ? NextResponse.json(r) : bad(r.error, r.status);
+    }
+    if (b.action === "dismiss_gap" && typeof b.id === "string") {
+      await dismissGap(b.id);
+      return NextResponse.json({ ok: true });
     }
     return bad("bad request");
   } catch (e) {

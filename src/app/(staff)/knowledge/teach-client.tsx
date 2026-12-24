@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { bkkDay, dmy, dmyAt, dmyTimeAt } from "@/lib/date-format";
+import type { TeachGap } from "@/lib/teach-gaps";
 import type { TeachProposal } from "@/lib/teach-rules";
 import type { TeachLog } from "@/lib/teach-store";
 
@@ -28,9 +29,27 @@ export function TeachClient() {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [historyKey, setHistoryKey] = useState(0);
+  const [gaps, setGaps] = useState<TeachGap[]>([]);
+  const gap = useRef<TeachGap | null>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const seq = useRef(0);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.scrollTo({ top: box.current.scrollHeight, behavior: "smooth" }); }, [log.length, busy]);
+
+  useEffect(() => {
+    fetch("/api/knowledge/teach?view=gaps").then((r) => (r.ok ? r.json() : null)).then((j) => setGaps(j?.gaps ?? [])).catch(() => {});
+  }, []);
+  /** เอาออกจากรายการเมื่อสอนแล้วหรือไม่ต้องสอน */
+  const dismissGap = (id: string) => {
+    setGaps((l) => l.filter((g) => g.id !== id));
+    call({ action: "dismiss_gap", id }).catch(() => {});
+  };
+  const teachGap = (g: TeachGap) => {
+    gap.current = g;
+    setMode("teach");
+    setText(`ลูกค้าถามว่า "${g.question}" ให้ตอบว่า ${g.staff ? `"${g.staff}"` : ""}`);
+    input.current?.focus();
+  };
 
   const add = (e: Omit<Entry, "key">) => setLog((l) => [...l, { ...e, key: ++seq.current }]);
   const setCard = (key: number, i: number, patch: Partial<{ p: TeachProposal; state: CardState; error?: string }>) =>
@@ -39,6 +58,8 @@ export function TeachClient() {
   async function send() {
     const t = text.trim();
     if (!t || busy) return;
+    // พิมพ์สอนเรื่องอื่นแทน: ข้อเดิมยังต้องอยู่ในรายการ
+    if (gap.current && !t.includes(gap.current.question)) gap.current = null;
     const history = log.map((e) => ({
       role: e.from === "me" ? "admin" : "ai",
       text: e.mode === "ask" ? `${e.from === "me" ? "(ลองถามแบบลูกค้า)" : "(คำตอบที่ AI ให้ลูกค้า)"} ${e.text}` : [e.text, ...(e.proposals ?? []).map((c) => `เสนอ: ${c.p.title}: ${c.p.content}`)].join("\n"),
@@ -68,6 +89,7 @@ export function TeachClient() {
       const r = await call<{ draft: boolean }>({ action: "save", proposal: p });
       setCard(key, i, { state: r.draft ? "draft" : "saved" });
       setHistoryKey((k) => k + 1);
+      if (gap.current) { dismissGap(gap.current.id); gap.current = null; }
     } catch (e) {
       setCard(key, i, { state: "open", error: errText(e) });
     }
@@ -99,14 +121,33 @@ export function TeachClient() {
             <button className={mode === "teach" ? "on" : ""} aria-pressed={mode === "teach"} onClick={() => setMode("teach")}>สอน</button>
             <button className={mode === "ask" ? "on" : ""} aria-pressed={mode === "ask"} onClick={() => setMode("ask")}>ลองถาม</button>
           </div>
-          <textarea rows={1} value={text} maxLength={1500} aria-label={mode === "teach" ? "สิ่งที่จะสอน AI" : "คำถามแบบลูกค้า"}
+          <textarea ref={input} rows={1} value={text} maxLength={1500} aria-label={mode === "teach" ? "สิ่งที่จะสอน AI" : "คำถามแบบลูกค้า"}
             placeholder={mode === "teach" ? "บอกข้อมูลใหม่ หรือแก้คำตอบที่ผิด" : "พิมพ์คำถามแบบลูกค้า"}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <button className="btn primary" disabled={busy || !text.trim()} onClick={send}>ส่ง</button>
         </div>
       </section>
-      <TeachHistory refresh={historyKey} />
+      <div className="teach-side">
+        {gaps.length > 0 && (
+          <section className="card teach-history" aria-label="AI ยังตอบไม่ได้">
+            <h3>AI ยังตอบไม่ได้ ({gaps.length})</h3>
+            {gaps.map((g) => (
+              <div key={g.id} className="teach-item">
+                <div className="teach-item-main">
+                  <b className="teach-item-text">{g.question}</b>
+                  {g.staff && <div className="teach-item-text">เจ้าหน้าที่ตอบ: {g.staff}</div>}
+                </div>
+                <div className="teach-gap-btns">
+                  <button className="btn primary small" onClick={() => teachGap(g)}>สอน</button>
+                  <button className="btn ghost small" onClick={() => dismissGap(g.id)}>ไม่ต้อง</button>
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+        <TeachHistory refresh={historyKey} />
+      </div>
     </div>
   );
 }
