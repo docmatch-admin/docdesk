@@ -8,7 +8,7 @@ import { lineSendMessages } from "./channels/line";
 import { LineQuotaError } from "./channels/line-log";
 import {
   bmlTime, isUpdateNotice, labBeforeStart, LAB_BUCKET, LAB_COLUMNS, LAB_SENDER_NAME, LAB_SIGNED_URL_SECONDS, LAB_SYNC_LOOKBACK_DAYS, LAB_SYNC_MAX_PAGES,
-  LAB_SYNC_STATE_KEY, LAB_TEAM_GROUP_KEY, labHn, labBookUrl, labMineUrl, labViewUrl, HEARING_SERVICE, type HearingRequest, inLabTab, bangkokDateRange, labSummary, patientNoticeFlex, staffTimelineText,
+  LAB_SYNC_STATE_KEY, LAB_TEAM_GROUP_KEY, labHn, labBookUrl, labMineUrl, labViewUrl, HEARING_SERVICE, type HearingRequest, inLabTab, bangkokDateRange, labSummary, patientNoticeFlex, patientNoticeText, staffTimelineText,
   resultHearingAppointment, shouldAutoNotify, syncAction, syncDue, teamNoticeText, versionOf,
   apptWhen, apptWhenFor, clampLabPage, CONVERSATION_LAB_LIMIT, LAB_PAGE_SIZE, heldForDoctor, labTabFilters, type LabAppointment, type LabResult, type LabSummary, type LabSyncState, type LabTab,
 } from "./lab-results-rules";
@@ -367,11 +367,17 @@ export async function notifyLabResult(id: string, opts: { now?: number; auto?: b
   for (const t of targets) {
     const showName = (await linksOfConversation(t.conversationId)).length > 1;
     const pack = await packOf(t.language);
+    const staffPdf = `${appUrl().replace(/\/$/, "")}/api/lab-results/${r.id}/pdf`;
     const notice = { clinic: pack ? clinicEn : clinic, patientName: r.patient_name, showName, updated, orderDate: r.order_datetime, viewUrl: viewUrlOf(r.id), mineUrl: labMineUrl(liffId(), appUrl()), bookUrl: labBookUrl(liffId(), appUrl(), r.id), appointment, pack , held, advice: adviceLine(advice, pack ? "en" : "th"), summary, bookLabsUrl };
     try {
       await lineSendMessages(t.userId, [patientNoticeFlex(notice)], undefined, { kind: "lab", conversationId: t.conversationId });
       await db.from("messages").insert({
-        conversation_id: t.conversationId, direction: "out", sender_type: "system", body: staffTimelineText(notice, `${appUrl().replace(/\/$/, "")}/api/lab-results/${r.id}/pdf`), language: pack ? pack.lang : "th",
+        conversation_id: t.conversationId, direction: "out", sender_type: "system",
+        // ไทยให้เจ้าหน้าที่อ่าน · ส่งเป็นภาษาอื่น: body = ข้อความที่คนไข้ได้จริง (แชทแสดง "ส่งจริง: ...")
+        ...(pack
+          ? { body: patientNoticeText(notice), body_th: staffTimelineText({ ...notice, pack: null, clinic, advice: adviceLine(advice, "th") }, staffPdf) }
+          : { body: staffTimelineText(notice, staffPdf) }),
+        language: pack ? pack.lang : "th",
         external_id: null, imported_sender_name: LAB_SENDER_NAME,
       });
       sent++;

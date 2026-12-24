@@ -809,7 +809,12 @@ test("ภาษาการ์ดผลแล็บ: บัญชีอังก
   assert.match(flex.altText, /^Your lab results are ready · Results appointment: /);
   assert.equal(ai.calls.chat, 0);
   assert.equal(msg.language, "en");
-  assert.match(msg.body, /ผลแล็บของคุณออกแล้ว/, "ไทม์ไลน์ในแชทเจ้าหน้าที่เป็นไทย");
+  // แชทแสดงไทยให้เจ้าหน้าที่ (body_th) + "ส่งจริง:" ภาษาที่คนไข้ได้ (body) · ไม่ปนสองภาษาในข้อความเดียว
+  assert.match(msg.body_th, /ผลแล็บของคุณออกแล้ว/, "ไทยให้เจ้าหน้าที่");
+  assert.match(msg.body_th, /\/api\/lab-results\/.+\/pdf/, "ลิงก์ PDF เจ้าหน้าที่อยู่ในฝั่งไทย");
+  assert.doesNotMatch(msg.body_th, /[A-Za-z]{4,} (?:vaccine|recommended)|Advice:/, "คำแนะนำในฝั่งไทยเป็นไทย");
+  assert.match(msg.body, /Your lab results are ready/, "ส่งจริงเป็นอังกฤษ");
+  assert.doesNotMatch(msg.body, /[ก-๙]/, "ฝั่งส่งจริงไม่มีไทย");
 });
 
 test("ภาษาการ์ดผลแล็บ: ภาษาอื่น (ja) แปลวลีผ่าน pack ครั้งเดียว · ตัวแปร/ตัวเลขครบ · วลีที่ตัวแปรหายใช้อังกฤษ · ปุ่ม ≤ 20 ตัว", async () => {

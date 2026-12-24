@@ -187,12 +187,14 @@ export async function ensureConversation(channelType: ChannelType, externalId: s
   return conv.id as string;
 }
 
-async function insertSystemMessage(conversationId: string, m: { direction: "in" | "out"; body: string; language: string; externalId?: string | null; label?: string }) {
+/** bodyTh: ข้อความไทยให้เจ้าหน้าที่อ่าน เมื่อส่งเป็นภาษาอื่น (แชทแสดงไทย + "ส่งจริง: ...") */
+async function insertSystemMessage(conversationId: string, m: { direction: "in" | "out"; body: string; bodyTh?: string | null; language: string; externalId?: string | null; label?: string }) {
   const { error } = await supabaseAdmin().from("messages").insert({
     conversation_id: conversationId,
     direction: m.direction,
     sender_type: "system",
     body: m.body,
+    body_th: m.bodyTh && m.bodyTh !== m.body ? m.bodyTh : null,
     language: m.language,
     external_id: m.externalId ?? null,
     imported_sender_name: m.direction === "out" ? (m.label ?? APPOINTMENT_SENDER_NAME) : null,
@@ -284,7 +286,7 @@ export async function deliverAppointment(appt: Appointment, kind: MessageKind, o
     try {
       // replyToken ใช้ได้กับแชทที่ส่ง event มาเท่านั้น
       const mid = await pushAppointment(info, delivery.via, input, opts.only === target ? opts.replyToken : undefined, delivery.via === "line" && !!pushSkip);
-      await insertSystemMessage(info.id, { direction: "out", body: appointmentText(input), language: input.pack?.lang ?? input.lang, externalId: mid });
+      await insertSystemMessage(info.id, { direction: "out", body: appointmentText(input), bodyTh: input.pack || input.lang !== "th" ? appointmentText({ ...input, lang: "th", pack: null }) : null, language: input.pack?.lang ?? input.lang, externalId: mid });
       sent.push({ id: target, via: delivery.via });
     } catch (e) {
       if (e instanceof LinePushSkipped && pushSkip) { skipped.push({ id: target, reason: pushSkip }); continue; }
@@ -358,18 +360,19 @@ async function replyText(info: ConversationInfo, key: keyof (typeof REPLY_TEXT)[
   const lang = pickLanguage(info.language);
   const pack = opts.pack !== undefined ? opts.pack : lang === "en" ? await languagePack(info.language, await loadAppointmentSettings()) : null;
   const text = replyFor(lang, pack, key, opts.vars);
+  const textTh = lang === "th" && !pack ? null : replyFor("th", null, key, opts.vars);
   const quick = (opts.quick ?? []).slice(0, 13);
   if (info.channelType === "line") {
     const message = quick.length
       ? { type: "text", text, quickReply: { items: quick.map((q) => ({ type: "action", action: { type: "postback", label: q.label.slice(0, 20), data: q.data, displayText: q.label } })) } }
       : { type: "text", text };
     await lineSendMessages(info.externalId, [message], replyToken, { kind: "appointment", conversationId: info.id, tokenAgeMs: replyToken ? 0 : null });
-    await insertSystemMessage(info.id, { direction: "out", body: text, language: pickLanguage(info.language) });
+    await insertSystemMessage(info.id, { direction: "out", body: text, bodyTh: textTh, language: pickLanguage(info.language) });
   } else if (info.channelType === "facebook" || info.channelType === "instagram") {
     const mid = await metaSendMessage(info.externalId, quick.length
       ? { text, quick_replies: quick.map((q) => ({ content_type: "text", title: q.label.slice(0, 20), payload: q.data })) }
       : { text });
-    await insertSystemMessage(info.id, { direction: "out", body: text, language: pickLanguage(info.language), externalId: mid });
+    await insertSystemMessage(info.id, { direction: "out", body: text, bodyTh: textTh, language: pickLanguage(info.language), externalId: mid });
   }
 }
 
@@ -1031,7 +1034,7 @@ export async function sendTestAppointment(conversationId: string, staffId: strin
   }, "test", info, settings, clinic);
   try {
     const mid = await pushAppointment(info, delivery.via, input);
-    await insertSystemMessage(info.id, { direction: "out", body: appointmentText(input), language: input.pack?.lang ?? input.lang, externalId: mid, label: `${APPOINTMENT_SENDER_NAME} (ทดสอบ)` });
+    await insertSystemMessage(info.id, { direction: "out", body: appointmentText(input), bodyTh: input.pack || input.lang !== "th" ? appointmentText({ ...input, lang: "th", pack: null }) : null, language: input.pack?.lang ?? input.lang, externalId: mid, label: `${APPOINTMENT_SENDER_NAME} (ทดสอบ)` });
   } catch (e) {
     return { sent: false, via: delivery.via, error: (e instanceof Error ? e.message : String(e)).slice(0, 200) };
   }

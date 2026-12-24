@@ -212,6 +212,9 @@ test("ลงนัดแชท Facebook ภายใน 24 ชม.: button templ
   assert.equal(msg.sender_type, "system");
   assert.equal(msg.imported_sender_name, "ระบบนัด");
   assert.equal(msg.external_id, "mid_1", "เก็บ mid กัน echo ซ้ำ");
+  // แชทแสดงไทยให้เจ้าหน้าที่ + "ส่งจริง:" อังกฤษ
+  assert.match(msg.body_th, /[ก-๙]/, "มีฉบับไทยให้เจ้าหน้าที่");
+  assert.doesNotMatch(msg.body, /[ก-๙]{3}/, "ส่งจริงเป็นอังกฤษ");
   assert.ok(appt(appointment.id).confirm_sent_at);
 });
 
