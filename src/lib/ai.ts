@@ -55,6 +55,9 @@ export interface CallModelInput {
   images?: { data: Buffer; mime: string }[];
   /** โมเดล reasoning เท่านั้น ไม่ระบุ = ตามงาน */
   effort?: ReasoningEffort;
+  /** เวลารอ OpenAI ต่อครั้ง (ms) และจำนวนที่ลองใหม่เมื่อเชื่อมต่อ/หมดเวลา · ไม่ใส่ = ค่าเริ่มต้นของ SDK (10 นาที ลองใหม่ 2 ครั้ง) */
+  timeoutMs?: number;
+  retries?: number;
 }
 
 /**
@@ -85,7 +88,7 @@ export async function callModel<T>(input: CallModelInput): Promise<T> {
               : input.user,
           },
         ],
-      } as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming);
+      } as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming, input.timeoutMs ? { timeout: input.timeoutMs, maxRetries: input.retries ?? 1 } : undefined);
       logUsage("chat", model, res.usage?.prompt_tokens ?? 0, res.usage?.completion_tokens ?? 0);
       const choice = res.choices[0];
       const raw = choice?.message?.content ?? "";

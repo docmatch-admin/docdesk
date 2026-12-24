@@ -187,3 +187,21 @@ test("รูปโปรไฟล์: เก็บสำเนาแล้วไ
   assert.match(card, /loading="lazy"/);
   assert.match(card, /onError=/);
 });
+
+test("แปลไม่ทัน: ไม่ค้างจนเกือบนาที · ยังไม่ส่ง · เก็บข้อความไว้ให้กดส่งอีกครั้ง (ป้ายแดง)", async () => {
+  const ai = await import(fake("ai"));
+  state.tables.contacts[0].language = "en";
+  let sent = 0;
+  globalThis.fetch = async () => { sent++; return json(200, { sentMessages: [{ id: "m1" }] }); };
+  ai.calls.failNext = Object.assign(new Error("Request timed out."), { name: "APIConnectionTimeoutError" });
+  const res = await sendRoute.POST(post({ text: "พรุ่งนี้มาได้ค่ะ" }), ctx("c1"));
+  assert.equal(res.status, 502);
+  const j = await res.json();
+  assert.match(j.error, /แปลไม่ทัน/);
+  assert.equal(sent, 0, "ไม่ส่งข้อความที่ยังไม่ได้แปล");
+  assert.equal(j.failed?.body_th ?? state.tables.send_log[0].body_th, "พรุ่งนี้มาได้ค่ะ");
+  assert.equal(state.tables.send_log[0].status, "failed");
+  // การแปลมีเวลาจำกัด (เดิมไม่จำกัด)
+  const { SEND_TRANSLATE_TIMEOUT_MS } = await import("../src/lib/translate.ts");
+  assert.ok(SEND_TRANSLATE_TIMEOUT_MS <= 15_000);
+});

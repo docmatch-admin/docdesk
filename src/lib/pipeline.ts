@@ -495,7 +495,11 @@ export class ChannelNotConfiguredError extends Error {
   constructor(key: string) { super(`ส่งไม่ได้: เครื่องนี้ยังไม่ได้ตั้ง ${key} (ไม่ได้ส่งและไม่ได้บันทึกข้อความ)`); }
 }
 
+const isTimeout = (e: unknown) => e instanceof Error && /timed? ?out|timeout|aborted/i.test(`${e.name} ${e.message}`);
+
 export async function sendReply(input: ReplyInput) {
+  const t0 = Date.now();
+  const steps: Record<string, number> = {};
   const db = supabaseAdmin();
   const { data: conv, error } = await db
     .from("conversations")
@@ -508,7 +512,21 @@ export async function sendReply(input: ReplyInput) {
   assertChannelConfigured(channel.type);
 
   const language = input.skipTranslate ? "th" : contact.language || "th";
-  const body = language === "th" ? input.textTh : await fromThai(input.textTh, language);
+  steps.load = Date.now() - t0;
+  let body: string;
+  try {
+    body = language === "th" ? input.textTh : await fromThai(input.textTh, language);
+  } catch (e) {
+    // แปลไม่ทัน/ไม่สำเร็จ: ยังไม่ส่ง เก็บข้อความไว้ หน้าแชทขึ้นป้ายแดง + "ส่งอีกครั้ง" (ไม่ต้องพิมพ์ใหม่)
+    console.error("send translate failed", language, e instanceof Error ? e.message : e);
+    const err = new Error(isTimeout(e) ? "แปลไม่ทัน (AI ตอบช้า) กดส่งอีกครั้ง" : "แปลข้อความไม่สำเร็จ กดส่งอีกครั้ง");
+    attachFailed(err, await logSend({
+      conversation_id: input.conversationId, channel: channel.type, kind: "text", sender_type: input.senderType, sender_id: input.senderId ?? null,
+      status: "failed", error: err.message, body_th: input.textTh, skip_translate: !!input.skipTranslate, duration_ms: Date.now() - t0,
+    }));
+    throw err;
+  }
+  steps.translate = Date.now() - t0 - steps.load;
 
   const isMeta = channel.type === "facebook" || channel.type === "instagram";
   let lastInboundAt: Date | null = null;
@@ -528,6 +546,7 @@ export async function sendReply(input: ReplyInput) {
   };
   let mids: string[] | void;
   try {
+    steps.prepare = started - t0 - steps.load - steps.translate;
     mids = await sendToChannel(channel.type, contact.external_id, body, {
       replyToken: claimed?.token, lastInboundAt, senderType: input.senderType,
       lineMeta: { kind: "chat", conversationId: input.conversationId, tokenAgeMs: claimed?.ageMs ?? null },
@@ -537,10 +556,11 @@ export async function sendReply(input: ReplyInput) {
     console.error("send failed", channel.type, input.senderType, sendErrorText(e));
     attachFailed(e, await logSend({
       ...logBase, status: "failed", error: sendErrorText(e), body_th: input.textTh,
-      skip_translate: !!input.skipTranslate, duration_ms: Date.now() - started,
+      skip_translate: !!input.skipTranslate, duration_ms: Date.now() - t0,
     }));
     throw e;
   }
+  steps.send = Date.now() - started;
 
   const { data: msg, error: msgError } = await db.from("messages").insert({
     conversation_id: input.conversationId,
@@ -556,7 +576,7 @@ export async function sendReply(input: ReplyInput) {
   // ลูกค้าได้รับแล้วแต่บันทึกในแชทไม่สำเร็จ: ต้องรู้ ไม่งั้นจะดูเหมือนไม่ได้ส่ง
   if (msgError) console.error("sent but message not saved", msgError.code ?? msgError.message);
   await logSend({
-    ...logBase, status: "sent", duration_ms: Date.now() - started, message_id: msg?.id ?? null,
+    ...logBase, status: "sent", duration_ms: Date.now() - t0, message_id: msg?.id ?? null,
     error: msgError ? `ส่งถึงลูกค้าแล้ว แต่บันทึกในแชทไม่สำเร็จ: ${msgError.message}` : null,
   });
 
@@ -576,13 +596,15 @@ export async function sendReply(input: ReplyInput) {
   if (input.senderType === "staff") {
     if (input.senderId) {
       await claimIfUnassigned(input.conversationId, input.senderId);
-      await recordStaffResponse({
+      // คะแนนการตอบ (อ่านข้อความย้อนหลัง 50 รายการ) ทำหลังตอบเจ้าหน้าที่แล้ว ปุ่มส่งไม่ต้องรอ
+      const staffId = input.senderId;
+      await inBackground(() => recordStaffResponse({
         conversationId: input.conversationId,
         replyId: msg?.id ?? null,
-        staffId: input.senderId,
+        staffId,
         replyText: input.textTh,
         repliedAt: (msg?.created_at as string | undefined) ?? new Date().toISOString(),
-      });
+      }));
     }
     // เรียนรู้คำตอบ (DB หลายรอบ + embedding) ทำหลังตอบเจ้าหน้าที่แล้ว ปุ่มส่งไม่ต้องรอ
     if (!input.skipLearn) await inBackground(() => learnFromStaffReply(input, msg?.id ?? null).catch((e) => console.error("learn failed", e)));
@@ -590,6 +612,10 @@ export async function sendReply(input: ReplyInput) {
     await db.from("suggestions").update({ chosen_index: input.chosenIndex, edited: false }).eq("id", input.suggestionId);
   }
 
+  // เวลาแต่ละขั้น (ดูใน log ของ Vercel) · ช้ากว่า 5 วินาทีขึ้นเป็นคำเตือน
+  steps.total = Date.now() - t0;
+  steps.after = steps.total - (steps.load + steps.translate + steps.prepare + steps.send);
+  (steps.total > 5000 ? console.warn : console.info)("send timing", JSON.stringify({ channel: channel.type, lang: language, ...steps }));
   return { messageId: msg?.id ?? null, body };
 }
 
