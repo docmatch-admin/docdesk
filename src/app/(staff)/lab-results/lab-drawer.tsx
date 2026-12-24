@@ -84,7 +84,7 @@ export function LabDrawer({ r, lineReady, appt, request, busy, onClose, onPatch,
             <dd>{NOTIFY_LABEL[r.notify_status]}{r.notify_status === "sent" && r.notified_at ? ` · ${whenTh(r.notified_at)}` : ""}
               {r.notify_error && r.notify_status === "sent" && <div className="muted small">ส่งไม่ถึงบางบัญชี: {r.notify_error}</div>}</dd>
             <dt>คนไข้เปิดดู</dt>
-            <dd>{r.first_viewed_at ? `${whenTh(r.first_viewed_at)}${r.view_count > 1 ? ` · ${r.view_count} ครั้ง` : ""}` : "ยังไม่เปิด"}</dd>
+            <dd>{r.first_viewed_at ? `${whenTh(r.first_viewed_at)}${r.view_count > 1 ? ` · ${r.view_count} ครั้ง` : ""}${r.viewed_in_book_at ? ` · เปิดในสมุดสุขภาพ ${whenTh(r.viewed_in_book_at)}` : ""}` : "ยังไม่เปิด"}</dd>
             <dt>นัดฟังผล</dt>
             <dd>{appt ?? (request ? <span className="lab-chip wait">คนไข้ขอ {request.when} · รอยืนยัน</span> : <span className="muted">ไม่มีนัด</span>)}</dd>
           </dl>

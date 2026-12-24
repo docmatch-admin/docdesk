@@ -29,7 +29,7 @@ const ACTIONS: Record<string, (userId: string, b: Record<string, unknown>) => Pr
   addVaccine: (u, b) => addVaccine(u, b),
   history: (u, b) => historyData(u, b.subject, b.kind, b.before),
   visit: (u, b) => visitData(u, b.subject, b.vn),
-  lab: (u, b) => labData(u, b.subject, b.id),
+  lab: (u, b) => labData(u, b.subject, b.id, b.poll === true),
   labOwner: (u, b) => labOwner(u, b.id),
   labAdvice: (u, b) => labAdviceRequest(u, b.subject, b.id, b.kind),
   setHeight: (u, b) => setHeight(u, b),

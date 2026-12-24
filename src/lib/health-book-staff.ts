@@ -322,12 +322,12 @@ export interface HbSummary { waitMeds: number; waitVax: number; users: number }
 /** การ์ดบนหน้า: งานที่ยังรอบันทึกในช่วง HB_WAIT_DAYS วัน · คนที่ใช้สมุด */
 async function summary(today: string, codes: VaccineCode[], medRows?: WaitRow[], vaxRows?: VaxWaitRow[]): Promise<HbSummary> {
   const from = addDays(today, -(HB_WAIT_DAYS - 1));
-  const [rows, vax, { count: users }] = await Promise.all([
+  const [rows, vax, users] = await Promise.all([
     medRows ? Promise.resolve(medRows) : visitsOnDay(from, codes, today, true, today),
     vaxRows ? Promise.resolve(vaxRows) : vaxVisitsOnDay(from, codes, today),
-    db().from("hb_prefs").select("line_user_id", { count: "exact", head: true }),
+    bookUserIds(),
   ]);
-  return { waitMeds: rows.filter(medPending).length, waitVax: vax.filter((r) => !r.review).length, users: users ?? 0 };
+  return { waitMeds: rows.filter(medPending).length, waitVax: vax.filter((r) => !r.review).length, users: users.size };
 }
 
 /** badge ที่เมนู: visit วันนี้ที่รอบันทึกยา */
@@ -452,8 +452,7 @@ export async function listBook(o: { tab: HbStaffTab; date?: string | null; q?: s
 // ---------------------------------------------------------------------------
 export interface BookUserRow { uid: string; name: string | null; avatar: string | null; books: { label: string; hn: string | null; personId: string | null }[]; usedAt: string }
 async function bookUsers(q: string, page: number, size: number, rawSort: unknown, rawDir: unknown) {
-  const { data: pr } = await db().from("hb_prefs").select("line_user_id, updated_at");
-  const prefs = (pr ?? []) as { line_user_id: string; updated_at: string }[];
+  const prefs = [...(await bookUserIds()).entries()].map(([line_user_id, updated_at]) => ({ line_user_id, updated_at }));
   const uids = prefs.map((p) => p.line_user_id);
   const { data: chs } = await db().from("channels").select("id").eq("type", "line");
   const lineCh = ((chs ?? []) as { id: string }[]).map((c) => c.id);
@@ -568,16 +567,31 @@ export type SelfPersonDetail = Awaited<ReturnType<typeof selfPersonDetail>>;
 /** ชื่อสำหรับเรียง: ไม่นับคำนำหน้า */
 const sortName = (n: string) => n.replace(/^\s*(นางสาว|นาง|นาย|น\.ส\.|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง|mrs\.?|mr\.?|ms\.?|miss)\s*/i, "").trim();
 
-/** ใช้สมุดล่าสุดต่อคน: บันทึกค่า · กดกินยา · ยาเปลี่ยน (30 วันล่าสุด) */
+/** บัญชี LINE ที่ใช้สมุด (เคยเปิด หรือเคยตั้งค่า) → เวลาล่าสุด */
+async function bookUserIds(): Promise<Map<string, string>> {
+  const [{ data: pr }, { data: op }] = await Promise.all([
+    db().from("hb_prefs").select("line_user_id, updated_at"),
+    db().from("hb_opens").select("line_user_id, opened_at"),
+  ]);
+  const out = new Map<string, string>();
+  const bump = (u: string, at: string) => { if (!out.has(u) || out.get(u)! < at) out.set(u, at); };
+  for (const p of (pr ?? []) as { line_user_id: string; updated_at: string }[]) bump(p.line_user_id, p.updated_at);
+  for (const o of (op ?? []) as { line_user_id: string; opened_at: string }[]) bump(o.line_user_id, o.opened_at);
+  return out;
+}
+
+/** ใช้สมุดล่าสุดต่อคน: เปิดสมุด · บันทึกค่า · กดกินยา · ยาเปลี่ยน (เปิดสมุด: ทุกช่วงเวลา · อื่น ๆ 30 วันล่าสุด) */
 async function lastActivity(subjects: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!subjects.length) return out;
   const since = new Date(Date.now() - 30 * 86400_000).toISOString();
   const bump = (k: string, at: string | null | undefined) => { if (at && (!out.has(k) || out.get(k)! < at)) out.set(k, at); };
-  const [{ data: vit }, { data: meds }] = await Promise.all([
+  const [{ data: vit }, { data: meds }, { data: opens }] = await Promise.all([
     db().from("hb_vitals").select("subject, created_at").in("subject", subjects).gte("created_at", since),
     db().from("hb_meds").select("id, subject, updated_at").in("subject", subjects),
+    db().from("hb_opens").select("subject, opened_at").in("subject", subjects),
   ]);
+  for (const o of (opens ?? []) as { subject: string; opened_at: string }[]) bump(o.subject, o.opened_at);
   for (const v of (vit ?? []) as { subject: string; created_at: string }[]) bump(v.subject, v.created_at);
   const medSubject = new Map<string, string>();
   for (const m of (meds ?? []) as { id: string; subject: string; updated_at: string }[]) { medSubject.set(m.id, m.subject); if (m.updated_at >= since) bump(m.subject, m.updated_at); }

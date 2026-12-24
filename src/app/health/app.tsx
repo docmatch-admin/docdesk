@@ -1121,7 +1121,7 @@ function LabScreen({ ctx, id }: { ctx: Ctx; id: string }) {
   const tries = useRef(0);
   useEffect(() => {
     if (!d?.reading || tries.current >= 30) return;
-    const t = setTimeout(() => { tries.current++; ctx.api<LabData>("lab", { subject: ctx.subject, id }).then(setD).catch(() => undefined); }, 4000);
+    const t = setTimeout(() => { tries.current++; ctx.api<LabData>("lab", { subject: ctx.subject, id, poll: true }).then(setD).catch(() => undefined); }, 4000);
     return () => clearTimeout(t);
   }, [d, ctx, id, setD]);
   const [opening, setOpening] = useState(false);

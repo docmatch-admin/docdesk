@@ -268,6 +268,8 @@ export async function homeData(userId: string, subject?: unknown, now = Date.now
   const want = (typeof subject === "string" && people.find((p) => p.subject === subject)) || people.find((p) => p.subject === prefs.activeSubject) || people[0];
   const day = bangkokToday(now), clock = bangkokClock(now);
   const db = supabaseAdmin();
+  // เปิดสมุด = ใช้สมุด (หน้าเจ้าหน้าที่) · บันทึกหลังตอบ ไม่ทำให้เปิดช้า
+  after(() => markOpened(userId, want.subject, now));
   const [{ meds, logs }, { data: bp }, { data: sugar }, { data: vax }, { count: everMeds }, { data: lab }, appts] = await Promise.all([
     todayMeds(want.subject, day),
     db.from("hb_vitals").select(VITAL_COLS).eq("subject", want.subject).eq("kind", "bp").order("measured_at", { ascending: false }).limit(1),
@@ -895,12 +897,31 @@ export async function labOwner(userId: string, id: unknown): Promise<{ subject: 
   return { subject: p.subject };
 }
 
-export async function labData(userId: string, subject: unknown, id: unknown) {
+/** บันทึกว่าบัญชี LINE นี้เปิดสมุดของคนนี้ล่าสุดเมื่อไร (ล้มเหลวไม่กระทบคนไข้) */
+export async function markOpened(userId: string, subject: string, now = Date.now()) {
+  const { error } = await supabaseAdmin().from("hb_opens").upsert({ line_user_id: userId, subject, opened_at: new Date(now).toISOString() }, { onConflict: "line_user_id,subject" });
+  if (error) console.error("hb open log failed", error.message);
+}
+
+/** คนไข้เปิดดูผลในสมุด: นับเป็นการเปิดดูผลแล็บ เหมือนหน้าผลแล็บแบบเดิม + จำว่าเปิดในสมุด */
+async function markLabViewed(id: string, now = Date.now()) {
+  const db = supabaseAdmin();
+  const { data } = await db.from("lab_results").select("view_count, first_viewed_at").eq("id", id).maybeSingle();
+  const r = data as { view_count: number | null; first_viewed_at: string | null } | null;
+  if (!r) return;
+  const at = new Date(now).toISOString();
+  const { error } = await db.from("lab_results").update({ view_count: (r.view_count ?? 0) + 1, first_viewed_at: r.first_viewed_at ?? at, last_viewed_at: at, viewed_in_book_at: at }).eq("id", id);
+  if (error) console.error("lab view log failed", error.message);
+}
+
+export async function labData(userId: string, subject: unknown, id: unknown, poll = false) {
   const p = await personFor(userId, subject);
   if (!p.hn || !isId(id)) throw new HbError("ไม่พบผลนี้", 404);
   const { data } = await supabaseAdmin().from("lab_results").select("id, patient_id, order_datetime, notified_at, pdf_path, created_at, doctor_hold, doctor_released_at, values_status, values_version, pdf_version, version_number").eq("id", id).maybeSingle();
   const r = data as { id: string; patient_id: string | null; order_datetime: string | null; notified_at: string | null; pdf_path: string | null; created_at: string; doctor_hold?: boolean; doctor_released_at?: string | null; values_status: string | null; values_version: number | null; pdf_version: number | null; version_number: number } | null;
   if (!r || r.patient_id !== p.hn || !r.pdf_path) throw new HbError("ไม่พบผลนี้", 404);
+  // เปิดหน้าผล (ไม่นับตอนถามซ้ำระหว่างอ่านค่า)
+  if (!poll) after(() => markLabViewed(r.id).catch((e) => console.error("lab view log failed", e instanceof Error ? e.message : e)));
   const head = { id: r.id, orderDate: r.order_datetime?.slice(0, 10) ?? null, resultDate: (r.notified_at ?? r.created_at).slice(0, 10), lab: "Bangkok Medical Lab" };
   // ยังไม่ได้อ่านค่าฉบับนี้: อ่านตอนคนไข้เปิดดู (ประหยัดค่า AI) · ระหว่างอ่านยังไม่แสดงค่า/PDF จนรู้ว่าพบโรคไหม
   const unread = r.values_status !== "failed" && (r.values_status == null || (r.values_version ?? 0) < (r.pdf_version ?? r.version_number));

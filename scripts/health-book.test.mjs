@@ -148,6 +148,21 @@ test("ประวัติ: ผลแล็บทุกรายการที
   await assert.rejects(S.labOwner("U1", "44444444-4444-4444-4444-444444444444"), (e) => e.status === 404);
   await assert.rejects(S.labOwner("U2", "33333333-3333-3333-3333-333333333333"), (e) => e.status === 404);
   await assert.rejects(S.labOwner("U1", "not-an-id"), (e) => e.status === 404);
+  // เปิดดูในสมุด = นับว่าเปิดผลแล็บแล้ว + จำว่าเปิดในสมุด · ถามซ้ำระหว่างอ่านค่าไม่นับ
+  const lab = () => state.tables.lab_results.find((r) => r.id === "55555555-5555-5555-5555-555555555555");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(lab().first_viewed_at && lab().viewed_in_book_at, "เปิดในสมุดแล้ว");
+  const count = lab().view_count;
+  await S.labData("U1", "hn:000005077", "55555555-5555-5555-5555-555555555555", true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(lab().view_count, count, "poll ไม่นับซ้ำ");
+});
+
+test("เปิดสมุด (แม้ไม่ได้บันทึกอะไร) = ใช้สมุด", async () => {
+  state.tables.hb_opens = [];
+  await S.homeData("U1", "hn:000005077", NOW);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(state.tables.hb_opens.map((o) => [o.line_user_id, o.subject]), [["U1", "hn:000005077"]]);
 });
 
 test("เริ่มใช้ครั้งแรก: บัญชีที่ยังไม่ผูก HN สร้างตัวเองเป็นคนแรก", async () => {

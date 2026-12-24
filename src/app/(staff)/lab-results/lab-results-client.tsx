@@ -166,7 +166,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
   const mobileNote = (r: LabResult) => {
     if (r.match_status === "unmatched") return "ต้องผูกคนไข้ก่อน";
     const parts: string[] = [];
-    if (r.first_viewed_at) parts.push(`เปิดดูแล้ว ${shortTh(r.first_viewed_at)}`);
+    if (r.first_viewed_at) parts.push(`เปิดดูแล้ว ${shortTh(r.first_viewed_at)}${r.viewed_in_book_at ? " ในสมุดสุขภาพ" : ""}`);
     if (r.patient_id && appts[r.patient_id]) parts.push(`นัดฟังผล ${appts[r.patient_id]}`);
     else if (r.patient_id && requests[r.patient_id]) parts.push(`คนไข้ขอ ${shortReq(requests[r.patient_id])} · รอยืนยัน`);
     if (parts.length) return parts.join(" · ");
@@ -298,7 +298,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
                       </td>
                       <td data-label="คนไข้เปิดดู">
                         {r.first_viewed_at
-                          ? <span className="lab-viewed">{shortTh(r.first_viewed_at)}{r.view_count > 1 && <span className="muted small"> · {r.view_count} ครั้ง</span>}</span>
+                          ? <span className="lab-viewed">{shortTh(r.first_viewed_at)}{r.view_count > 1 && <span className="muted small"> · {r.view_count} ครั้ง</span>}{r.viewed_in_book_at && <span className="muted small"> · ในสมุด</span>}</span>
                           : <span className="muted">{r.notify_status === "sent" ? "ยังไม่เปิด" : "–"}</span>}
                       </td>
                       <td data-label="นัดฟังผล">{r.patient_id && appts[r.patient_id]

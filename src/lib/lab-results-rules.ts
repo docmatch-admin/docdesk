@@ -57,6 +57,8 @@ export interface LabResult {
   team_notified_version: number | null;
   first_viewed_at: string | null;
   view_count: number;
+  /** คนไข้เปิดดูในสมุดสุขภาพล่าสุด */
+  viewed_in_book_at?: string | null;
   created_at: string;
   /** พบโรค: แพทย์ต้องแจ้งผลเอง (ไม่ส่งปุ่มดูผล ไม่เปิด PDF ให้คนไข้) */
   doctor_hold?: boolean;
@@ -67,7 +69,7 @@ export interface LabResult {
 /** ผลที่ยังพักไว้ให้แพทย์แจ้ง */
 export const heldForDoctor = (r: Pick<LabResult, "doctor_hold" | "doctor_released_at">) => !!r.doctor_hold && !r.doctor_released_at;
 
-export const LAB_COLUMNS = "id, bml_id, ln, location_hn, hn_extraction_status, patient_id, patient_name, order_datetime, status, version_number, pdf_path, pdf_version, pdf_error, match_status, notify_status, notified_at, notified_version, notify_error, team_notified_version, first_viewed_at, view_count, created_at, doctor_hold, doctor_released_at, values_status, values_version";
+export const LAB_COLUMNS = "id, bml_id, ln, location_hn, hn_extraction_status, patient_id, patient_name, order_datetime, status, version_number, pdf_path, pdf_version, pdf_error, match_status, notify_status, notified_at, notified_version, notify_error, team_notified_version, first_viewed_at, view_count, viewed_in_book_at, created_at, doctor_hold, doctor_released_at, values_status, values_version";
 
 export interface LabSyncState { last_run_at?: string | null; last_ok_at?: string | null; last_error?: string | null; initialized?: boolean }
 
