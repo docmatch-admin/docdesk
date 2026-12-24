@@ -2493,7 +2493,8 @@ button.lab-card { cursor: pointer; }
   .page.lab-page .lab-head p { display: none; }
 }
 @media (max-width: 899px) {
-  .lab-pager { bottom: calc(68px + env(safe-area-inset-bottom)); gap: 8px; }
+  /* มือถือ: แถบแบ่งหน้าอยู่ท้ายรายการ ไม่ลอยทับการ์ด (เดิมติดเหนือเมนูล่างแล้วบังรายการ) */
+  .lab-pager { position: static; box-shadow: none; gap: 8px; }
   .lab-pager-info { font-size: 12px; }
 }
 
