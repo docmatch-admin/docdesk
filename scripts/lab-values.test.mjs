@@ -146,11 +146,14 @@ test("อ่านค่า: ไฟล์ไม่ใช่ภาพ/โมเ�
   assert.match(state.tables.lab_results[0].values_error, /boom/);
 });
 
-test("อ่านใหม่แทนค่าเดิม · processPending อ่านเฉพาะที่ยังไม่เคยอ่าน", async () => {
-  resetDb({ lab_results: [base(), base({ id: "22222222-2222-2222-2222-222222222222", values_status: "done", values_version: 1 })], lab_result_values: [], patients: [{ hn: "000000790", full_name: "ทดสอบ ระบบ" }] });
+test("อ่านใหม่แทนค่าเดิม · processPending อ่านเฉพาะที่ยังไม่เคยอ่าน และเฉพาะคนที่มีสมุด (ผูก LINE)", async () => {
+  resetDb({ lab_results: [base(), base({ id: "22222222-2222-2222-2222-222222222222", values_status: "done", values_version: 1 }), base({ id: "33333333-3333-3333-3333-333333333333", patient_id: "000000791" })], lab_result_values: [], patients: [{ hn: "000000790", full_name: "ทดสอบ ระบบ" }], patient_links: [] });
   const calls = [];
+  assert.equal((await store.processPendingLabValues(5, { download: async () => pdf, vision: model(calls) })).tried, 0, "ไม่มีสมุด = ไม่อ่าน (ไม่เสียค่า AI)");
+  assert.equal(calls.length, 0);
+  state.tables.patient_links.push({ conversation_id: "c1", hn: "790" });
   const out = await store.processPendingLabValues(5, { download: async () => pdf, vision: model(calls) });
-  assert.equal(out.tried, 1);
+  assert.equal(out.tried, 1, "ผูกแล้ว (HN ไม่มีศูนย์นำหน้าก็ตรง) · 000000791 ไม่มีสมุด ไม่อ่าน");
   await store.extractLabValues(RID, { download: async () => pdf, vision: model(calls) });
   assert.equal(state.tables.lab_result_values.filter((v) => v.result_id === RID).length, 2, "ไม่ซ้ำ");
 });

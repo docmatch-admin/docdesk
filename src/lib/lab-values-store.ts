@@ -13,6 +13,7 @@ import {
 import { recordLlmUsage } from "./llm-usage";
 import { diseaseFound, labLevel, stdKind } from "./lab-advice";
 import { supabaseAdmin } from "./supabase/admin";
+import { hnVariants } from "./patient-link-store";
 
 export class LabValuesError extends Error {
   readonly status: number;
@@ -126,14 +127,28 @@ export async function labValuesAutoOn(): Promise<boolean> {
   return v === true || v === "true";
 }
 
-/** ผลที่ยังไม่เคยอ่านค่า (หรือแล็บออกฉบับแก้) · ครั้งละไม่กี่ฉบับ ให้อยู่ในเวลาของ cron */
+/** HN ไหนมีสมุดสุขภาพ (ผูก LINE กับ HN แล้ว) · lab patient_id อาจมี/ไม่มีศูนย์นำหน้า */
+async function hnsWithBook(ids: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!ids.length) return out;
+  const vars = [...new Set(ids.flatMap(hnVariants))];
+  const { data } = await supabaseAdmin().from("patient_links").select("hn").in("hn", vars).limit(2000);
+  const linked = new Set(((data ?? []) as { hn: string }[]).flatMap((l) => hnVariants(l.hn)));
+  for (const id of ids) if (hnVariants(id).some((v) => linked.has(v))) out.add(id);
+  return out;
+}
+
+/** ผลที่ยังไม่เคยอ่านค่า (หรือแล็บออกฉบับแก้) · ครั้งละไม่กี่ฉบับ ให้อยู่ในเวลาของ cron
+ *  ประหยัดค่า AI: อ่านเฉพาะคนที่มีสมุดสุขภาพ (ผูก LINE แล้ว) · คนที่ผูกทีหลัง ผลล่าสุด 200 ฉบับจะถูกอ่านให้ในรอบถัดไป
+ *  คนที่ไม่มีสมุด เจ้าหน้าที่กด "อ่านค่า" เองในหน้าผลแล็บได้ */
 export async function processPendingLabValues(limit = 4, deps: ExtractDeps = {}): Promise<{ tried: number; done: number; review: number; failed: number }> {
   const out = { tried: 0, done: 0, review: 0, failed: 0 };
-  const { data } = await supabaseAdmin().from("lab_results").select("id, values_status, values_version, pdf_version, version_number")
+  const { data } = await supabaseAdmin().from("lab_results").select("id, patient_id, values_status, values_version, pdf_version, version_number")
     .not("pdf_path", "is", null).not("patient_id", "is", null).order("created_at", { ascending: false }).limit(200);
-  const todo = ((data ?? []) as { id: string; values_status: string | null; values_version: number | null; pdf_version: number | null; version_number: number }[])
-    .filter((x) => x.values_status == null || (x.values_status !== "failed" && (x.values_version ?? 0) < (x.pdf_version ?? x.version_number)))
-    .slice(0, limit);
+  const pending = ((data ?? []) as { id: string; patient_id: string; values_status: string | null; values_version: number | null; pdf_version: number | null; version_number: number }[])
+    .filter((x) => x.values_status == null || (x.values_status !== "failed" && (x.values_version ?? 0) < (x.pdf_version ?? x.version_number)));
+  const book = await hnsWithBook([...new Set(pending.map((x) => x.patient_id))]);
+  const todo = pending.filter((x) => book.has(x.patient_id)).slice(0, limit);
   for (const t of todo) {
     out.tried++;
     const r = await extractLabValues(t.id, deps);

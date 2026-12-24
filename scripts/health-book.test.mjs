@@ -136,7 +136,12 @@ test("ประวัติ: ผลแล็บทุกรายการที
   const h = await S.historyData("U1", "hn:000005077", "all", undefined, NOW);
   assert.deepEqual(new Set(h.items.map((i) => i.kind)), new Set(["visit", "lab"]));
   assert.equal(h.items.filter((i) => i.kind === "lab").length, 2);
-  assert.equal((await S.labData("U1", "hn:000005077", "55555555-5555-5555-5555-555555555555")).resultDate, "2026-11-02");
+  const unread = await S.labData("U1", "hn:000005077", "55555555-5555-5555-5555-555555555555");
+  assert.equal(unread.resultDate, "2026-11-02");
+  assert.equal(unread.reading, true, "ยังไม่อ่านค่า: อ่านตอนเปิดดู ยังไม่แสดงค่า");
+  assert.deepEqual(unread.values, []);
+  Object.assign(state.tables.lab_results.find((r) => r.id === "55555555-5555-5555-5555-555555555555"), { values_status: "done", values_version: 1, version_number: 1 });
+  assert.equal((await S.labData("U1", "hn:000005077", "55555555-5555-5555-5555-555555555555")).reading, undefined, "อ่านแล้วแสดงผลปกติ");
   await assert.rejects(S.labData("U1", "hn:000005077", "44444444-4444-4444-4444-444444444444"), (e) => e.status === 404);
   // การ์ด LINE (?lab=): ผลนี้เป็นของใครในบัญชีนี้ · ไม่มี PDF / ไม่ใช่ของบัญชีนี้ = 404
   assert.deepEqual(await S.labOwner("U1", "33333333-3333-3333-3333-333333333333"), { subject: "hn:000005077" });

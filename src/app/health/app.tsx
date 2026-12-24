@@ -40,7 +40,7 @@ interface HItem { kind: "visit" | "lab" | "vaccine"; id: string; date: string; t
 interface Appt { date: string; time: string; purpose: string | null }
 interface HistData { subject: string; kind: string; items: HItem[]; nextBefore: string | null; appointment: Appt | null }
 interface VisitData { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; bp: string | null; weight: number | null; bmi: number | null; temp: number | null; drugs: { id: string; name: string; usage: string }[]; labs: { id: string; date: string }[]; appointment: Appt | null }
-interface LabData { id: string; orderDate: string | null; resultDate: string; lab: string; values: { name: string; text: string; unit: string; ref: string; level: LabLevel; section: string; std: boolean; prev: { date: string; text: string }[]; canTrend: boolean }[]; advice?: LabAdvice[]; held?: boolean}
+interface LabData { id: string; orderDate: string | null; resultDate: string; lab: string; values: { name: string; text: string; unit: string; ref: string; level: LabLevel; section: string; std: boolean; prev: { date: string; text: string }[]; canTrend: boolean }[]; advice?: LabAdvice[]; held?: boolean; reading?: boolean }
 interface LabAdvice { tone: "vaccine" | "doctor" | "good" | "info"; text: string; en: string; vaccine?: "hbv" | "hav" }
 interface TrendRow { name: string; unit: string; text: string; level: LabLevel; series: number[] }
 interface TrendData { name: string; unit: string; ref: string; points: { date: string; text: string; value: number; level: LabLevel }[] }
@@ -1116,7 +1116,14 @@ function VisitScreen({ ctx, vn }: { ctx: Ctx; vn: string }) {
 
 function LabScreen({ ctx, id }: { ctx: Ctx; id: string }) {
   const today = ctx.home.today!;
-  const [d, , err] = useLoad(() => ctx.api<LabData>("lab", { subject: ctx.subject, id }), [ctx.subject, id]);
+  const [d, setD, err] = useLoad(() => ctx.api<LabData>("lab", { subject: ctx.subject, id }), [ctx.subject, id]);
+  // ผลที่ยังไม่ได้อ่านค่า: ระบบอ่านให้ตอนเปิดดู · ถามซ้ำทุก 4 วินาที (ไม่เกิน 2 นาที)
+  const tries = useRef(0);
+  useEffect(() => {
+    if (!d?.reading || tries.current >= 30) return;
+    const t = setTimeout(() => { tries.current++; ctx.api<LabData>("lab", { subject: ctx.subject, id }).then(setD).catch(() => undefined); }, 4000);
+    return () => clearTimeout(t);
+  }, [d, ctx, id, setD]);
   const [opening, setOpening] = useState(false);
   const pdf = async () => {
     setOpening(true);
@@ -1145,8 +1152,10 @@ function LabScreen({ ctx, id }: { ctx: Ctx; id: string }) {
   );
   return (
     <>
-      <Top title="ผลตรวจเลือด" onBack={ctx.back} right={d?.held ? undefined : <button type="button" className={s.pill} disabled={opening} onClick={pdf}>ดู PDF</button>} />
-      {!d ? <Loading err={err} /> : (
+      <Top title="ผลตรวจเลือด" onBack={ctx.back} right={!d || d.held || d.reading ? undefined : <button type="button" className={s.pill} disabled={opening} onClick={pdf}>ดู PDF</button>} />
+      {!d ? <Loading err={err} /> : d.reading ? (
+        <Card first><div style={{ fontWeight: 600 }}>กำลังเตรียมผลตรวจ</div><div className={`${s.sm} ${s.muted}`} style={{ marginTop: 6, lineHeight: 1.6 }}>ระบบกำลังอ่านค่าจากผลแล็บ อีกสักครู่หน้านี้จะแสดงผลให้เอง</div><div className={s.skel} style={{ marginTop: 12 }} /></Card>
+      ) : (
         <>
           <Card first>
             <CHead n="flask" tone="lab" title={thLongDate(d.resultDate)} />

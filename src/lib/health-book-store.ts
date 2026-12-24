@@ -9,7 +9,8 @@ import {
   normalizeVaccineCodes, usageText, type Plan,
 } from "./health-book-staff-rules";
 import { clinicVaccineRows, mergeVaccines, numberDoses, vaccineGroupOf } from "./vaccine-series";
-import { homeTrends, labTrend, patientLabValues, watchCount } from "./lab-values-store";
+import { extractLabValues, homeTrends, labTrend, patientLabValues, watchCount } from "./lab-values-store";
+import { after } from "next/server";
 import { labAdvice } from "./lab-advice";
 import { pointsBalance, pointsView, redeemPoints, cancelCode as cancelPointsCode, PointsError } from "./health-points";
 import { LiffAppointmentError, liffConfirmAppointment, liffRequestReschedule, liffRescheduleOptions, loadClinicSchedule } from "./appointment-store";
@@ -882,6 +883,9 @@ const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86400_000
 
 /** ผลแล็บ 1 รายการ + ค่าที่อ่านจาก PDF (เฉพาะที่ขึ้นสมุดแล้ว) · ผลที่มีไฟล์ของ HN นี้ */
 /** การ์ดผลแล็บ (?lab=): ผลนี้เป็นของใครในบัญชี LINE นี้ (ตัวเอง/คนในครอบครัว) · ไม่ใช่ = 404 */
+/** ผลที่กำลังอ่านค่าอยู่ (เครื่องนี้) กันสั่งอ่านซ้ำตอนคนไข้กดรีเฟรช */
+const READING = new Set<string>();
+
 export async function labOwner(userId: string, id: unknown): Promise<{ subject: string }> {
   if (!isId(id)) throw new HbError("ไม่พบผลนี้", 404);
   const { data } = await supabaseAdmin().from("lab_results").select("patient_id, pdf_path").eq("id", id).maybeSingle();
@@ -894,10 +898,19 @@ export async function labOwner(userId: string, id: unknown): Promise<{ subject: 
 export async function labData(userId: string, subject: unknown, id: unknown) {
   const p = await personFor(userId, subject);
   if (!p.hn || !isId(id)) throw new HbError("ไม่พบผลนี้", 404);
-  const { data } = await supabaseAdmin().from("lab_results").select("id, patient_id, order_datetime, notified_at, pdf_path, created_at, doctor_hold, doctor_released_at").eq("id", id).maybeSingle();
-  const r = data as { id: string; patient_id: string | null; order_datetime: string | null; notified_at: string | null; pdf_path: string | null; created_at: string; doctor_hold?: boolean; doctor_released_at?: string | null } | null;
+  const { data } = await supabaseAdmin().from("lab_results").select("id, patient_id, order_datetime, notified_at, pdf_path, created_at, doctor_hold, doctor_released_at, values_status, values_version, pdf_version, version_number").eq("id", id).maybeSingle();
+  const r = data as { id: string; patient_id: string | null; order_datetime: string | null; notified_at: string | null; pdf_path: string | null; created_at: string; doctor_hold?: boolean; doctor_released_at?: string | null; values_status: string | null; values_version: number | null; pdf_version: number | null; version_number: number } | null;
   if (!r || r.patient_id !== p.hn || !r.pdf_path) throw new HbError("ไม่พบผลนี้", 404);
   const head = { id: r.id, orderDate: r.order_datetime?.slice(0, 10) ?? null, resultDate: (r.notified_at ?? r.created_at).slice(0, 10), lab: "Bangkok Medical Lab" };
+  // ยังไม่ได้อ่านค่าฉบับนี้: อ่านตอนคนไข้เปิดดู (ประหยัดค่า AI) · ระหว่างอ่านยังไม่แสดงค่า/PDF จนรู้ว่าพบโรคไหม
+  const unread = r.values_status !== "failed" && (r.values_status == null || (r.values_version ?? 0) < (r.pdf_version ?? r.version_number));
+  if (unread) {
+    if (!READING.has(r.id)) {
+      READING.add(r.id);
+      after(() => extractLabValues(r.id).catch((e) => console.error("lab read on view failed", e instanceof Error ? e.message : e)).finally(() => READING.delete(r.id)));
+    }
+    return { ...head, values: [], held: false, reading: true, advice: [] };
+  }
   // พบโรค: ไม่ส่งค่าใด ๆ จนแพทย์แจ้งผล
   if (r.doctor_hold && !r.doctor_released_at) return { ...head, values: [], held: true, advice: [] };
   const values = await patientLabValues(r.id, p.hn, r.order_datetime?.slice(0, 10) ?? null);
