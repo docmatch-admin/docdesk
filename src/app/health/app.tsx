@@ -6,6 +6,7 @@ import { toEnglish, usageToEnglish, type HealthLang } from "@/lib/health-i18n";
 import { PointsScreen, type PointsCode, type PointsData } from "./points";
 import { Btn, CHead, Card, Chart, Icon, Level, LEVEL_COLOR, Logo, Nav, Seg, Status, Switch, Tile, Top, type NavTab, type Tone } from "./ui";
 import { mealText, normalizeDrugName, shortHn, thLongDate, thMonthYear, thShortDate, SLOT_PRESETS } from "@/lib/health-book-rules";
+import { thaiFullDate } from "@/lib/appointment-rules";
 
 // ---------------------------------------------------------------------------
 // ชนิดข้อมูลจาก /api/health-book
@@ -195,7 +196,10 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
     try { const l = localStorage.getItem("hb-lang"); if (l === "th" || l === "en") setLangState(l); } catch { /* ไม่มีที่เก็บ */ }
     // ?s= ตรง หรือมาจาก LIFF (liff.state="?s=appts") ก่อน SDK พาไปหน้าจริง
     const sp = new URLSearchParams(location.search);
-    const q = sp.get("s") ?? new URLSearchParams((sp.get("liff.state") ?? "").replace(/^[^?]*\?/, "")).get("s");
+    const ls = new URLSearchParams((sp.get("liff.state") ?? "").replace(/^[^?]*\?/, ""));
+    const q = sp.get("s") ?? ls.get("s");
+    // ?lab=<id> จากการ์ดผลแล็บใน LINE: เปิดผลฉบับนั้น (สลับไปเป็นคนในครอบครัวที่เป็นเจ้าของผลก่อน)
+    const labId = demo ? null : (sp.get("lab") ?? ls.get("lab"));
     const startAt: Screen | null = q === "meds" ? { n: "meds" } : q === "bp" ? { n: "vitals", kind: "bp" } : q === "sugar" ? { n: "vitals", kind: "sugar" } : q === "history" ? { n: "history" } : q === "me" ? { n: "me" } : q === "appts" ? { n: "appts" } : q === "labs" ? { n: "labs" } : q === "vaccines" ? { n: "vaccines" } : q === "points" ? { n: "points" } : null;
     // มีหน้าแรกของวันนี้ในเครื่อง → แสดงเลย ไม่ต้องรอ LINE และเซิร์ฟเวอร์
     const cached = demo ? null : readHomeCache();
@@ -213,6 +217,19 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
           const sub = liff.getDecodedIDToken()?.sub ?? null;
           if (cached && cached.sub && sub && cached.sub !== sub) { dropHomeCache(); setHome(null); setBoot("loading"); }
         }
+        if (labId) {
+          const own = await api<{ subject: string }>("labOwner", { id: labId }).catch(() => null);
+          if (!own) {
+            // ไม่ใช่ผลของบัญชีนี้/ยังไม่ผูก: เปิดหน้าผลแล็บแบบเดิม (ตรวจสิทธิ์เอง)
+            const old = process.env.NEXT_PUBLIC_LINE_LIFF_ID;
+            if (old) { location.replace(`https://liff.line.me/${old}?id=${encodeURIComponent(labId)}`); return; }
+            await loadHome(); setBoot("ready"); flash("ไม่พบผลนี้"); return;
+          }
+          await loadHome(own.subject);
+          setStack([{ n: "lab", id: labId }]);
+          setBoot("ready");
+          return;
+        }
         await loadHome();
         if (startAt && !cached) setStack([startAt]);
         setBoot("ready");
@@ -222,7 +239,7 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
         setBoot({ error: e instanceof ApiError ? e.message : "เปิดผ่าน LINE ไม่สำเร็จ กรุณาเปิดจากแอป LINE อีกครั้ง" });
       }
     })();
-  }, [demo, liffId, loadHome, flash]);
+  }, [demo, liffId, loadHome, flash, api]);
 
   // ปุ่มย้อนกลับของเครื่อง: ย้อนหน้าในแอป
   const push = useCallback((sc: Screen) => { history.pushState({ hb: 1 }, ""); setStack((st) => [...st, sc]); window.scrollTo(0, 0); }, []);
@@ -1332,9 +1349,8 @@ function FamilyAdd({ ctx }: { ctx: Ctx }) {
 // ---------------------------------------------------------------------------
 // นัดหมาย (ปุ่มเดียวกับในแชท: ยืนยัน / ขอเลื่อน เลือกวัน+ช่วงเวลา / ให้เจ้าหน้าที่โทร)
 // ---------------------------------------------------------------------------
-const WD_LONG = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
 // รายละเอียดนัด: เขียนเต็ม "วันพุธที่ 23 ธันวาคม 2569"
-const fullDay = (d: string) => `วัน${WD_LONG[weekdayOf(d)]}ที่ ${thLongDate(d)}`;
+const fullDay = (d: string) => thaiFullDate(d);
 const APPT_STATUS: Record<ApptView["status"], [string, string, string]> = {
   scheduled: ["รอยืนยัน", "var(--m)", "var(--s)"], confirmed: ["ยืนยันแล้ว", "var(--ok)", "var(--band)"], reschedule_requested: ["ขอเลื่อน", "var(--lk)", "var(--al)"],
 };

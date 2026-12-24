@@ -13,7 +13,7 @@ import {
   apptWhen, apptWhenFor, clampLabPage, CONVERSATION_LAB_LIMIT, LAB_PAGE_SIZE, heldForDoctor, labTabFilters, type LabAppointment, type LabResult, type LabSummary, type LabSyncState, type LabTab,
 } from "./lab-results-rules";
 import { adviceLine, labAdvice } from "./lab-advice";
-import { labValuesAutoOn } from "./lab-values-store";
+import { labPreview, labValuesAutoOn } from "./lab-values-store";
 import { loadAppointmentSettings, logAppointmentEvent, recipientIds } from "./appointment-store";
 import { selfBookingAllowed, selfBookingDays, thaiDate, thaiTime, thaiWeekday } from "./booking-rules";
 import { loadBusinessHours } from "./booking-store";
@@ -356,12 +356,18 @@ export async function notifyLabResult(id: string, opts: { now?: number; auto?: b
   // พบโรค: แจ้งให้มาพบแพทย์ ไม่มีปุ่มดูผล · ไม่พบ: แนบคำแนะนำ (วัคซีน) ถ้ามี
   const held = heldForDoctor(r);
   const advice = held || r.values_status !== "done" ? [] : await adviceOf(r.id);
+  // ผลเบื้องต้นในการ์ด (ตัวเลขเห็นเมื่อเปิดแชท · ข้อความบนจอล็อกไม่มีตัวเลข)
+  const summary = held ? null : await labPreview(r.id).catch(() => null);
+  const healthLiff = process.env.NEXT_PUBLIC_LINE_HEALTH_LIFF_ID?.trim();
+  const bookLabsUrl = healthLiff ? `https://liff.line.me/${healthLiff}?s=labs` : null;
+  // ปุ่ม "ดูผล" เปิดผลฉบับนี้ในสมุดสุขภาพ (มี PDF ในนั้น) · ไม่ได้ตั้ง LIFF สมุด = หน้าผลแล็บแบบเดิม
+  const viewUrlOf = (id: string) => (healthLiff ? `https://liff.line.me/${healthLiff}?lab=${encodeURIComponent(id)}` : labViewUrl(liffId(), appUrl(), id));
   let sent = 0;
   const errors: string[] = [...blocked];
   for (const t of targets) {
     const showName = (await linksOfConversation(t.conversationId)).length > 1;
     const pack = await packOf(t.language);
-    const notice = { clinic: pack ? clinicEn : clinic, patientName: r.patient_name, showName, updated, orderDate: r.order_datetime, viewUrl: labViewUrl(liffId(), appUrl(), r.id), mineUrl: labMineUrl(liffId(), appUrl()), bookUrl: labBookUrl(liffId(), appUrl(), r.id), appointment, pack , held, advice: adviceLine(advice, pack ? "en" : "th") };
+    const notice = { clinic: pack ? clinicEn : clinic, patientName: r.patient_name, showName, updated, orderDate: r.order_datetime, viewUrl: viewUrlOf(r.id), mineUrl: labMineUrl(liffId(), appUrl()), bookUrl: labBookUrl(liffId(), appUrl(), r.id), appointment, pack , held, advice: adviceLine(advice, pack ? "en" : "th"), summary, bookLabsUrl };
     try {
       await lineSendMessages(t.userId, [patientNoticeFlex(notice)], undefined, { kind: "lab", conversationId: t.conversationId });
       await db.from("messages").insert({

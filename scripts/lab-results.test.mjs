@@ -635,6 +635,31 @@ test("การ์ดแจ้งผลไม่มีนัด: \"ยังไ�
   assert.match(s, /appt:confirm:/);
 });
 
+test("การ์ดแจ้งผล: ผลเบื้องต้น (ค่าผิดปกติแย่สุดก่อน ≤4 บรรทัด + จำนวนค่าปกติ) · ปกติหมด = ✓ · ผลที่พัก = ไม่แสดง · ดูผลเปิดในสมุด ไม่มีปุ่มที่สอง · จอล็อกไม่มีตัวเลข", () => {
+  const base = { clinic: "ค", patientName: null, showName: false, updated: false, orderDate: null, viewUrl: "https://liff.line.me/H?lab=1", mineUrl: "m", bookUrl: "b", appointment: null, bookLabsUrl: "https://liff.line.me/H?s=labs" };
+  const watch = [
+    { name: "LDL", text: "162", unit: "mg/dL", level: "veryHigh" }, { name: "FBS", text: "128", unit: "mg/dL", level: "high" },
+    { name: "Hb", text: "11.2", unit: "g/dL", level: "low" }, { name: "TG", text: "210", unit: "mg/dL", level: "high" }, { name: "UA", text: "7.9", unit: "mg/dL", level: "high" },
+  ];
+  const card = rules.patientNoticeFlex({ ...base, summary: { watch, ok: 12 } });
+  const j = JSON.stringify(card);
+  assert.match(j, /ค่าที่ควรดูแล 5 รายการ/);
+  assert.match(j, /• LDL.*162 mg\/dL.*สูงมาก/);
+  assert.doesNotMatch(j, /• UA/, "เกิน 4 บรรทัดไม่แสดง");
+  assert.match(j, /และอีก 1 รายการ/);
+  assert.match(j, /ค่าอื่นอยู่ในเกณฑ์ปกติ \(12 รายการ\)/);
+  assert.match(j, /เปิดผลตรวจในสมุดสุขภาพ/);
+  assert.match(j, /liff\.line\.me\/H\?lab=1/);
+  assert.doesNotMatch(j, /ดูผลแล็บทั้งหมดของฉัน/);
+  assert.doesNotMatch(card.altText, /162|LDL/, "ข้อความบนจอล็อกไม่มีค่า");
+  assert.match(JSON.stringify(rules.patientNoticeFlex({ ...base, summary: { watch: [], ok: 14 } })), /✓ ทุกค่าอยู่ในเกณฑ์ปกติ \(14 รายการ\)/);
+  assert.doesNotMatch(JSON.stringify(rules.patientNoticeFlex({ ...base, held: true, summary: { watch, ok: 12 } })), /ค่าที่ควรดูแล|LDL/);
+  const en = JSON.stringify(rules.patientNoticeFlex({ ...base, pack: { lang: "en", phrases: {}, template: "" }, summary: { watch: watch.slice(0, 1), ok: 3 } }));
+  assert.match(en, /1 values need attention/); assert.match(en, /very high/); assert.match(en, /in your health book/);
+  // ไม่มี LIFF สมุด: ใช้ปุ่มผลแล็บทั้งหมดแบบเดิม
+  assert.match(JSON.stringify(rules.patientNoticeFlex({ ...base, bookLabsUrl: null })), /ดูผลแล็บทั้งหมดของฉัน/);
+});
+
 test("ขอนัดฟังผล: บัญชีที่ไม่ผูก HN ขอไม่ได้ · นอกเวลาเปิดถูกปฏิเสธ · ส่งแล้วเป็นคำขอรอเจ้าหน้าที่ลงนัด · ขอซ้ำอัปเดตอันเดิม", async () => {
   withHours();
   const next = await initialize(Date.now());

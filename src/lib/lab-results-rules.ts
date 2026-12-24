@@ -188,6 +188,10 @@ export interface PatientNotice {
   orderDate: string | null;
   viewUrl: string;
   mineUrl: string;
+  /** ลิงก์หน้าผลแล็บในสมุดสุขภาพ (ตั้ง LIFF สมุดไว้) · ไม่มี = ใช้ลิงก์ผลแล็บทั้งหมดแบบเดิม */
+  bookLabsUrl?: string | null;
+  /** ผลเบื้องต้น (ค่าที่อ่านได้ ไม่รวมโรคติดเชื้อ) · ไม่มี = ยังไม่มีค่า/ผลที่พักไว้ */
+  summary?: LabPreview | null;
   /** หน้าเลือกวันนัดฟังผล (แสดงเมื่อยังไม่มีนัด) */
   bookUrl: string;
   appointment: LabAppointment | null;
@@ -197,6 +201,30 @@ export interface PatientNotice {
   advice?: string | null;
   /** ภาษาของบัญชี LINE นี้ (ไม่ใช่ไทย) · ไม่มี = ฉบับไทยเดิม · มี pack ต้องใช้ชื่อคลินิกภาษาอังกฤษใน clinic */
   pack?: LanguagePack | null;
+}
+
+export interface LabPreview { watch: { name: string; text: string; unit: string; level: "high" | "veryHigh" | "low" | "abn" }[]; ok: number }
+/** แสดงค่าผิดปกติได้มากสุดกี่บรรทัดในการ์ด */
+export const SUMMARY_ROWS = 4;
+const LV_TH = { high: "สูง", veryHigh: "สูงมาก", low: "ต่ำ", abn: "ผิดปกติ" } as const;
+const LV_KEY = { high: "lab.lvHigh", veryHigh: "lab.lvVeryHigh", low: "lab.lvLow", abn: "lab.lvAbn" } as const;
+const lvText = (n: PatientNotice, l: LabPreview["watch"][number]["level"]) => tr(n, LV_TH[l], LV_KEY[l]);
+const valText = (w: LabPreview["watch"][number]) => [w.text, w.unit].filter(Boolean).join(" ");
+/** บรรทัดผลเบื้องต้น (ใช้ทั้งการ์ดและข้อความ) */
+export function summaryLines(n: PatientNotice): { title: string; rows: { name: string; value: string; level: string; worse: boolean }[]; tail: string[] } | null {
+  const s = n.summary;
+  if (!s || n.held || (!s.watch.length && !s.ok)) return null;
+  if (!s.watch.length) return { title: tr(n, `✓ ทุกค่าอยู่ในเกณฑ์ปกติ (${s.ok} รายการ)`, "lab.sumAllOk").replace("{n}", String(s.ok)), rows: [], tail: [] };
+  const shown = s.watch.slice(0, SUMMARY_ROWS);
+  const more = s.watch.length - shown.length;
+  return {
+    title: n.pack ? phrase(n.pack, "lab.sumWatch", { n: s.watch.length }) : `ค่าที่ควรดูแล ${s.watch.length} รายการ`,
+    rows: shown.map((w) => ({ name: w.name, value: valText(w), level: lvText(n, w.level), worse: w.level === "veryHigh" })),
+    tail: [
+      ...(more > 0 ? [n.pack ? phrase(n.pack, "lab.sumMore", { n: more }) : `และอีก ${more} รายการ`] : []),
+      ...(s.ok ? [n.pack ? phrase(n.pack, "lab.sumRest", { n: s.ok }) : `ค่าอื่นอยู่ในเกณฑ์ปกติ (${s.ok} รายการ)`] : []),
+    ],
+  };
 }
 
 /** ข้อความในการ์ด: ไทยตามเดิม หรือวลีจาก pack (อังกฤษ/ภาษาที่แปลแล้ว) */
@@ -212,8 +240,9 @@ export function patientNoticeText(n: PatientNotice): string {
     `${head}${n.showName && n.patientName ? ` (${n.patientName})` : ""}`,
     n.held ? tr(n, "แพทย์จะอธิบายผลให้ที่คลินิก กรุณาเลือกวันนัดพบแพทย์", "lab.heldHint") : n.updated ? tr(n, "แล็บแก้ไขผลตรวจ กรุณาดูฉบับล่าสุด", "lab.updatedHint") : tr(n, "กดลิงก์เพื่อดูผล (ลิงก์ใช้ได้เฉพาะบัญชี LINE นี้)", "lab.linkHint"),
     ...(n.appointment ? [n.pack ? phrase(n.pack, "lab.apptLine", { when: noticeWhen(n, n.appointment) }) : `นัดฟังผล: ${apptWhen(n.appointment)}`] : []),
+    ...(() => { const s = summaryLines(n); return s ? [s.title, ...s.rows.map((r) => `• ${r.name} ${r.value} ${r.level}`), ...s.tail] : []; })(),
     ...(n.advice && !n.held ? [n.advice] : []),
-    ...(n.held ? [n.bookUrl] : [n.viewUrl, n.pack ? phrase(n.pack, "lab.mineLink", { url: n.mineUrl }) : `ดูผลแล็บทั้งหมดของฉัน: ${n.mineUrl}`]),
+    ...(n.held ? [n.bookUrl] : [n.viewUrl, ...(n.bookLabsUrl ? [] : [n.pack ? phrase(n.pack, "lab.mineLink", { url: n.mineUrl }) : `ดูผลแล็บทั้งหมดของฉัน: ${n.mineUrl}`])]),
     n.clinic,
   ].join("\n");
 }
@@ -224,10 +253,33 @@ export function staffTimelineText(n: PatientNotice, staffPdfUrl: string): string
   return [
     `${head}${n.showName && n.patientName ? ` (${n.patientName})` : ""}`,
     n.held ? "พบโรค: ส่งข้อความให้มาพบแพทย์ ไม่ได้ส่งปุ่มดูผล (แพทย์แจ้งผลแล้วกด \"แพทย์แจ้งผลแล้ว\" ในหน้าผลแล็บ)" : "ส่งการ์ด \"ดูผล\" ให้คนไข้ทาง LINE แล้ว",
+    ...(() => { const s = summaryLines(n); return s ? [`ผลเบื้องต้นในการ์ด: ${s.title}${s.rows.length ? ` · ${s.rows.map((r) => `${r.name} ${r.value} ${r.level}`).join(", ")}` : ""}`] : []; })(),
     ...(n.advice && !n.held ? [n.advice] : []),
     ...(n.appointment ? [`นัดฟังผล: ${apptWhen(n.appointment)}`] : ["ยังไม่มีนัดฟังผลในระบบนัด"]),
     `เจ้าหน้าที่เปิดผล: ${staffPdfUrl}`,
   ].join("\n");
+}
+
+/** ผลเบื้องต้นในการ์ด: ชื่อค่า ตัวเลข ระดับ (สีแดงเมื่อสูง/ต่ำ) */
+function summaryFlex(n: PatientNotice): Record<string, unknown>[] {
+  const s = summaryLines(n);
+  if (!s) return [];
+  if (!s.rows.length) return [{ type: "text", text: s.title, size: "sm", weight: "bold", color: "#0f7a5f", wrap: true, margin: "md" }];
+  return [{
+    type: "box", layout: "vertical", spacing: "xs", margin: "md", backgroundColor: "#fdf2f2", cornerRadius: "8px", paddingAll: "10px",
+    contents: [
+      { type: "text", text: s.title, size: "sm", weight: "bold", color: "#b91c1c", wrap: true },
+      ...s.rows.map((r) => ({
+        type: "box", layout: "horizontal", spacing: "sm",
+        contents: [
+          { type: "text", text: `• ${r.name}`, size: "sm", color: "#1f2937", flex: 5, wrap: true, gravity: "center" },
+          { type: "text", text: r.value, size: "sm", color: "#1f2937", flex: 4, align: "end", wrap: true, gravity: "center" },
+          { type: "text", text: r.level, size: "sm", weight: "bold", color: r.worse ? "#991b1b" : "#b91c1c", flex: 2, align: "end", gravity: "center" },
+        ],
+      })),
+      ...s.tail.map((t) => ({ type: "text", text: t, size: "xs", color: "#6b7280", wrap: true })),
+    ],
+  }];
 }
 
 export function patientNoticeFlex(n: PatientNotice) {
@@ -237,7 +289,8 @@ export function patientNoticeFlex(n: PatientNotice) {
     { type: "text", text: head, weight: "bold", size: "md", wrap: true, color: n.held ? "#b91c1c" : n.updated ? "#8a5200" : "#0f7a5f" },
     ...(n.showName && n.patientName ? [{ type: "text", text: n.patientName, size: "sm", weight: "bold", wrap: true }] : []),
     ...(n.held ? [{ type: "text", text: tr(n, "แพทย์จะอธิบายผลให้ที่คลินิก กรุณาเลือกวันนัดพบแพทย์", "lab.heldHint"), size: "sm", wrap: true }] : []),
-    ...(n.held ? [] : [{ type: "text", text: n.updated ? tr(n, "แล็บแก้ไขผลตรวจ กรุณากดดูฉบับล่าสุด", "lab.updatedHint") : tr(n, "กดปุ่ม \"ดูผล\" เพื่อเปิดผลตรวจ (เปิดได้เฉพาะบัญชี LINE นี้)", "lab.viewHint"), size: "xs", color: "#6b7280", wrap: true },
+    ...summaryFlex(n),
+    ...(n.held ? [] : [{ type: "text", text: n.updated ? tr(n, "แล็บแก้ไขผลตรวจ กรุณากดดูฉบับล่าสุด", "lab.updatedHint") : n.bookLabsUrl ? tr(n, "กดปุ่ม \"ดูผล\" เพื่อเปิดผลตรวจในสมุดสุขภาพ (เปิดได้เฉพาะบัญชี LINE นี้)", "lab.viewHintBook") : tr(n, "กดปุ่ม \"ดูผล\" เพื่อเปิดผลตรวจ (เปิดได้เฉพาะบัญชี LINE นี้)", "lab.viewHint"), size: "xs", color: "#6b7280", wrap: true },
     ]),
     ...(n.advice && !n.held ? [{ type: "text", text: n.advice, size: "sm", weight: "bold", color: "#0f7a5f", wrap: true }] : []),
     // ส่วนนัดฟังผลมีทุกใบ: มีนัด = วันเวลา + ยืนยัน/เลื่อน · ไม่มี = ปุ่มเลือกวันนัดฟังผล
@@ -257,7 +310,8 @@ export function patientNoticeFlex(n: PatientNotice) {
   ];
   const buttons: Record<string, unknown>[] = n.held ? [] : [
     { type: "button", style: "primary", color: "#0f7a5f", height: "sm", action: { type: "uri", label: n.pack ? btn(phrase(n.pack, "lab.view")) : "ดูผล", uri: n.viewUrl } },
-    { type: "button", style: "link", height: "sm", action: { type: "uri", label: n.pack ? btn(phrase(n.pack, "lab.mine")) : "ดูผลแล็บทั้งหมดของฉัน", uri: n.mineUrl } },
+    // "ดูผล" เปิดในสมุดสุขภาพแล้ว (มีผลแล็บทั้งหมดในนั้น) ไม่ต้องมีปุ่มที่สอง · ไม่มีสมุด = ปุ่มผลแล็บทั้งหมดแบบเดิม
+    ...(n.bookLabsUrl ? [] : [{ type: "button", style: "link", height: "sm", action: { type: "uri", label: n.pack ? btn(phrase(n.pack, "lab.mine")) : "ดูผลแล็บทั้งหมดของฉัน", uri: n.mineUrl } }]),
   ];
   // ปุ่มยืนยัน/เลื่อนนัด ใช้ postback เดิมของระบบนัด (นัดที่มี telemed_id = นัดออนไลน์ เลื่อนเองไม่ได้ จึงมีแค่ยืนยัน)
   if (a) {

@@ -262,3 +262,18 @@ test("พบโรค: พักผลให้แพทย์แจ้ง · �
   assert.ok(v.released);
   assert.equal((await store.watchCount(RID)).n, 1);
 });
+
+test("labPreview: ผิดปกติแย่สุดก่อน · ไม่รวมโรคติดเชื้อ/ภูมิ ทุกกรณี · ยังไม่อ่านค่า/ผลที่พัก = null", async () => {
+  const v = (name, value_text, value_num, flag, sort) => ({ id: `v${sort}`, result_id: RID, page: 1, sort, section: null, name, specimen: null, method: null, value_text, value_num, flag, ref_text: null, unit: "mg/dL", edited_at: null });
+  resetDb({
+    lab_results: [base({ values_status: "done" })],
+    lab_result_values: [v("Glucose", "128", 128, "H", 1), v("LDL", "250", 250, "HH", 2), v("Creatinine", "0.9", 0.9, null, 3), v("Anti-HBs", "Negative", null, null, 4), v("HBsAg", "Negative", null, null, 5), v("Hb", "11", 11, "L", 6)],
+  });
+  const p = await store.labPreview(RID);
+  assert.deepEqual(p.watch.map((w) => [w.name, w.level]), [["LDL", "veryHigh"], ["Glucose", "high"], ["Hb", "low"]]);
+  assert.equal(p.ok, 1, "Anti-HBs / HBsAg ไม่นับ");
+  state.tables.lab_results[0].values_status = null;
+  assert.equal(await store.labPreview(RID), null);
+  state.tables.lab_results[0].values_status = "done"; state.tables.lab_results[0].doctor_hold = true;
+  assert.equal(await store.labPreview(RID), null);
+});

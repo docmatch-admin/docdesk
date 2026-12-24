@@ -881,6 +881,16 @@ export async function visitData(userId: string, subject: unknown, vn: unknown, n
 const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + 86400_000).toISOString().slice(0, 10);
 
 /** ผลแล็บ 1 รายการ + ค่าที่อ่านจาก PDF (เฉพาะที่ขึ้นสมุดแล้ว) · ผลที่มีไฟล์ของ HN นี้ */
+/** การ์ดผลแล็บ (?lab=): ผลนี้เป็นของใครในบัญชี LINE นี้ (ตัวเอง/คนในครอบครัว) · ไม่ใช่ = 404 */
+export async function labOwner(userId: string, id: unknown): Promise<{ subject: string }> {
+  if (!isId(id)) throw new HbError("ไม่พบผลนี้", 404);
+  const { data } = await supabaseAdmin().from("lab_results").select("patient_id, pdf_path").eq("id", id).maybeSingle();
+  const r = data as { patient_id: string | null; pdf_path: string | null } | null;
+  const p = r?.patient_id && r.pdf_path ? (await peopleOf(userId)).find((x) => x.hn && x.hn === r.patient_id) : null;
+  if (!p) throw new HbError("ไม่พบผลนี้", 404);
+  return { subject: p.subject };
+}
+
 export async function labData(userId: string, subject: unknown, id: unknown) {
   const p = await personFor(userId, subject);
   if (!p.hn || !isId(id)) throw new HbError("ไม่พบผลนี้", 404);

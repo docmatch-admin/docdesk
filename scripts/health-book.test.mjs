@@ -138,6 +138,11 @@ test("ประวัติ: ผลแล็บทุกรายการที
   assert.equal(h.items.filter((i) => i.kind === "lab").length, 2);
   assert.equal((await S.labData("U1", "hn:000005077", "55555555-5555-5555-5555-555555555555")).resultDate, "2026-11-02");
   await assert.rejects(S.labData("U1", "hn:000005077", "44444444-4444-4444-4444-444444444444"), (e) => e.status === 404);
+  // การ์ด LINE (?lab=): ผลนี้เป็นของใครในบัญชีนี้ · ไม่มี PDF / ไม่ใช่ของบัญชีนี้ = 404
+  assert.deepEqual(await S.labOwner("U1", "33333333-3333-3333-3333-333333333333"), { subject: "hn:000005077" });
+  await assert.rejects(S.labOwner("U1", "44444444-4444-4444-4444-444444444444"), (e) => e.status === 404);
+  await assert.rejects(S.labOwner("U2", "33333333-3333-3333-3333-333333333333"), (e) => e.status === 404);
+  await assert.rejects(S.labOwner("U1", "not-an-id"), (e) => e.status === 404);
 });
 
 test("เริ่มใช้ครั้งแรก: บัญชีที่ยังไม่ผูก HN สร้างตัวเองเป็นคนแรก", async () => {

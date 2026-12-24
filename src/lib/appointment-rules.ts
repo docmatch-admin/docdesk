@@ -632,6 +632,16 @@ export const EN_PHRASES = {
   "lab.noApptHint": "Tap \"Choose a date\" below and the clinic will confirm your appointment",
   "lab.choose": "Choose a date",
   "lab.altChoose": "You can choose a results appointment date",
+  // ผลเบื้องต้นในการ์ด (ไม่รวมผลตรวจโรคติดเชื้อ)
+  "lab.sumWatch": "{n} values need attention",
+  "lab.sumRest": "Other values are within normal range ({n})",
+  "lab.sumMore": "and {n} more",
+  "lab.sumAllOk": "✓ All values are within normal range ({n})",
+  "lab.lvHigh": "high",
+  "lab.lvVeryHigh": "very high",
+  "lab.lvLow": "low",
+  "lab.lvAbn": "abnormal",
+  "lab.viewHintBook": "Tap \"View results\" to open them in your health book (only this LINE account can open them)",
 } as const;
 export type PhraseKey = keyof typeof EN_PHRASES;
 export type Phrases = Record<PhraseKey, string>;

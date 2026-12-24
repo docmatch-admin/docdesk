@@ -11,7 +11,7 @@ import {
   VISION_PROMPT, VISION_SYSTEM, type LabFlag, type LabLevel, type LabValueRow,
 } from "./lab-values-rules";
 import { recordLlmUsage } from "./llm-usage";
-import { diseaseFound, labLevel } from "./lab-advice";
+import { diseaseFound, labLevel, stdKind } from "./lab-advice";
 import { supabaseAdmin } from "./supabase/admin";
 
 export class LabValuesError extends Error {
@@ -278,6 +278,23 @@ export async function watchCount(resultId: string): Promise<{ n: number; worst: 
   const levels = ((data ?? []) as ValueDb[]).map(labLevel).filter((l) => l !== "ok");
   if (!levels.length) return none;
   return { n: levels.length, worst: levels.reduce((a, l) => (levelRank(l) > levelRank(a) ? l : a), levels[0]) };
+}
+
+/** ผลเบื้องต้นสำหรับการ์ด LINE: ค่าที่ผิดปกติ (แย่สุดก่อน) + จำนวนค่าปกติ · ไม่รวมผลตรวจโรคติดเชื้อ/ภูมิ ทุกกรณี
+ *  ยังไม่มีค่า/ผลที่พักให้แพทย์แจ้ง = null */
+export async function labPreview(resultId: string): Promise<{ watch: { name: string; text: string; unit: string; level: "high" | "veryHigh" | "low" | "abn" }[]; ok: number } | null> {
+  const db = supabaseAdmin();
+  const { data: head } = await db.from("lab_results").select("values_status, doctor_hold, doctor_released_at").eq("id", resultId).maybeSingle();
+  const h = head as { values_status: string | null; doctor_hold?: boolean; doctor_released_at?: string | null } | null;
+  if (h?.values_status !== "done" || (h.doctor_hold && !h.doctor_released_at)) return null;
+  const { data } = await db.from("lab_result_values").select(VALUE_COLS).eq("result_id", resultId).order("page").order("sort");
+  const rows = ((data ?? []) as ValueDb[]).filter((v) => !isStdTest(v.name) && !stdKind(v.name));
+  if (!rows.length) return null;
+  const graded = rows.map((v) => ({ v, level: labLevel(v) }));
+  const watch = graded.filter((g) => g.level !== "ok")
+    .sort((a, b) => levelRank(b.level) - levelRank(a.level))
+    .map(({ v, level }) => ({ name: v.name, text: v.value_text, unit: v.unit ?? "", level: level as "high" | "veryHigh" | "low" | "abn" }));
+  return { watch, ok: graded.length - watch.length };
 }
 
 export { sectionsOf };
