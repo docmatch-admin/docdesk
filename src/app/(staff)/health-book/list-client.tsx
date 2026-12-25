@@ -12,7 +12,9 @@ import { bangkokToday } from "@/lib/appointment-rules";
 import { HB_PAGE_SIZE, HB_SORT_DEFAULT_DIR, HB_STAFF_TABS, HB_TAB_SORTS, parseHbSort, rowsThatFit, type HbSort, parseHbTab, reviewClass, reviewLabel, thDateShort, vaxReviewClass, vaxReviewLabel, type VaxReview, whenShort, type HbStaffTab, type VisitReview } from "@/lib/health-book-staff-rules";
 import { shortHn } from "@/lib/health-book-rules";
 
-interface Summary { waitMeds: number; waitVax: number; users: number }
+/** เครื่องหมอยังไม่ส่งวิธีใช้จาก EHP CiS วันนี้ */
+const RX_QUIET = "วันนี้ยังไม่ได้รับวิธีใช้ยาจาก EHP · ตรวจว่าเครื่องหมอเปิดส่วนขยาย DocDesk ไว้";
+interface Summary { waitMeds: number; waitVax: number; users: number; rxQuiet?: boolean }
 interface UserRow { uid: string; name: string | null; avatar: string | null; books: { label: string; hn: string | null; personId: string | null }[]; usedAt: string }
 interface WaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; line?: boolean; drugs: string[]; review: VisitReview; asked?: number; skip?: "finished" | "stale" | null }
 interface VaxRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; line?: boolean; vaccines: string[]; review: VaxReview }
@@ -183,6 +185,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
           ))}
         </div>
         <div className="m-page-body">
+          {tab === "wait" && summary?.rxQuiet && <p className="small status-hint" style={{ margin: 0 }}>{RX_QUIET}</p>}
           <section className="m-card lab-m-list">
             {loading && !rows.length && <div className="muted small">กำลังโหลด…</div>}
             {empty && <div className="muted small">{emptyText}</div>}
@@ -196,7 +199,9 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
       <div className="lab-head">
         <div>
           <h1>สมุดสุขภาพ</h1>
-          <p className="muted small">ยาและวัคซีนที่บันทึกจะแสดงในสมุดของคนไข้ทาง LINE ทันที · คนไข้ที่ไม่มี LINE บันทึกยาและพิมพ์ฉลากได้เหมือนกัน</p>
+          {tab === "wait" && summary?.rxQuiet
+            ? <p className="small status-hint">{RX_QUIET}</p>
+            : <p className="muted small">ยาและวัคซีนที่บันทึกจะแสดงในสมุดของคนไข้ทาง LINE ทันที · คนไข้ที่ไม่มี LINE บันทึกยาและพิมพ์ฉลากได้เหมือนกัน</p>}
         </div>
         {(tab === "wait" || tab === "vaccine") && <Refresh at={fetchedAt} busy={refreshing} onRefresh={refresh} />}
       </div>

@@ -1,3 +1,4 @@
+import { rxQuietToday, withRxUsage } from "./rx-capture";
 import { supabaseAdmin } from "./supabase/admin";
 import { hnVariants, normalizeHn } from "./patient-link-store";
 import { bangkokClock, bangkokToday } from "./appointment-rules";
@@ -217,7 +218,8 @@ async function drugLines(vns: string[], codes: VaccineCode[]): Promise<Map<strin
   if (!vns.length) return out;
   const data = await allRows<{ vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }>(vns, (part, a, b) =>
     db().from("his_visit_drug_cache").select("vn, icode, drug_name, qty, unit, usage_text").in("vn", part).order("drug_name").order("vn").order("icode").range(a, b));
-  for (const d of data as { vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }[]) {
+  // วิธีใช้ที่หมอสั่งใน EHP CiS (iService ไม่ส่งมา)
+  for (const d of await withRxUsage(data) as { vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }[]) {
     const list = out.get(d.vn) ?? [];
     list.push({ icode: d.icode, name: normalizeDrugName(d.drug_name), qty: d.qty == null ? null : Number(d.qty), unit: cleanHisText(d.unit) || null, usage: d.usage_text, vaccine: isVaccineLine(d.icode, d.drug_name, codes), recorded: false, ...(isVaccineLine(d.icode, d.drug_name, codes) ? { vaxName: vaccineNameFor(d.icode, normalizeDrugName(d.drug_name), codes) } : {}) });
     out.set(d.vn, list);
@@ -318,16 +320,19 @@ const pageOfSize = <T,>(rows: T[], page: number, size = HB_PAGE_SIZE) => {
   return { rows: rows.slice((p - 1) * size, p * size), total: rows.length, page: p, pageSize: size };
 };
 
-export interface HbSummary { waitMeds: number; waitVax: number; users: number }
+export interface HbSummary { waitMeds: number; waitVax: number; users: number; rxQuiet: boolean }
 /** การ์ดบนหน้า: งานที่ยังรอบันทึกในช่วง HB_WAIT_DAYS วัน · คนที่ใช้สมุด */
 async function summary(today: string, codes: VaccineCode[], medRows?: WaitRow[], vaxRows?: VaxWaitRow[]): Promise<HbSummary> {
   const from = addDays(today, -(HB_WAIT_DAYS - 1));
-  const [rows, vax, users] = await Promise.all([
+  const [rows, vax, users, rxQuiet] = await Promise.all([
     medRows ? Promise.resolve(medRows) : visitsOnDay(from, codes, today, true, today),
     vaxRows ? Promise.resolve(vaxRows) : vaxVisitsOnDay(from, codes, today),
     bookUserIds(),
+    rxQuietToday(),
   ]);
-  return { waitMeds: rows.filter(medPending).length, waitVax: vax.filter((r) => !r.review).length, users: users.size };
+  // เตือนเฉพาะวันที่มีคนไข้ได้ยาแล้ว (เช้าก่อนมีคนไข้ไม่เตือน)
+  const hadDrugsToday = rows.some((r) => r.date === today && r.drugs.length > 0);
+  return { waitMeds: rows.filter(medPending).length, waitVax: vax.filter((r) => !r.review).length, users: users.size, rxQuiet: rxQuiet && hadDrugsToday };
 }
 
 /** badge ที่เมนู: visit วันนี้ที่รอบันทึกยา */

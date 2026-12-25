@@ -219,6 +219,12 @@ test("วิธีใช้แบบใหม่: บันทึกวิธี
   state.tables.his_visit_cache.push({ vn: "V9", hn: "000005077", patient_name: "สมใจ รักดี", visit_date: "2026-12-17", visit_time: "15:00", doctor_name: "นพ.วิทยา" });
   state.tables.his_visit_drug_cache.push({ vn: "V9", icode: "P1", drug_name: "PARACETAMOL 500 MG", qty: 10, unit: "TAB", usage_text: null, visit_date: "2026-12-17" });
   const b = await S.patientBook("5077", NOW);
+  assert.equal(b.visits.find((v) => v.vn === "V9").lines[0].usage, null, "ยังไม่มีจาก EHP");
+  // หมอสั่งใน EHP CiS (ส่วนขยายส่งมา): รายการยาของ visit ได้วิธีใช้ตามที่หมอสั่ง
+  state.tables.his_rx_usage = [{ hn: "000005077", visit_date: "2026-12-17", visit_time: "15:00", drug_key: "PARACETAMOL 500 MG TAB", drug_name: "PARACETAMOL 500 MG TAB", usage_text: "รับประทาน ครั้งละ 1 เม็ด เมื่อมีไข้", qty: "10" }];
+  const bRx = await S.patientBook("5077", NOW);
+  assert.equal(bRx.visits.find((v) => v.vn === "V9").lines[0].usage, "รับประทาน ครั้งละ 1 เม็ด เมื่อมีไข้");
+  state.tables.his_rx_usage = [];
   assert.equal(b.presets.P1.prn, true);
   assert.equal(b.presets.P1.note, "ห่างกัน 4–6 ชั่วโมง");
   // คนนี้ได้ยานี้แล้ว: ครั้งหน้าเติมจากของคนนี้ (personPlans) · แก้ของคนนี้แล้ว preset ไม่เปลี่ยน

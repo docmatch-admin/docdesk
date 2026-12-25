@@ -21,6 +21,7 @@ import { RetentionRuns } from "./retention-runs";
 import { normalizeRetentionDays, RETENTION_DEFAULTS, RETENTION_MAX_DAYS, RETENTION_MIN_DAYS, RETENTION_SETTING_KEYS } from "@/lib/retention-rules";
 import { DisplaySettings } from "./display-settings";
 import { HealthBookSettings } from "./health-book-settings";
+import { RxCaptureSettings } from "./rx-capture-settings";
 import { PointsSettings } from "./points-settings";
 import { TagSettings } from "./tag-settings";
 import { StaffClient } from "../staff/staff-client";
@@ -427,7 +428,7 @@ export function SettingsClient({ preview, role = "admin", meId }: { preview?: Se
                 {can("audit") && <AuditLog initial={preview?.audit} />}
               </>
             ))}
-            {panel("healthbook", <><HealthBookSettings /><PointsSettings /></>)}
+            {panel("healthbook", <><HealthBookSettings /><RxCaptureSettings /><PointsSettings /></>)}
             {panel("display", <DisplaySettings />)}
           </div>
         </div>

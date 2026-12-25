@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { pickLanguage } from "./appointment-rules";
 import { supabaseAdmin } from "./supabase/admin";
+import { withRxUsage } from "./rx-capture";
 import { hnVariants, normalizeHn } from "./patient-link-store";
 import { bangkokClock, bangkokToday } from "./appointment-rules";
 import { LabError, verifyLineIdToken } from "./lab-results-store";
@@ -433,8 +434,9 @@ async function lastPlansOf(subject: string, icodes: string[], day: string): Prom
   }
   return out;
 }
+/** วิธีกิน: ที่หมอสั่ง (EHP CiS) ก่อน → ที่จำไว้ / ตั้งต้นของยา */
 async function knownPlan(icode: string, usage: string | null, unit: string | null, preset: Map<string, Plan>): Promise<Plan | null> {
-  return preset.get(icode) ?? confidentPlan(usage, unit);
+  return (usage ? confidentPlan(usage.replace(/^#\s*/, "").replace(/วันละ\s*(\d)\s*เวลา/g, "วันละ $1 ครั้ง"), unit) : null) ?? preset.get(icode) ?? null;
 }
 async function clinicDrugs(subject: string, hn: string, day: string, inBook: { name: string; vn?: string | null; icode?: string | null; active?: boolean }[]): Promise<ClinicDrug[]> {
   const db = supabaseAdmin();
@@ -450,7 +452,7 @@ async function clinicDrugs(subject: string, hn: string, day: string, inBook: { n
     courseList(),
   ]);
   const vax = normalizeVaccineCodes((codes as { value?: unknown } | null)?.value);
-  const all = ((lines ?? []) as { vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }[])
+  const all = (await withRxUsage((lines ?? []) as { vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }[]))
     .filter((l) => !isVaccineLine(l.icode, l.drug_name, vax));
   const dateOf = new Map(visits.map((v) => [v.vn, v.visit_date]));
   const latestVn = visits.find((v) => all.some((l) => l.vn === v.vn))?.vn;
@@ -495,10 +497,11 @@ export async function startClinicMed(userId: string, b: Record<string, unknown>,
   if (!d) throw new HbError("ไม่พบยานี้ หรืออยู่ในสมุดแล้ว", 404);
   if (!d.known) throw new HbError("ยานี้ยังไม่มีวิธีกิน กดขอให้เจ้าหน้าที่ใส่ให้");
   const db = supabaseAdmin();
-  const { data: line } = await db.from("his_visit_drug_cache").select("qty, unit, usage_text").eq("vn", d.vn).eq("icode", d.icode).maybeSingle();
-  const l = line as { qty: number | string | null; unit: string | null; usage_text: string | null } | null;
+  const { data: line } = await db.from("his_visit_drug_cache").select("vn, icode, drug_name, qty, unit, usage_text").eq("vn", d.vn).eq("icode", d.icode).maybeSingle();
+  const l = line ? (await withRxUsage([line as { vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }]))[0] : null;
   const { data: pr } = await db.from("hb_drug_presets").select("plan").eq("icode", d.icode).maybeSingle();
-  const plan = (await lastPlansOf(p.subject, [d.icode], day)).get(d.icode) ?? normalizePlan((pr as { plan?: unknown } | null)?.plan) ?? confidentPlan(l?.usage_text, l?.unit);
+  const rx = l?.usage_text ? confidentPlan(l.usage_text.replace(/^#\s*/, "").replace(/วันละ\s*(\d)\s*เวลา/g, "วันละ $1 ครั้ง"), l.unit) : null;
+  const plan = rx ?? (await lastPlansOf(p.subject, [d.icode], day)).get(d.icode) ?? normalizePlan((pr as { plan?: unknown } | null)?.plan);
   if (!plan) throw new HbError("ยานี้ยังไม่มีวิธีกิน กดขอให้เจ้าหน้าที่ใส่ให้");
   const { error } = await db.from("hb_meds").insert({
     subject: p.subject, name: d.name, dose: plan.dose || null, times: plan.prn ? [] : plan.times, meal: plan.method === "รับประทาน" ? plan.meal : null,

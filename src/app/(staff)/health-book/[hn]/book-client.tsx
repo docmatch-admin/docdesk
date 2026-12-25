@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "../../icons";
 import { levelArrow, levelTone, shortHn, splitLevelLabel, type Thresholds } from "@/lib/health-book-rules";
 import {
-  addDays, autoDays, daysNote, decodeUsageCode, endDateOf, guessPlan, joinMethod, MEAL_OPTIONS, METHODS, reviewClass, reviewLabel, skipLabel, splitMethod, vaxReviewClass, vaxReviewLabel,
+  addDays, autoDays, daysNote, decodeUsageCode, endDateOf, guessPlan, joinMethod, rxPlan, MEAL_OPTIONS, METHODS, reviewClass, reviewLabel, skipLabel, splitMethod, vaxReviewClass, vaxReviewLabel,
   thDateFull, thDateShort, TIME_PRESETS, usageText, whenShort, type Plan as RxPlan,
 } from "@/lib/health-book-staff-rules";
 import { LabValuesModal } from "./lab-values-modal";
@@ -17,7 +17,7 @@ import { VisitHistoryBlock } from "../../inbox/visit-history";
 import type { BookMed, BookVaccine, BookVisit, BookVisitVax, BookVital, PatientBook, VisitDrugLine } from "@/lib/health-book-staff";
 
 /** วิธีใช้ในฟอร์ม: + จำนวนวัน (ข้อความ) · auto = จำนวนวันคำนวณเอง · code = รหัสวิธีใช้ที่พิมพ์อยู่ · from = มาจากไหน */
-type Plan = RxPlan & { days: string; auto: boolean; code: string; from: "person" | "preset" | null; on?: string };
+type Plan = RxPlan & { days: string; auto: boolean; code: string; from: "rx" | "person" | "preset" | null; on?: string; rx?: string };
 type Modal =
   | { kind: "visit"; visit: BookVisit; queue: VisitDrugLine[]; i: number; plan: Plan }
   | { kind: "med"; med: BookMed | null; name: string; start: string; plan: Plan }
@@ -224,8 +224,13 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00
 const qtyText = (l: VisitDrugLine) => (l.qty != null ? `× ${Number.isInteger(l.qty) ? l.qty : l.qty.toFixed(1)}${l.unit ? ` ${l.unit}` : ""}` : "");
 const planBody = (p: Plan) => ({ dose: p.dose, method: p.method, meal: p.meal, times: p.prn ? [] : p.times, prn: p.prn, altDay: p.altDay, note: p.note, days: p.days === "" ? null : Number(p.days) });
 
-/** ค่าตั้งต้น: วิธีใช้ที่คนนี้ได้ครั้งล่าสุด → preset ของยา → ว่าง · จำนวนวันคำนวณจากจำนวนที่จ่าย */
+/** ค่าตั้งต้น: ที่หมอสั่งใน EHP CiS → วิธีใช้ที่คนนี้ได้ครั้งล่าสุด → preset ของยา → ว่าง · จำนวนวันคำนวณจากจำนวนที่จ่าย */
 function planFor(l: VisitDrugLine, mine?: RxPlan & { on: string }, preset?: RxPlan): Plan {
+  if (l.usage) {
+    const base = rxPlan(l.usage, l.unit);
+    const days = autoDays(l.qty, l.unit, base.dose, base.times.length, base);
+    return { ...base, note: base.note || (l.course ? "รับประทานจนหมด" : ""), days: days ? String(days) : "", auto: true, code: "", from: "rx", rx: l.usage.replace(/^#\s*/, "").replace(/\s+/g, " ") };
+  }
   const src = mine ?? preset;
   const base: RxPlan = src ? { dose: src.dose, method: src.method, meal: src.meal, times: src.times, prn: src.prn, altDay: src.altDay, note: src.note } : guessPlan(null, l.unit);
   const days = autoDays(l.qty, l.unit, base.dose, base.times.length, base);
@@ -366,7 +371,7 @@ function PlanFields({ plan, onPlan, qty, unit, start }: { plan: Plan; onPlan: (p
         <input className="hb-code" value={plan.code} placeholder="เช่น 13pt · 1/2 1a · edb4 · ap2 · mdi2x2 · 1prn" maxLength={20} autoComplete="off" spellCheck={false}
           onChange={(e) => typeCode(e.target.value)} />
         <span className={`hb-code-hint ${plan.code.trim() && !decoded ? "bad" : ""}`}>
-          {!plan.code.trim() ? (plan.from === "person" ? `เติมจากที่คนนี้ใช้ครั้งก่อน${plan.on ? ` (${thDateFull(plan.on)})` : ""} ตรวจแล้วแก้ได้` : plan.from === "preset" ? "เติมจากวิธีใช้ตั้งต้นของยานี้ ตรวจแล้วแก้ได้" : "พิมพ์รหัสแล้วระบบเติมให้ หรือเลือกเองด้านล่าง")
+          {!plan.code.trim() ? (plan.from === "rx" ? `ตามที่หมอสั่ง: ${plan.rx} ตรวจแล้วแก้ได้` : plan.from === "person" ? `เติมจากที่คนนี้ใช้ครั้งก่อน${plan.on ? ` (${thDateFull(plan.on)})` : ""} ตรวจแล้วแก้ได้` : plan.from === "preset" ? "เติมจากวิธีใช้ตั้งต้นของยานี้ ตรวจแล้วแก้ได้" : "พิมพ์รหัสแล้วระบบเติมให้ หรือเลือกเองด้านล่าง")
             : decoded ? usageText(decoded) : "ไม่รู้จักรหัสนี้"}
         </span>
       </label>

@@ -1,3 +1,4 @@
+import { withRxUsage } from "./rx-capture";
 import { supabaseAdmin } from "./supabase/admin";
 import { cleanHisText } from "./health-book-rules";
 import { hnVariants, linksOfConversation, sameHn } from "./patient-link-store";
@@ -35,8 +36,9 @@ export async function visitHistoryOfHn(hn: string, limit = 20): Promise<VisitHis
   // ยาของทุก VN ในหน้านี้: query เดียว (in vn) ไม่วนทีละครั้ง
   const drugs = new Map<string, VisitDrug[]>();
   if (rows.length) {
-    const { data: d } = await db.from("his_visit_drug_cache").select("vn, drug_name, qty, unit, usage_text").in("vn", rows.map((r) => r.vn)).order("drug_name");
-    for (const x of (d ?? []) as { vn: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }[]) {
+    const { data: d } = await db.from("his_visit_drug_cache").select("vn, icode, drug_name, qty, unit, usage_text").in("vn", rows.map((r) => r.vn)).order("drug_name");
+    // วิธีใช้ที่หมอสั่งใน EHP CiS (iService ไม่ส่งมา)
+    for (const x of await withRxUsage((d ?? []) as { vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }[])) {
       const list = drugs.get(x.vn) ?? [];
       list.push({ name: cleanHisText(x.drug_name), qty: x.qty == null ? null : Number(x.qty), unit: cleanHisText(x.unit) || null, usage: x.usage_text });
       drugs.set(x.vn, list);

@@ -222,6 +222,28 @@ export function guessPlan(usage: string | null | undefined, unit: string | null 
   return { dose, method: "รับประทาน", meal, times: prn ? [] : times, prn, altDay: /วันเว้นวัน/.test(u), note: "" };
 }
 
+/**
+ * วิธีใช้ที่หมอสั่งใน EHP CiS → Plan
+ * "#รับประทาน ครั้งละ 1 เม็ด วันละ 3 เวลา หลังอาหาร เช้า-กลางวัน-เย็น" → รับประทาน · 1 เม็ด · หลังอาหาร · 08:00 12:00 18:00
+ * วิธีใช้อื่น (หยอดตา ทา พ่น) ตามคำในข้อความ · อ่านเวลาไม่ออก = เก็บข้อความเดิมไว้ในหมายเหตุ ไม่เดา
+ */
+export function rxPlan(text: string, unit: string | null | undefined): Plan {
+  const t = text.replace(/^#\s*/, "").replace(/\s+/g, " ").replace(/วันละ\s*(\d)\s*เวลา/g, "วันละ $1 ครั้ง").trim();
+  const base = guessPlan(t, unit);
+  // "รับประทาน" มีคำว่า "ทา" อยู่ข้างใน: ดูรับประทานก่อน · ทา ต้องขึ้นต้นคำ
+  const has = (k: string) => (k === "ทาบางๆ เฉพาะที่" ? /(^|\s)ทา/.test(t) : t.includes(k));
+  const m = /รับประทาน|กิน/.test(t) ? METHODS[0] : [...METHODS].sort((a, b) => b.key.length - a.key.length).find((x) => has(x.key));
+  const method = m ? (m.sides ? joinMethod(m.key, m.sides.find((s) => t.includes(s)) ?? m.sides[0]) : m.key) : "รับประทาน";
+  const oral = !m || m.oral === true;
+  // ขนาดยาตามที่หมอเขียน: "1-2 เม็ด" "1 หยด" "2 ช้อนชา" · ไม่มี "ครั้งละ" (เช่น ทา) = ว่าง
+  const d = t.match(/ครั้งละ\s*(\d+(?:\.\d+)?(?:\s*[-/]\s*\d+(?:\.\d+)?)?|ครึ่ง)\s*([ก-๙A-Za-z.]+)?/);
+  const dose = d ? `${d[1] === "ครึ่ง" ? "1/2" : d[1].replace(/\s+/g, "")} ${d[2] === "แคปซูล" ? "เม็ด" : d[2] ?? ""}`.trim() : oral ? base.dose : "";
+  const known = base.times.length > 0 || base.prn;
+  // ใช้เมื่อมีอาการ: เก็บเงื่อนไขที่หมอเขียน เช่น "เมื่อมีอาการปวด ทุก 4-6 ชั่วโมง"
+  const prnNote = base.prn ? (t.match(/(เมื่อ|เวลา)มี.*$/)?.[0] ?? "") : "";
+  return { ...base, dose, method, meal: oral ? base.meal : null, note: (known ? prnNote : t).slice(0, 200) };
+}
+
 /** วิธีใช้ที่จำไว้ (jsonb) → Plan · ค่าเสียใช้ไม่ได้ = null */
 export function normalizePlan(v: unknown): Plan | null {
   const o = (v && typeof v === "object" ? v : null) as Record<string, unknown> | null;
