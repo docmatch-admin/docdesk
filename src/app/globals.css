@@ -2717,6 +2717,7 @@ button.lab-card { cursor: pointer; }
 .hb-field .hb-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .02em; }
 .hb-code-hint { font-size: 13px; font-weight: 400; color: var(--muted); min-height: 20px; }
 .hb-code-hint.bad { color: var(--danger-ink); }
+.hb-code-hint.warn { color: var(--warn-ink); }
 .hb-readonly { height: 40px; display: flex; align-items: center; color: var(--muted-strong); font-weight: 400; }
 .hb-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .hb-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }

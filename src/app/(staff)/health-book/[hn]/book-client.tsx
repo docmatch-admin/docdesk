@@ -17,7 +17,7 @@ import { VisitHistoryBlock } from "../../inbox/visit-history";
 import type { BookMed, BookVaccine, BookVisit, BookVisitVax, BookVital, PatientBook, VisitDrugLine } from "@/lib/health-book-staff";
 
 /** วิธีใช้ในฟอร์ม: + จำนวนวัน (ข้อความ) · auto = จำนวนวันคำนวณเอง · code = รหัสวิธีใช้ที่พิมพ์อยู่ · from = มาจากไหน */
-type Plan = RxPlan & { days: string; auto: boolean; code: string; from: "rx" | "person" | "preset" | null; on?: string; rx?: string };
+type Plan = RxPlan & { days: string; auto: boolean; code: string; from: "rx" | "person" | "preset" | null; on?: string; rx?: string; visit?: boolean };
 type Modal =
   | { kind: "visit"; visit: BookVisit; queue: VisitDrugLine[]; i: number; plan: Plan }
   | { kind: "med"; med: BookMed | null; name: string; start: string; plan: Plan }
@@ -229,12 +229,12 @@ function planFor(l: VisitDrugLine, mine?: RxPlan & { on: string }, preset?: RxPl
   if (l.usage) {
     const base = rxPlan(l.usage, l.unit);
     const days = autoDays(l.qty, l.unit, base.dose, base.times.length, base);
-    return { ...base, note: base.note || (l.course ? "รับประทานจนหมด" : ""), days: days ? String(days) : "", auto: true, code: "", from: "rx", rx: l.usage.replace(/^#\s*/, "").replace(/\s+/g, " ") };
+    return { ...base, note: base.note || (l.course ? "รับประทานจนหมด" : ""), days: days ? String(days) : "", auto: true, code: "", from: "rx", rx: l.usage.replace(/^#\s*/, "").replace(/\s+/g, " "), visit: true };
   }
   const src = mine ?? preset;
   const base: RxPlan = src ? { dose: src.dose, method: src.method, meal: src.meal, times: src.times, prn: src.prn, altDay: src.altDay, note: src.note } : guessPlan(null, l.unit);
   const days = autoDays(l.qty, l.unit, base.dose, base.times.length, base);
-  return { ...base, note: base.note || (l.course ? "รับประทานจนหมด" : ""), days: days ? String(days) : "", auto: true, code: "", from: mine ? "person" : preset ? "preset" : null, on: mine?.on };
+  return { ...base, note: base.note || (l.course ? "รับประทานจนหมด" : ""), days: days ? String(days) : "", auto: true, code: "", from: mine ? "person" : preset ? "preset" : null, on: mine?.on, visit: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -370,8 +370,9 @@ function PlanFields({ plan, onPlan, qty, unit, start }: { plan: Plan; onPlan: (p
       <label className="hb-field">รหัสวิธีใช้
         <input className="hb-code" value={plan.code} placeholder="เช่น 13pt · 1/2 1a · edb4 · ap2 · mdi2x2 · 1prn" maxLength={20} autoComplete="off" spellCheck={false}
           onChange={(e) => typeCode(e.target.value)} />
-        <span className={`hb-code-hint ${plan.code.trim() && !decoded ? "bad" : ""}`}>
-          {!plan.code.trim() ? (plan.from === "rx" ? `ตามที่หมอสั่ง: ${plan.rx} ตรวจแล้วแก้ได้` : plan.from === "person" ? `เติมจากที่คนนี้ใช้ครั้งก่อน${plan.on ? ` (${thDateFull(plan.on)})` : ""} ตรวจแล้วแก้ได้` : plan.from === "preset" ? "เติมจากวิธีใช้ตั้งต้นของยานี้ ตรวจแล้วแก้ได้" : "พิมพ์รหัสแล้วระบบเติมให้ หรือเลือกเองด้านล่าง")
+        {/* ยาจาก visit: วิธีใช้ของหมอ (EHP) เติมให้เลยไม่ต้องขึ้นอะไร · ดึงจาก EHP ไม่ได้ = เตือนให้ตรวจกับ EHP */}
+        <span className={`hb-code-hint ${plan.code.trim() && !decoded ? "bad" : !plan.code.trim() && plan.visit && plan.from !== "rx" ? "warn" : ""}`}>
+          {!plan.code.trim() ? (plan.from === "rx" ? "" : plan.visit ? `ไม่ได้รับวิธีใช้จาก EHP ตรวจสอบกับ EHP อีกครั้ง${plan.from === "person" ? ` · เติมจากที่คนนี้ใช้ครั้งก่อน${plan.on ? ` (${thDateFull(plan.on)})` : ""}` : plan.from === "preset" ? " · เติมจากวิธีใช้ตั้งต้นของยานี้" : ""}` : plan.from === "person" ? `เติมจากที่คนนี้ใช้ครั้งก่อน${plan.on ? ` (${thDateFull(plan.on)})` : ""} ตรวจแล้วแก้ได้` : plan.from === "preset" ? "เติมจากวิธีใช้ตั้งต้นของยานี้ ตรวจแล้วแก้ได้" : "พิมพ์รหัสแล้วระบบเติมให้ หรือเลือกเองด้านล่าง")
             : decoded ? usageText(decoded) : "ไม่รู้จักรหัสนี้"}
         </span>
       </label>
