@@ -81,7 +81,7 @@ chrome.alarms.onAlarm.addListener((a) => { if (a.name === "flush") flush().catch
 
 // แท็บ EHP ที่เปิดค้างไว้ก่อนติดตั้ง/อัปเดต: Chrome ไม่ใส่ส่วนขยายให้เอง ต้องใส่เอง (ไม่งั้นต้องกด F5 ก่อน)
 async function injectOpenTabs() {
-  const tabs = await chrome.tabs.query({ url: "https://cispoc.ehp.co.th/*" }).catch(() => []);
+  const tabs = await chrome.tabs.query({ url: ["https://cispoc.ehp.co.th/*", "https://cis.ehp.co.th/*"] }).catch(() => []);
   for (const t of tabs) {
     if (!t.id) continue;
     await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["read-rx.js", "content.js"] }).catch(() => {});
