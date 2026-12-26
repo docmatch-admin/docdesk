@@ -1,4 +1,5 @@
 import { rxQuietToday, withRxUsage } from "./rx-capture";
+import { autoDays, rxPlan } from "./health-book-staff-rules";
 import { supabaseAdmin } from "./supabase/admin";
 import { hnVariants, normalizeHn } from "./patient-link-store";
 import { bangkokClock, bangkokToday } from "./appointment-rules";
@@ -183,7 +184,7 @@ async function patientNames(hns: string[]): Promise<Map<string, string>> {
 // visit + ยาจาก iService
 // ---------------------------------------------------------------------------
 interface VisitDbRow { vn: string; hn: string; patient_name?: string | null; visit_date: string; visit_time: string | null; doctor_name: string | null; diagnosis?: string | null; rights?: string | null; age_y?: number | null; bps?: number | null; bpd?: number | null; temp?: number | null; bw?: number | null; bmi?: number | null }
-export interface VisitDrugLine { icode: string; name: string; qty: number | null; unit: string | null; usage: string | null; vaccine: boolean; recorded: boolean; vaxName?: string; asked?: boolean; course?: boolean }
+export interface VisitDrugLine { icode: string; name: string; qty: number | null; unit: string | null; usage: string | null; vaccine: boolean; recorded: boolean; vaxName?: string; asked?: boolean; course?: boolean; rx?: boolean }
 
 /** ดึงทุกแถว: แบ่งรายการ id เป็นชุด (URL ไม่ยาวเกิน) และอ่านทีละ 1000 แถว (เพดานของฐานข้อมูล) */
 async function allRows<T>(ids: string[], q: (part: string[], from: number, to: number) => PromiseLike<{ data: unknown }>): Promise<T[]> {
@@ -219,9 +220,9 @@ async function drugLines(vns: string[], codes: VaccineCode[]): Promise<Map<strin
   const data = await allRows<{ vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }>(vns, (part, a, b) =>
     db().from("his_visit_drug_cache").select("vn, icode, drug_name, qty, unit, usage_text").in("vn", part).order("drug_name").order("vn").order("icode").range(a, b));
   // วิธีใช้ที่หมอสั่งใน EHP CiS (iService ไม่ส่งมา)
-  for (const d of await withRxUsage(data) as { vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }[]) {
+  for (const d of await withRxUsage(data) as { vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null; from_rx?: boolean }[]) {
     const list = out.get(d.vn) ?? [];
-    list.push({ icode: d.icode, name: normalizeDrugName(d.drug_name), qty: d.qty == null ? null : Number(d.qty), unit: cleanHisText(d.unit) || null, usage: d.usage_text, vaccine: isVaccineLine(d.icode, d.drug_name, codes), recorded: false, ...(isVaccineLine(d.icode, d.drug_name, codes) ? { vaxName: vaccineNameFor(d.icode, normalizeDrugName(d.drug_name), codes) } : {}) });
+    list.push({ icode: d.icode, name: normalizeDrugName(d.drug_name), qty: d.qty == null ? null : Number(d.qty), unit: cleanHisText(d.unit) || null, usage: d.usage_text, rx: !!d.from_rx, vaccine: isVaccineLine(d.icode, d.drug_name, codes), recorded: false, ...(isVaccineLine(d.icode, d.drug_name, codes) ? { vaxName: vaccineNameFor(d.icode, normalizeDrugName(d.drug_name), codes) } : {}) });
     out.set(d.vn, list);
   }
   return out;
@@ -610,12 +611,14 @@ async function lastActivity(subjects: string[]): Promise<Map<string, string>> {
 // ---------------------------------------------------------------------------
 // สมุดของคนไข้ (ตาม HN)
 // ---------------------------------------------------------------------------
-const MED_COLS = "id, name, dose, times, meal, start_date, end_date, source, vn, icode, remind, active, method, note, prn, alt_day, patient_times";
-interface MedDbRow { id: string; name: string; dose: string | null; times: string[]; meal: Meal; start_date: string; end_date: string | null; source: "clinic" | "self"; vn: string | null; icode: string | null; remind: boolean; active: boolean; method: string | null; note: string | null; prn: boolean | null; alt_day: boolean | null; patient_times?: boolean | null }
-export interface BookMed { id: string; name: string; dose: string | null; times: string[]; meal: Meal; method: string | null; note: string | null; prn: boolean; altDay: boolean; usage: string; start: string; end: string | null; source: "clinic" | "self"; vn: string | null; icode: string | null; remind: boolean; patientTimes: boolean; asks: { id: string; note: string | null; at: string }[] }
+const MED_COLS = "id, name, dose, times, meal, start_date, end_date, source, vn, icode, remind, active, method, note, prn, alt_day, patient_times, created_by, staff_id";
+interface MedDbRow { id: string; name: string; dose: string | null; times: string[]; meal: Meal; start_date: string; end_date: string | null; source: "clinic" | "self"; vn: string | null; icode: string | null; remind: boolean; active: boolean; method: string | null; note: string | null; prn: boolean | null; alt_day: boolean | null; patient_times?: boolean | null; created_by?: string | null; staff_id?: string | null }
+export interface BookMed { id: string; name: string; dose: string | null; times: string[]; meal: Meal; method: string | null; note: string | null; prn: boolean; altDay: boolean; usage: string; start: string; end: string | null; source: "clinic" | "self"; vn: string | null; icode: string | null; remind: boolean; patientTimes: boolean; asks: { id: string; note: string | null; at: string }[]; noRx?: boolean }
 const viewMed = (m: MedDbRow): BookMed => ({
   id: m.id, name: m.name, dose: m.dose, times: [...(m.times ?? [])].sort(), meal: m.meal, method: m.method, note: m.note, prn: !!m.prn, altDay: !!m.alt_day,
   usage: usageText(m), start: m.start_date, end: m.end_date, source: m.source, vn: m.vn, icode: m.icode, remind: m.remind, patientTimes: !!m.patient_times, asks: [],
+  // ลงเองจากวิธีใช้ครั้งก่อน (ไม่ได้รับจาก EHP) และเจ้าหน้าที่ยังไม่ได้แก้ = เตือนตัวเล็กให้ตรวจกับ EHP
+  noRx: m.created_by === AUTO_MEMORY && !m.staff_id,
 });
 
 interface VitalDb { id: string; kind: "bp" | "sugar"; sys: number | null; dia: number | null; glucose: number | null; meal: Meal; measured_at: string; source: "self" | "clinic" | "cgm" }
@@ -635,7 +638,7 @@ export function clinicVitalsText(v: { bps?: number | null; bpd?: number | null; 
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : null;
 }
-export interface BookVisit { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; vitals: string | null; lines: VisitDrugLine[]; review: VisitReview; pending: boolean; skip: VisitSkip; vax: BookVisitVax[]; vaxReview: VaxReview }
+export interface BookVisit { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; vitals: string | null; lines: VisitDrugLine[]; review: VisitReview; pending: boolean; skip: VisitSkip; vax: BookVisitVax[]; vaxReview: VaxReview; noRx: number }
 /** วัคซีนใน visit + ค่าที่เติมให้ในฟอร์ม (เจ้าหน้าที่แก้ได้ทุกช่องก่อนบันทึก) */
 export interface BookVisitVax { icode: string; drugName: string; name: string; recordedId: string | null; doseNo: number; nextDue: string | null }
 export interface BookBody { heightCm: number | null; estimate: number | null }
@@ -649,6 +652,7 @@ function hnOrThrow(raw: unknown): string {
 
 export async function patientBook(rawHn: unknown, now = Date.now()) {
   const hn = hnOrThrow(rawHn);
+  await autoRecordVisits(hn, now).catch((e) => console.error("auto record failed", e instanceof Error ? e.message : e));
   const vars = hnVariants(hn);
   const subject = subjectOfHn(hn);
   const today = bangkokToday(now), clock = bangkokClock(now);
@@ -713,7 +717,7 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
     const vaxReview: VaxReview = vaxReviews.get(v.vn) ?? (vaxOf.length && apptGiven.has(v.visit_date) ? { status: "recorded", count: vaxOf.length, auto: true } : null);
     // คนไข้ขอวิธีกินยาจาก visit นี้ = ยังต้องบันทึกเสมอ
     const skip = review || ls.some((l) => l.asked) ? null : visitSkip(v.visit_date, medLines(ls), withPerson(presets, mine), today, stale);
-    return [{ vax: vaxOf, vaxReview, vn: v.vn, date: v.visit_date, time: v.visit_time, doctor: v.doctor_name, diagnosis: v.diagnosis ?? null, vitals: clinicVitalsText(v), lines: ls, review, skip, pending: !review && !skip && medLines(ls).length > 0 && v.visit_date >= addDays(today, -(PENDING_DAYS - 1)) }];
+    return [{ vax: vaxOf, vaxReview, vn: v.vn, date: v.visit_date, time: v.visit_time, doctor: v.doctor_name, diagnosis: v.diagnosis ?? null, vitals: clinicVitalsText(v), lines: ls, review, skip, noRx: medRows.filter((m) => m.vn === v.vn && m.created_by === AUTO_MEMORY && !m.staff_id).length, pending: !review && !skip && medLines(ls).length > 0 && v.visit_date >= addDays(today, -(PENDING_DAYS - 1)) }];
   });
   const latest = vRows[0];
   const bookVitals = ((vitals ?? []) as VitalDb[]).map((v) => viewVital(v, t));
@@ -758,6 +762,84 @@ async function accountsOf(links: LineLink[]) {
 // ---------------------------------------------------------------------------
 // บันทึกยา
 // ---------------------------------------------------------------------------
+const AUTO_RX = "auto:rx", AUTO_MEMORY = "auto:memory";
+const AUTO_DAYS = 3;
+type AutoRow = { id: string; icode: string | null; created_by: string | null; staff_id: string | null; active: boolean; dose: string | null; method: string | null; meal: Meal; times: string[] | null; prn: boolean | null; alt_day: boolean | null; note: string | null; start_date: string; end_date: string | null };
+
+/**
+ * ลงยาจาก visit เข้าสมุดให้เอง ไม่ต้องกดบันทึก (พิมพ์ฉลากได้ทันที)
+ * วิธีใช้: ที่หมอสั่งใน EHP → ไม่ได้รับ = ที่คนนี้ได้ครั้งก่อน (เตือนตัวเล็กให้ตรวจกับ EHP) · ไม่เคยได้ = รอบันทึกแบบเดิม
+ * หมอแก้ทีหลัง = แก้ตาม · หมอลบยา = เอาออก · เจ้าหน้าที่แก้เองแล้ว (staff_id) = ไม่ทับ · ไม่มีวิธีใช้ให้เติมเลย = รอบันทึกแบบเดิม
+ */
+export async function autoRecordVisits(rawHn: unknown, now = Date.now()): Promise<number> {
+  const hn = normalizeHn(typeof rawHn === "string" ? rawHn : null);
+  if (!hn) return 0;
+  const today = bangkokToday(now);
+  const subject = subjectOfHn(hn);
+  const { data: vdata } = await db().from("his_visit_cache").select("vn, hn, visit_date, visit_time, doctor_name").in("hn", hnVariants(hn)).gte("visit_date", addDays(today, -(AUTO_DAYS - 1))).lte("visit_date", today);
+  const visits = (vdata ?? []) as VisitDbRow[];
+  if (!visits.length) return 0;
+  const vns = visits.map((v) => v.vn);
+  const [codes, reviews] = await Promise.all([vaccineCodes(), reviewsOf(vns)]);
+  const lines = await drugLines(vns, codes);
+  const meds = visits.map((v) => ({ v, ls: medLines(lines.get(v.vn)) })).filter((x) => x.ls.length && reviews.get(x.v.vn)?.status !== "none");
+  if (!meds.length) return 0;
+  const icodes = meds.flatMap((x) => x.ls.map((l) => l.icode));
+  const [plansBy, course, { data: rdata }, { data: adata }] = await Promise.all([
+    personPlansOf([subject], icodes, today), completeCourse(),
+    db().from("hb_meds").select("id, icode, vn, created_by, staff_id, active, dose, method, meal, times, prn, alt_day, note, start_date, end_date").eq("subject", subject).eq("source", "clinic").in("vn", meds.map((x) => x.v.vn)),
+    db().from("hb_med_requests").select("id, vn, icode").eq("subject", subject).eq("kind", "setup").eq("status", "open"),
+  ]);
+  const mine = plansBy.get(subject) ?? {};
+  const rows = (rdata ?? []) as (AutoRow & { vn: string })[];
+  const asks = (adata ?? []) as { id: string; vn: string | null; icode: string | null }[];
+  let changed = 0;
+  for (const { v, ls } of meds) {
+    const hasRx = ls.some((l) => l.rx);
+    for (const l of ls) {
+      const old = rows.find((r) => r.vn === v.vn && r.icode === l.icode);
+      const auto = !old || (!old.staff_id && (old.created_by === AUTO_RX || old.created_by === AUTO_MEMORY));
+      if (!auto) continue;
+      // วิธีใช้ของครั้งนี้ไม่นับเป็น "ครั้งก่อน"
+      const prev = mine[l.icode] && mine[l.icode].on < v.visit_date ? mine[l.icode] : undefined;
+      const rx = l.rx && l.usage ? l.usage : null;
+      const src: Plan | undefined = rx ? rxPlan(rx, l.unit) : prev;
+      if (!src) continue;
+      if (!rx && old) continue; // ลงไว้แล้ว: รอวิธีใช้จากหมอเท่านั้นจึงแก้
+      const days = autoDays(l.qty, l.unit, src.dose, src.times.length, src);
+      const note = src.note || (isCompleteCourse(l.name, course) ? COMPLETE_COURSE_NOTE : "");
+      const body = { dose: src.dose, method: src.method, meal: src.meal, times: src.prn ? [] : src.times, prn: src.prn, altDay: src.altDay, note, days };
+      if (checkPlan(body)) continue;
+      const plan = planRow(body, v.visit_date);
+      const by = rx ? AUTO_RX : AUTO_MEMORY;
+      const at = new Date(now).toISOString();
+      if (old) {
+        const same = old.active && old.created_by === by && (old.dose ?? null) === plan.dose && (old.method ?? null) === plan.method && (old.meal ?? null) === plan.meal
+          && JSON.stringify([...(old.times ?? [])].sort()) === JSON.stringify(plan.times) && !!old.prn === plan.prn && !!old.alt_day === plan.alt_day
+          && (old.note ?? null) === plan.note && old.start_date === plan.start_date && (old.end_date ?? null) === plan.end_date;
+        if (same) continue;
+        await db().from("hb_meds").update({ ...plan, active: true, created_by: by, updated_at: at }).eq("id", old.id);
+      } else {
+        const asked = asks.filter((a) => a.vn === v.vn && a.icode === l.icode).map((a) => a.id);
+        const { error } = await db().from("hb_meds").insert({ subject, name: l.name, ...plan, source: "clinic", vn: v.vn, icode: l.icode, remind: asked.length > 0 && !plan.prn, active: true, created_by: by });
+        if (error) continue;
+        if (asked.length) await db().from("hb_med_requests").update({ status: "done", done_at: at }).in("id", asked);
+      }
+      changed++;
+    }
+    // หมอลบยาออกจากใบสั่งใน EHP: เอายาที่ระบบลงให้เองออก
+    if (hasRx) {
+      const gone = rows.filter((r) => r.vn === v.vn && r.active && !r.staff_id && r.created_by === AUTO_RX && !ls.some((l) => l.icode === r.icode && l.rx)).map((r) => r.id);
+      if (gone.length) { await db().from("hb_meds").update({ active: false, updated_at: new Date(now).toISOString() }).in("id", gone); changed += gone.length; }
+    }
+    if (!reviews.get(v.vn)) {
+      const { count } = await db().from("hb_meds").select("id", { count: "exact", head: true }).eq("vn", v.vn).eq("source", "clinic").eq("active", true);
+      if ((count ?? 0) > 0) await db().from("hb_visit_reviews").upsert({ vn: v.vn, hn, visit_date: v.visit_date, status: "recorded", med_count: count ?? 0, reviewed_by: null, reviewed_at: new Date(now).toISOString() }, { onConflict: "vn" });
+    }
+  }
+  return changed;
+}
+
 async function visitOf(hn: string, vn: unknown): Promise<VisitDbRow> {
   if (!isId(vn)) throw new HbStaffError("ไม่พบ visit นี้", 404);
   const { data } = await db().from("his_visit_cache").select("vn, hn, visit_date, visit_time, doctor_name").eq("vn", vn).maybeSingle();

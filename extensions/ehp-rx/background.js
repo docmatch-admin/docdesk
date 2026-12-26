@@ -9,9 +9,12 @@ async function setStatus(patch) {
   const { status = {} } = await chrome.storage.local.get("status");
   const next = { ...status, ...patch };
   await chrome.storage.local.set({ status: next });
+  // ไอคอน: ! แดง = มีปัญหา · ? ส้ม = หาตารางไม่เจอ · ตัวเลขเขียว = ส่งวันนี้กี่ครั้ง · ว่าง = ยังไม่เห็นหน้าสั่งยา
   const bad = next.error ? "!" : next.layout ? "?" : "";
-  await chrome.action.setBadgeText({ text: bad });
-  if (bad) await chrome.action.setBadgeBackgroundColor({ color: bad === "!" ? "#b3263a" : "#d97706" });
+  const sentToday = next.today === new Date().toDateString() ? next.todayCount || 0 : 0;
+  const text = bad || (sentToday ? String(sentToday) : next.seenAt ? "✓" : "");
+  await chrome.action.setBadgeText({ text });
+  if (text) await chrome.action.setBadgeBackgroundColor({ color: bad === "!" ? "#b3263a" : bad ? "#d97706" : "#15803d" });
 }
 
 async function send(payload) {
@@ -48,7 +51,12 @@ async function flush() {
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   (async () => {
     try {
-    if (msg?.type === "rx") { await queue(msg.payload); await flush(); }
+    if (msg?.type === "rx") {
+      await queue(msg.payload); await flush();
+      const { status = {}, pending = {} } = await chrome.storage.local.get(["status", "pending"]);
+      reply({ ok: !status.error, error: status.error || null, waiting: Object.keys(pending).length });
+      return;
+    }
     else if (msg?.type === "seen") await setStatus({ seenAt: Date.now(), seenHn: msg.hn, seenCount: msg.count, layout: null });
     else if (msg?.type === "layout") await setStatus({ layout: msg.reason || "หาตารางสั่งยาไม่เจอ", layoutAt: Date.now() });
     else if (msg?.type === "test") {

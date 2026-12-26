@@ -78,7 +78,7 @@ export async function deviceOf(req: Request): Promise<{ id: string; name: string
 // รับจากส่วนขยาย
 // ---------------------------------------------------------------------------
 /** { hn, date: "25/12/2569", time: "08:10", items: [{ name, usage, qty }] } · ยาที่หายไปจากตาราง (หมอลบ) ลบด้วย */
-export async function captureRx(deviceId: string, body: unknown, now = Date.now()): Promise<{ saved: number }> {
+export async function captureRx(deviceId: string, body: unknown, now = Date.now()): Promise<{ saved: number; hn: string }> {
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   const hn = normalizeHn(typeof b.hn === "string" ? b.hn.replace(/\D/g, "").replace(/^0+(?=\d{9})/, "") : null);
   const day = cisDate(b.date);
@@ -106,7 +106,7 @@ export async function captureRx(deviceId: string, body: unknown, now = Date.now(
   const gone = ((old ?? []) as { drug_key: string; visit_time: string | null }[]).filter((o) => !seen.has(o.drug_key) && (o.visit_time ?? null) === time).map((o) => o.drug_key);
   if (gone.length) await db().from("his_rx_usage").delete().eq("hn", hn).eq("visit_date", day).in("drug_key", gone);
   await db().from("rx_devices").update({ last_seen_at: at, last_count: rows.length }).eq("id", deviceId);
-  return { saved: rows.length };
+  return { saved: rows.length, hn };
 }
 
 // ---------------------------------------------------------------------------
@@ -139,9 +139,10 @@ export async function rxUsageFor(lines: RxLineRef[]): Promise<Map<string, string
 }
 
 /** เติม usage_text ของแถว his_visit_drug_cache จากที่หมอสั่ง (ว่างอยู่ = iService ไม่ส่งมา) */
-export async function withRxUsage<T extends { vn: string; icode: string; drug_name: string; unit: string | null; usage_text: string | null }>(rows: T[]): Promise<T[]> {
+export async function withRxUsage<T extends { vn: string; icode: string; drug_name: string; unit: string | null; usage_text: string | null }>(rows: T[]): Promise<(T & { from_rx?: boolean })[]> {
   const rx = await rxUsageFor(rows).catch(() => new Map<string, string>());
-  return rx.size ? rows.map((r) => ({ ...r, usage_text: r.usage_text || rx.get(`${r.vn}|${r.icode}`) || null })) : rows;
+  // ที่หมอสั่งใน EHP มาก่อน · from_rx = ได้จากหมอจริง (ระบบลงสมุดให้เองได้)
+  return rx.size ? rows.map((r) => { const u = rx.get(`${r.vn}|${r.icode}`); return u ? { ...r, usage_text: u, from_rx: true } : r; }) : rows;
 }
 
 /** วันนี้มีเครื่องที่ตั้งไว้แต่ยังไม่ส่งมาเลย (เครื่องหมออาจปิดส่วนขยาย) */

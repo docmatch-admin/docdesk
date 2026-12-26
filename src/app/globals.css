@@ -2658,6 +2658,7 @@ button.lab-card { cursor: pointer; }
 .hb-drug.off { cursor: default; color: var(--muted); }
 .hb-drug.off .one { font-weight: 400; }
 .hb-visit-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 8px 12px; border-top: 1px solid var(--line); }
+.hb-visit-foot .hb-visit-warn { margin-right: auto; align-self: center; min-height: 0; }
 .hb-table { width: 100%; border-collapse: collapse; font-size: 14px; table-layout: auto; }
 .hb-table th { text-align: left; font-weight: 500; color: var(--muted); font-size: 13px; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .hb-table td { padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }

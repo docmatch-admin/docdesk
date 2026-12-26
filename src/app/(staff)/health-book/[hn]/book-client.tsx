@@ -281,6 +281,7 @@ function VisitBox({ v, today, staleDays, focused, picked, busy, onToggle, onStar
       )}
       {meds.length > 0 && v.review && (
         <div className="hb-visit-foot">
+          {v.noRx ? <span className="hb-code-hint warn hb-visit-warn">ไม่ได้รับวิธีใช้จาก EHP {v.noRx} รายการ · ใช้ตามครั้งก่อน ตรวจสอบกับ EHP</span> : null}
           <button type="button" className="btn primary small" disabled={busy || !printable} onClick={onLabels}><Icon name="printer" />พิมพ์ฉลากยา{printable ? ` ${printable} รายการ` : ""}</button>
         </div>
       )}
@@ -322,6 +323,7 @@ function MedsCard({ meds, today, onAdd, onEdit, onLabel, onCloseAsk }: { meds: B
             {meds.map((m) => (
               <tr key={m.id}>
                 <td><div className="drug">{m.name}</div><div className="muted small">{m.usage}{m.note ? ` · ${m.note}` : ""}</div>
+                  {m.noRx ? <div className="hb-code-hint warn">ไม่ได้รับวิธีใช้จาก EHP · ใช้ตามครั้งก่อน ตรวจสอบกับ EHP</div> : null}
                   {m.patientTimes ? <div className="muted small">คนไข้ย้ายเวลาเตือนเอง</div> : null}
                   {m.asks.map((a) => (
                     <div key={a.id} className="hb-ask"><span className="lab-chip wait">คนไข้ขอแก้</span> <span className="small">{a.note}</span>
@@ -424,7 +426,7 @@ function VisitMedForm({ m, busy, err, onPlan, onClose, onSave }: { m: Extract<Mo
   return (
     <form className="hb-modal" role="dialog" aria-modal="true" aria-label={`กำหนดวิธีใช้ยา ${l.name}`} onSubmit={(e) => { e.preventDefault(); onSave(); }}>
       <h2>กำหนดวิธีใช้ยา · {l.name}</h2>
-      <div className="muted small sub">{[l.qty != null ? `จ่าย ${qtyText(l).slice(2)}` : null, `visit ${thDateFull(m.visit.date)}`, `ยาที่ ${m.i + 1} จาก ${m.queue.length}`].filter(Boolean).join(" · ")}{l.usage ? <><br />วิธีใช้ใน iService: {l.usage}</> : null}</div>
+      <div className="muted small sub">{[l.qty != null ? `จ่าย ${qtyText(l).slice(2)}` : null, `visit ${thDateFull(m.visit.date)}`, `ยาที่ ${m.i + 1} จาก ${m.queue.length}`].filter(Boolean).join(" · ")}{l.usage ? <><br />วิธีใช้ที่หมอสั่ง (EHP): {l.usage}</> : null}</div>
       <PlanFields plan={m.plan} onPlan={onPlan} qty={l.qty} unit={l.unit} start={m.visit.date} />
       {err && <p className="error small" style={{ margin: 0 }}>{err}</p>}
       <div className="hb-actions">

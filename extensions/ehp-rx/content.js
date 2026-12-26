@@ -7,9 +7,13 @@
   const last = new Map();
   let lastLayout = 0;
 
+  // สถานะล่าสุดเขียนไว้ที่ <html data-docdesk-rx> ให้ตรวจได้ว่าส่วนขยายทำงานอยู่และติดตรงไหน
+  const mark = (o) => { try { document.documentElement.dataset.docdeskRx = JSON.stringify({ v: chrome.runtime.getManifest().version, at: new Date().toTimeString().slice(0, 8), ...o }); } catch {} };
+  mark({ s: "start" });
   function scan() {
     let r;
-    try { r = window.DocDeskReadRx(document); } catch (e) { return; }
+    try { r = window.DocDeskReadRx(document); } catch (e) { mark({ s: "readerror", e: String(e && e.message || e).slice(0, 120) }); return; }
+    mark({ s: r.status, hn: r.payload && r.payload.hn, n: r.payload && r.payload.items.length, why: r.reason });
     if (r.status === "ok") {
       // บอก background ว่าเห็นหน้าสั่งยา (นาทีละครั้ง) ให้ดูในหน้าต่างเล็กได้ว่าส่วนขยายทำงานอยู่
       if (Date.now() - lastSeen > 60_000) { lastSeen = Date.now(); chrome.runtime.sendMessage({ type: "seen", hn: r.payload.hn, count: r.payload.items.length }).catch(() => {}); }
@@ -18,7 +22,9 @@
       const sig = JSON.stringify(r.payload.items);
       if (last.get(key) === sig) return;
       last.set(key, sig);
-      chrome.runtime.sendMessage({ type: "rx", payload: r.payload }).catch(() => last.delete(key));
+      chrome.runtime.sendMessage({ type: "rx", payload: r.payload })
+        .then((res) => { mark({ s: "sent", hn: r.payload.hn, n: r.payload.items.length, res }); if (!res || !res.ok) last.delete(key); })
+        .catch((e) => { last.delete(key); mark({ s: "msgerror", e: String(e && e.message || e).slice(0, 120) }); });
     } else if (r.status === "layout" && Date.now() - lastLayout > 60_000) {
       lastLayout = Date.now();
       chrome.runtime.sendMessage({ type: "layout", reason: r.reason }).catch(() => {});

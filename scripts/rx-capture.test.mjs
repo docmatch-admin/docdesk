@@ -100,3 +100,44 @@ test("เตือนวันนี้ยังไม่ได้รับ: ม
   await X.captureRx(device.id, { hn: "5161", date: "25/12/2569", items: [] }, NOW);
   assert.equal(await X.rxQuietToday(NOW), false);
 });
+
+test("ลงสมุดให้เอง: วิธีใช้จากหมอ = ลงเลย พิมพ์ได้ · ไม่ได้รับ = ใช้ครั้งก่อน + เตือน · หมอแก้ = แก้ตาม · เจ้าหน้าที่แก้แล้ว = ไม่ทับ", async () => {
+  const S = await import("../src/lib/health-book-staff.ts");
+  Object.assign(state.tables, { hb_meds: [], hb_visit_reviews: [], hb_vaccine_reviews: [], hb_med_requests: [], hb_drug_presets: [], app_settings: [] });
+  // ครั้งก่อนคนนี้เคยได้ BROMHEXINE วันละ 2 ครั้ง
+  state.tables.hb_meds.push({ id: "m-old", subject: "hn:000005161", name: "BROMHEXINE HCI 8 MG", icode: "1003638", vn: "old", source: "clinic", active: false, dose: "1 เม็ด", method: "รับประทาน", meal: "after", times: ["08:00", "18:00"], prn: false, alt_day: false, note: null, start_date: "2026-11-01", end_date: "2026-11-05", created_at: "2026-11-01T00:00:00Z" });
+  const { device } = await X.createDevice("ห้องตรวจ 1", null);
+  const send = (items) => X.captureRx(device.id, { hn: "000005161", date: "25/12/2569", time: "08:10", items }, NOW);
+  await send([{ name: "IBUPROFEN 400 MG TAB", usage: "#รับประทาน ครั้งละ 1 เม็ด วันละ 3 เวลา หลังอาหาร เช้า-กลางวัน-เย็น", qty: "10" }]);
+  await S.autoRecordVisits("000005161", NOW);
+  const mine = () => state.tables.hb_meds.filter((m) => m.vn === "691225081000");
+  const ibu = () => mine().find((m) => m.icode === "1000804");
+  const bro = () => mine().find((m) => m.icode === "1003638");
+  assert.equal(ibu().created_by, "auto:rx");
+  assert.deepEqual(ibu().times, ["08:00", "12:00", "18:00"]);
+  assert.equal(ibu().end_date, "2026-12-28", "10 เม็ด วันละ 3 = 4 วัน");
+  assert.equal(bro().created_by, "auto:memory", "ไม่ได้รับจากหมอ = ใช้ครั้งก่อน");
+  assert.deepEqual(bro().times, ["08:00", "18:00"]);
+  const review = state.tables.hb_visit_reviews.find((r) => r.vn === "691225081000");
+  assert.equal(review.status, "recorded");
+  const book = await S.patientBook("000005161", NOW);
+  const v = book.visits.find((x) => x.vn === "691225081000");
+  assert.equal(v.noRx, 1);
+  assert.equal(book.meds.find((m) => m.icode === "1003638").noRx, true);
+  assert.equal(book.meds.find((m) => m.icode === "1000804").noRx, false);
+  // หมอแก้: IBUPROFEN เป็นเมื่อมีอาการ · ส่ง BROMHEXINE มาทีหลัง = แทนค่าครั้งก่อน
+  await send([
+    { name: "IBUPROFEN 400 MG TAB", usage: "#รับประทาน ครั้งละ 1 เม็ด เมื่อมีอาการปวด", qty: "10" },
+    { name: "BROMHEXINE HCI 8 MG TAB", usage: "#รับประทาน ครั้งละ 1 เม็ด วันละ 3 เวลา หลังอาหาร เช้า-กลางวัน-เย็น", qty: "10" },
+  ]);
+  await S.autoRecordVisits("000005161", NOW);
+  assert.equal(ibu().prn, true);
+  assert.equal(bro().created_by, "auto:rx");
+  assert.deepEqual(bro().times, ["08:00", "12:00", "18:00"]);
+  // เจ้าหน้าที่แก้เองแล้ว: หมอส่งค่าใหม่ก็ไม่ทับ · หมอลบยา = เอาที่ระบบลงเองออก
+  bro().staff_id = "00000000-0000-0000-0000-000000000001";
+  await send([{ name: "BROMHEXINE HCI 8 MG TAB", usage: "#รับประทาน ครั้งละ 2 เม็ด วันละ 1 เวลา ก่อนนอน", qty: "10" }]);
+  await S.autoRecordVisits("000005161", NOW);
+  assert.deepEqual(bro().times, ["08:00", "12:00", "18:00"]);
+  assert.equal(ibu().active, false);
+});

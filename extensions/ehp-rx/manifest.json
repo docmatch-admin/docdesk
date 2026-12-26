@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "DocDesk · วิธีใช้ยาจาก EHP",
   "short_name": "DocDesk EHP",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "อ่านวิธีใช้ยาจากหน้าสั่งยาของ EHP CiS แล้วส่งเข้า DocDesk (อ่านอย่างเดียว ไม่แก้อะไรใน EHP)",
   "permissions": [
     "storage",

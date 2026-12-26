@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { RxError, captureRx, deviceOf } from "@/lib/rx-capture";
+import { autoRecordVisits } from "@/lib/health-book-staff";
 
 export const runtime = "nodejs";
 
@@ -29,6 +30,9 @@ export async function POST(req: Request) {
   try {
     const d = await deviceOf(req);
     const body = await req.json().catch(() => null);
-    return NextResponse.json({ ok: true, ...(await captureRx(d.id, body)) }, { headers: CORS });
+    const r = await captureRx(d.id, body);
+    // ลงยาเข้าสมุดให้เองทันที (หมอแก้ทีหลัง = แก้ตาม) · ไม่สำเร็จก็ยังรับวิธีใช้ไว้แล้ว เปิดหน้าสมุดจะลองใหม่
+    await autoRecordVisits(r.hn).catch((e) => console.error("auto record failed", e instanceof Error ? e.message : e));
+    return NextResponse.json({ ok: true, saved: r.saved }, { headers: CORS });
   } catch (e) { return fail(e); }
 }
