@@ -2,15 +2,45 @@
   "manifest_version": 3,
   "name": "DocDesk · วิธีใช้ยาจาก EHP",
   "short_name": "DocDesk EHP",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "อ่านวิธีใช้ยาจากหน้าสั่งยาของ EHP CiS แล้วส่งเข้า DocDesk (อ่านอย่างเดียว ไม่แก้อะไรใน EHP)",
-  "permissions": ["storage", "alarms"],
-  "host_permissions": ["https://cispoc.ehp.co.th/*", "https://docdesk-tau.vercel.app/*"],
-  "background": { "service_worker": "background.js" },
-  "content_scripts": [
-    { "matches": ["https://cispoc.ehp.co.th/ehp/*"], "js": ["read-rx.js", "content.js"], "run_at": "document_idle" }
+  "permissions": [
+    "storage",
+    "alarms",
+    "scripting"
   ],
-  "action": { "default_title": "DocDesk · วิธีใช้ยาจาก EHP", "default_popup": "popup.html", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
+  "host_permissions": [
+    "https://cispoc.ehp.co.th/*",
+    "https://docdesk-tau.vercel.app/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://cispoc.ehp.co.th/*"
+      ],
+      "js": [
+        "read-rx.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "DocDesk · วิธีใช้ยาจาก EHP",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
+  },
   "options_page": "options.html",
-  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
 }

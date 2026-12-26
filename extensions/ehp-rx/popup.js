@@ -9,6 +9,7 @@ const at = (t) => { const d = new Date(t); return `${pad(d.getDate())}/${pad(d.g
   else if (status.error) rows.push(`<div class="row bad">${esc(status.error)}</div>`);
   else if (status.layout) rows.push(`<div class="row warn">${esc(status.layout)} · EHP อาจเปลี่ยนหน้าจอ แจ้งผู้ดูแลระบบ</div>`);
   else rows.push(`<div class="row ok">ทำงานปกติ</div>`);
+  rows.push(`<div class="row"><span class="muted">เห็นหน้าสั่งยาล่าสุด</span><span>${status.seenAt ? at(status.seenAt) : "ยังไม่เห็น"}</span></div>`);
   rows.push(`<div class="row"><span class="muted">ส่งล่าสุด</span><span>${status.lastAt ? at(status.lastAt) : "–"}</span></div>`);
   const today = new Date().toDateString();
   rows.push(`<div class="row"><span class="muted">ส่งวันนี้</span><span>${status.today === today ? status.todayCount || 0 : 0} ครั้ง</span></div>`);

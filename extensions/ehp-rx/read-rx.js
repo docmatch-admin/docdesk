@@ -12,7 +12,8 @@
   /** ช่อง HN / วันที่ / เวลา ใน fieldset ที่มีหัวข้อนี้ (ใกล้ตารางที่สุด) */
   function visitInfo(grid) {
     let a = grid.parentElement;
-    while (a && a !== document.body) {
+    // ไล่ขึ้นจนถึง <html> (ใน EHP ฟอร์มข้อมูลการรับบริการอาจอยู่คนละกล่องกับตารางสั่งยา)
+    while (a) {
       const sets = [...a.querySelectorAll("fieldset")];
       const want = (title) => sets.find((f) => clean(f.querySelector("legend") && f.querySelector("legend").textContent) === title);
       const visit = want("ข้อมูลการรับบริการ");

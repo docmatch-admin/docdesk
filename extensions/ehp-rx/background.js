@@ -47,7 +47,9 @@ async function flush() {
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   (async () => {
+    try {
     if (msg?.type === "rx") { await queue(msg.payload); await flush(); }
+    else if (msg?.type === "seen") await setStatus({ seenAt: Date.now(), seenHn: msg.hn, seenCount: msg.count, layout: null });
     else if (msg?.type === "layout") await setStatus({ layout: msg.reason || "หาตารางสั่งยาไม่เจอ", layoutAt: Date.now() });
     else if (msg?.type === "test") {
       const { base, token } = await settings();
@@ -60,9 +62,22 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       return;
     }
     reply({ ok: true });
+    } catch { try { reply({ ok: false }); } catch {} }
   })();
   return true;
 });
 
-chrome.alarms.create("flush", { periodInMinutes: 1 });
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === "flush") flush(); });
+chrome.alarms.create("flush", { periodInMinutes: 1 }).catch?.(() => {});
+// Chrome อาจพักส่วนขยายระหว่างทำงาน (ข้อความ "No SW") · ไม่ต้องขึ้นข้อผิดพลาด รอบถัดไปลองใหม่เอง
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === "flush") flush().catch(() => {}); });
+
+// แท็บ EHP ที่เปิดค้างไว้ก่อนติดตั้ง/อัปเดต: Chrome ไม่ใส่ส่วนขยายให้เอง ต้องใส่เอง (ไม่งั้นต้องกด F5 ก่อน)
+async function injectOpenTabs() {
+  const tabs = await chrome.tabs.query({ url: "https://cispoc.ehp.co.th/*" }).catch(() => []);
+  for (const t of tabs) {
+    if (!t.id) continue;
+    await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["read-rx.js", "content.js"] }).catch(() => {});
+  }
+}
+chrome.runtime.onInstalled.addListener(() => { injectOpenTabs().catch(() => {}); });
+chrome.runtime.onStartup.addListener(() => { injectOpenTabs().catch(() => {}); });
