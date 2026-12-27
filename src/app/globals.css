@@ -2582,6 +2582,7 @@ button.lab-card { cursor: pointer; }
 .dep-status.used { background: var(--green-soft, var(--hover)); color: var(--green-ink, var(--ink)); }
 .dep-status.refunded { background: var(--hover); color: var(--muted); text-decoration: line-through; }
 .dep-table td, .dep-table th { white-space: nowrap; }
+.report-table.dep-table th:not(.num), .report-table.dep-table td:not(.num) { text-align: left; }
 .dep-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .dep-side-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
 .dep-side-row:hover { background: var(--hover); }
@@ -3009,3 +3010,11 @@ body > .rl-print { display: none; }
 .date-input > .date-input-text { align-self: center; pointer-events: none; color: var(--ink); white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
 .date-input > .date-input-text.ph { color: var(--muted); }
 .date-input > input:disabled + .date-input-text { color: var(--muted); }
+
+/* หน้าสมุดรายคน + เงินมัดจำ กว้างเต็มพื้นที่เหมือนหน้ารายการ */
+.page.hb-page, .page.dep-page { max-width: none; }
+/* ปุ่มท้ายแถวรอบันทึก/รอพิมพ์ กว้างเท่ากันทุกแถว */
+@media (min-width: 900px) { .lab-table .lab-pdf-col .btn.hb-act { min-width: 104px; justify-content: center; } }
+/* หัว visit: แพทย์/โรคย่อด้วย … สถานะ + ปุ่มแก้อยู่บรรทัดเดียวกันชิดขวาเสมอ */
+.hb-visit-head > .muted:not(.hb-visit-vitals) { flex: 1 1 0; }
+.hb-visit-state { display: inline-flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }

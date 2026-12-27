@@ -318,7 +318,7 @@ function DeskRow({ r, tab, no, today, onOpen, onSelf }: { r: Row; tab: HbStaffTa
         <td data-label="ยาใน iService" className="hb-drugs" title={w.drugs.join(", ")}>{w.drugs.join(", ")}</td>
         <td data-label="สมุด"><span className="hb-books">{w.asked ? <span className="lab-chip wait">คนไข้ขอ {w.asked}</span> : null}<span className={`lab-chip ${w.skip && !w.review && !w.asked ? "" : reviewClass(w.review)}`}>{w.skip && !w.review && !w.asked ? "ไม่ต้องบันทึก" : reviewLabel(w.review)}</span></span></td>
         <td className="lab-pdf-col" onClick={(e) => e.stopPropagation()}>
-          <button type="button" className={`btn small ${(w.review && (w.review.status === "none" || w.review.printed)) || (w.skip && !w.asked) ? "ghost" : "primary"}`} onClick={() => onOpen(w.hn, w.vn)}>{waitAction(w)}</button>
+          <button type="button" className={`btn small hb-act ${(w.review && (w.review.status === "none" || w.review.printed)) || (w.skip && !w.asked) ? "ghost" : "primary"}`} onClick={() => onOpen(w.hn, w.vn)}>{waitAction(w)}</button>
         </td>
       </tr>
     );
@@ -334,7 +334,7 @@ function DeskRow({ r, tab, no, today, onOpen, onSelf }: { r: Row; tab: HbStaffTa
         <td data-label="วัคซีนใน iService" className="hb-drugs" title={v.vaccines.join(", ")}>{v.vaccines.join(", ")}</td>
         <td data-label="สมุด"><span className={`lab-chip ${vaxReviewClass(v.review)}`}>{vaxReviewLabel(v.review)}</span></td>
         <td className="lab-pdf-col" onClick={(e) => e.stopPropagation()}>
-          <button type="button" className={`btn small ${v.review ? "ghost" : "primary"}`} onClick={() => onOpen(v.hn, v.vn)}>{v.review ? "แก้" : "บันทึกวัคซีน"}</button>
+          <button type="button" className={`btn small hb-act ${v.review ? "ghost" : "primary"}`} onClick={() => onOpen(v.hn, v.vn)}>{v.review ? "แก้" : "บันทึกวัคซีน"}</button>
         </td>
       </tr>
     );

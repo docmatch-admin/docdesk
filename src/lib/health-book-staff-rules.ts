@@ -363,7 +363,8 @@ export function normalizeVaccineCodes(v: unknown): VaccineCode[] {
 
 
 /** รายการในใบสั่งยาเป็นวัคซีนไหม: รหัสในตั้งค่า หรือชื่อมีคำว่า VACCINE/วัคซีน */
-export const VACCINE_NAME = /vaccin|วัคซีน/i;
+// ชื่อที่ไม่มีคำว่า vaccine แต่เป็นวัคซีน: ท็อกซอยด์ (บาดทะยัก) และชื่อการค้า
+export const VACCINE_NAME = /vaccin|วัคซีน|toxoid|verorab|speeda|rabipur|abhayrab|engerix|euvax|heberbiovac|havrix|avaxim|gardasil|cervarix|vaxigrip|fluarix|influvac|boostrix|adacel|qdenga|prevnar|pneumovax|vaxneuvance|shingrix|varivax|varilrix|priorix|imojev|typhim|menactra|nimenrix|arexvy|abrysvo/i;
 /** ยาฉีดคุมกำเนิด: ขึ้นในสมุดวัคซีนด้วยชื่อที่ถูก (ไม่ใช่ "วัคซีน") · DEPO-MEDROL / DEPO-TESTOSTERONE ไม่ใช่ยาคุม */
 export const CONTRACEPTIVE_NAME = /depo(?![\s-]*(?:medrol|testo))|medroxy|dmpa|cyclofem|mesigyna|noristerat|คุมกำเนิด/i;
 /** ชื่อที่คนไข้เห็น: 1 เดือน (DEPO MONAT / CYCLOFEM 25 mg) · 3 เดือน (DMPA / DEPO-PROVERA 150 mg) · บอกไม่ได้ = ยาฉีดคุมกำเนิด */

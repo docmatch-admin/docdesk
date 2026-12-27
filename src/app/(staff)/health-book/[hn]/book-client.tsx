@@ -97,7 +97,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
     : "ยังไม่ได้ผูก LINE · คนไข้ยังเปิดสมุดไม่ได้";
 
   return (
-    <div className="page hb-page" style={{ maxWidth: 1200 }}>
+    <div className="page hb-page">
       <header className="m-page-head with-back hb-mhead"><BackLink className="m-back" label="กลับ"><Icon name="chevronLeft" size={22} /></BackLink><h1>{book.name}</h1></header>
       <div className="hb-wrap">
         <div className="hb-dhead">
@@ -116,7 +116,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
         <div className="hb-grid">
           <div className="hb-col">
             <section className="card hb-card">
-              <header><h3>ยาและวัคซีนจาก visit</h3><span className="muted small">เลือกเฉพาะที่จ่ายจริง ระบบไม่เลือกไว้ล่วงหน้า</span></header>
+              <header><h3>ยาและวัคซีนจาก visit</h3><span className="muted small">ยาที่ได้วิธีใช้จากหมอ ลงสมุดให้เอง</span></header>
               {!book.visits.length && <div className="muted small hb-empty">ไม่มี visit ที่มียาหรือวัคซีนใน 30 วันที่ผ่านมา</div>}
               {book.visits.map((v) => (
                 <VisitBox key={v.vn} v={v} today={today} staleDays={book.staleDays} focused={v.vn === focusVn} picked={picked[v.vn] ?? new Set()} busy={busy}
@@ -145,7 +145,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
                     <div key={v.id}>
                       <span className="grow">
                         <b>{v.fullName ?? v.name}</b>{v.fullName && v.fullName !== v.name ? <span className="muted small"> · {v.name}</span> : null} <span className="muted small">เข็ม {v.doseNo}{v.doseTotal ? ` จาก ${v.doseTotal}` : ""}</span>
-                        <div className="muted small">{thDateShort(v.givenOn, today)}{v.nextDue && v.nextDue >= today ? ` · เข็ม ${v.doseNo + 1} นัด ${thDateShort(v.nextDue, today)}` : ""} · {v.fromAppt ? "จากนัดวัคซีน" : v.source === "clinic" ? "คลินิกบันทึก" : "คนไข้บันทึกเอง"}</div>
+                        <div className="muted small">{thDateShort(v.givenOn, today)}{v.nextDue && v.nextDue >= today ? ` · เข็ม ${v.doseNo + 1} นัด ${thDateShort(v.nextDue, today)}` : ""} · {v.id.startsWith("his:") ? "จ่ายใน iService" : v.fromAppt ? "จากนัดวัคซีน" : v.source === "clinic" ? "คลินิกบันทึก" : "คนไข้บันทึกเอง"}</div>
                       </span>
                       {v.source === "clinic" && !v.fromAppt
                         ? <button type="button" className="icon-btn" aria-label={`แก้ ${v.name}`} onClick={() => { setErr(null); setModal({ kind: "vaccine", v, name: v.fullName ?? v.name, doseNo: String(v.doseNo), doseTotal: v.doseTotal ? String(v.doseTotal) : "", givenOn: v.givenOn, nextDue: v.nextDue ?? "" }); }}><Icon name="pencil" size={16} /></button>
@@ -255,9 +255,11 @@ function VisitBox({ v, today, staleDays, focused, picked, busy, onToggle, onStar
     <div className="hb-visit-head">
       <b>{thDateFull(v.date)}</b>
       <span className="muted small">{[v.doctor, v.diagnosis].filter(Boolean).join(" · ")}</span>
-      {meds.length > 0 && <span className={`lab-chip ${skipped ? "" : reviewClass(v.review)}`}>{v.review ? reviewLabel(v.review) : skipped ? skipLabel(v.skip, staleDays) : v.pending ? "รอบันทึก" : "ยังไม่ได้บันทึก"}</span>}
-      {meds.length > 0 && v.review && <button type="button" className="link-btn small" disabled={busy} onClick={onReopen}>แก้</button>}
-      {meds.length > 0 && skipped && <button type="button" className="link-btn small" disabled={busy} onClick={() => setForce(true)}>บันทึก</button>}
+      {meds.length > 0 && <span className="hb-visit-state">
+        <span className={`lab-chip ${skipped ? "" : reviewClass(v.review)}`}>{v.review ? reviewLabel(v.review) : skipped ? skipLabel(v.skip, staleDays) : v.pending ? "รอบันทึก" : "ยังไม่ได้บันทึก"}</span>
+        {v.review && <button type="button" className="link-btn small" disabled={busy} onClick={onReopen}>แก้</button>}
+        {skipped && <button type="button" className="link-btn small" disabled={busy} onClick={() => setForce(true)}>บันทึก</button>}
+      </span>}
       {v.vitals ? <span className="muted small hb-visit-vitals">วัดที่คลินิก: {v.vitals}</span> : null}
     </div>
   );

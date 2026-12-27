@@ -426,9 +426,11 @@ export async function listBook(o: { tab: HbStaffTab; date?: string | null; q?: s
     const sum = await summary(today, codes, day ? undefined : meds, day ? undefined : vax);
     const list: (WaitRow | VaxWaitRow)[] = o.tab === "wait" ? meds : vax;
     const when = (r: WaitRow | VaxWaitRow) => `${r.date} ${r.time ?? ""}`;
-    const cmp = { date: (a: WaitRow | VaxWaitRow, b: WaitRow | VaxWaitRow) => when(a).localeCompare(when(b)),
+    // วันล่าสุดก่อนเสมอ · ในวันเดียวกัน งานที่ค้างขึ้นก่อน: รอบันทึก → รอพิมพ์ฉลาก → พิมพ์แล้ว
+    const rank = (r: WaitRow | VaxWaitRow) => ("drugs" in r ? (r.asked ? -1 : r.skip && !r.review ? 2 : reviewRank(r.review)) : Number(!!r.review));
+    const cmp = { date: (a: WaitRow | VaxWaitRow, b: WaitRow | VaxWaitRow) => a.date.localeCompare(b.date) || (dir === "asc" ? 1 : -1) * (rank(a) - rank(b)),
       name: (a: WaitRow | VaxWaitRow, b: WaitRow | VaxWaitRow) => sortName(a.name).localeCompare(sortName(b.name), "th"),
-      status: (a: WaitRow | VaxWaitRow, b: WaitRow | VaxWaitRow) => Number(!("asked" in a && a.asked) && !!a.review) - Number(!("asked" in b && b.asked) && !!b.review) } as Record<HbSort, (a: WaitRow | VaxWaitRow, b: WaitRow | VaxWaitRow) => number>;
+      status: (a: WaitRow | VaxWaitRow, b: WaitRow | VaxWaitRow) => rank(a) - rank(b) } as Record<HbSort, (a: WaitRow | VaxWaitRow, b: WaitRow | VaxWaitRow) => number>;
     const rows = list.filter((r) => matchQ(q, r.name, r.hn, ...("drugs" in r ? r.drugs : r.vaccines)))
       .sort((a, b) => (dir === "asc" ? 1 : -1) * cmp[sort](a, b) || when(b).localeCompare(when(a)));
     return { tab: o.tab, sort, dir, from, date: day, summary: sum, fetchedAt, ...pageOf(rows, page) };

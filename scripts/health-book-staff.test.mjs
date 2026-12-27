@@ -519,3 +519,16 @@ test("ข้อมูลล่าสุดของรายการ (snapshot)
   N.clearSnapshots();
   assert.equal(N.snapshotOf("k49", 1), null);
 });
+
+test("TETANUS TOXOID เป็นวัคซีน · ยาทั่วไปไม่ใช่ · รอบันทึก→รอพิมพ์→พิมพ์แล้ว ในวันเดียวกัน", async () => {
+  for (const n of ["TETANUS TOXOID 0.5 ML", "VERORAB", "PCEC RABIES VACCINE(IM) 1ML", "DMPA 150 MG"]) assert.ok(R.isVaccineLine("x", n, []), n);
+  for (const n of ["PARACETAMOL 500 MG", "VITAMIN B COMPLEX", "FLUCONAZOLE 200 MG", "DEPO-MEDROL"]) assert.ok(!R.isVaccineLine("x", n, []), n);
+  // วันเดียวกัน: V1 พิมพ์แล้ว ต้องอยู่หลัง V2 ที่รอบันทึก แม้มาทีหลัง
+  state.tables.hb_visit_reviews.push({ vn: "V2", status: "recorded", med_count: 1 });
+  state.tables.hb_label_prints = [{ id: 1, vn: "V2" }];
+  let r = await S.listBook({ tab: "wait" }, NOW);
+  assert.deepEqual(r.rows.map((x) => x.vn), ["V1", "V2"]);
+  state.tables.hb_label_prints = [];
+  r = await S.listBook({ tab: "wait" }, NOW);
+  assert.deepEqual(r.rows.map((x) => x.vn), ["V1", "V2"]);
+});
