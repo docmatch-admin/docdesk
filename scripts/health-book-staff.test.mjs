@@ -309,7 +309,7 @@ test("รอบันทึกวัคซีน: เหมือนหน้า
   assert.deepEqual(r.rows.map((x) => x.vn), ["V3", "V1"], "กดหัวคอลัมน์เรียงเก่าก่อนได้");
   const b = await S.patientBook("5077", NOW);
   const x = b.visits.find((v) => v.vn === "V1").vax[0];
-  assert.deepEqual([x.name, x.doseNo, x.nextDue, x.recordedId], ["พิษสุนัขบ้า", 1, "2026-12-20", null], "ชื่อจากตั้งค่า · เข็ม 1 · นัดเข็มถัดไปจากระบบนัด");
+  assert.deepEqual([x.name, x.doseNo, x.nextDue, x.recordedId], ["พิษสุนัขบ้า", 2, "2026-12-20", null], "ชื่อจากตั้งค่า · เข็ม 2 (16/12 ได้ไปแล้ว) · นัดเข็มถัดไปจากระบบนัด");
   // บันทึกจาก visit (เจ้าหน้าที่แก้เข็มที่ได้)
   await S.saveStaffVaccine(STAFF, "5077", { vn: "V1", icode: "VX", name: "พิษสุนัขบ้า", doseNo: 1, givenOn: "2026-12-17", nextDue: "2026-12-20" });
   assert.equal(state.tables.hb_vaccines.length, 1);
@@ -490,4 +490,21 @@ test("ยาฉีดคุมกำเนิด: ขึ้นในสมุด
   assert.ok(!w.rows.find((x) => x.vn === "V1").drugs.some((d) => /DEPO/.test(d)));
   const v = await S.listBook({ tab: "vaccine" }, NOW);
   assert.ok(v.rows.find((x) => x.vn === "V1").vaccines.some((d) => /DEPO/i.test(d)));
+});
+
+test("นับเข็มวัคซีนจากประวัติ: จ่ายยาใน iService ที่ยังไม่บันทึกก็นับ · ชื่อต่างกันแต่วัคซีนเดียวกัน · วันเดียวกันนับครั้งเดียว · เคยฉีดที่อื่น", async () => {
+  // V3 (16/12) ยังไม่ได้บันทึก · V1 (17/12) ต้องเป็นเข็ม 2
+  let b = await S.patientBook("5077", NOW);
+  assert.equal(b.visits.find((v) => v.vn === "V3").vax[0].doseNo, 1);
+  assert.equal(b.visits.find((v) => v.vn === "V1").vax[0].doseNo, 2);
+  // บันทึก V3 แล้ว (มีทั้งในสมุดและประวัติจ่ายยา) ไม่นับซ้ำ
+  await S.saveStaffVaccine(STAFF, "5077", { vn: "V3", icode: "VX", name: "RABIES VACCINE", doseNo: 1, givenOn: "2026-12-16" });
+  b = await S.patientBook("5077", NOW);
+  assert.equal(b.visits.find((v) => v.vn === "V1").vax[0].doseNo, 2);
+  // คนไข้เคยฉีดที่อื่น 2 เข็ม (บันทึกเข็ม 2 ไว้)
+  state.tables.hb_vaccines.push({ id: "own", subject: "hn:000005077", name: "วัคซีนพิษสุนัขบ้า", dose_no: 2, dose_total: null, given_on: "2026-11-01", next_due: null, place: "รพ.อื่น", source: "self", vn: null, icode: null });
+  b = await S.patientBook("5077", NOW);
+  assert.equal(b.visits.find((v) => v.vn === "V1").vax[0].doseNo, 4, "ที่อื่น 2 + คลินิก 16/12");
+  assert.equal(R.nextDoseNo(b.vaxHistory, "ไข้หวัดใหญ่", "2026-12-17"), 1, "วัคซีนอื่นไม่ปนกัน");
+  assert.equal(R.nextDoseNo([], "", "2026-12-17"), 1);
 });

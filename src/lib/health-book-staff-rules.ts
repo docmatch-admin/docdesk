@@ -376,6 +376,27 @@ export const isContraceptive = (name: string) => CONTRACEPTIVE_NAME.test(name);
 export const isVaccineLine = (icode: string, name: string, codes: VaccineCode[]) => codes.some((c) => c.icode === icode) || VACCINE_NAME.test(name) || isContraceptive(name);
 /** ชื่อวัคซีนที่เติมให้: ชื่อในตั้งค่ารหัส (ถ้ามี) · ยาฉีดคุมกำเนิดใช้ชื่อที่คนไข้เข้าใจ · ไม่งั้นชื่อในใบสั่งยา */
 export const vaccineNameFor = (icode: string, name: string, codes: VaccineCode[]) => codes.find((c) => c.icode === icode)?.name ?? (isContraceptive(name) ? contraceptiveLabel(name) : name);
+/** กลุ่มวัคซีน: ชื่อยาต่างยี่ห้อ/ขนาด = วัคซีนเดียวกัน (นับเข็มต่อกัน) */
+const VACCINE_GROUPS: [RegExp, string][] = [
+  [/hepatitis\s*b|\bhbv?\b|engerix|euvax|heberbiovac|ตับอักเสบ\s*บี/i, "ตับอักเสบบี"], [/hepatitis\s*a|havrix|avaxim|ตับอักเสบ\s*เอ/i, "ตับอักเสบเอ"],
+  [/rabies|verorab|speeda|rabipur|abhayrab|พิษสุนัขบ้า/i, "พิษสุนัขบ้า"], [/hpv|gardasil|cervarix|มะเร็งปากมดลูก/i, "HPV"], [/influenza|\bflu\b|vaxigrip|fluarix|influvac|ไข้หวัดใหญ่/i, "ไข้หวัดใหญ่"],
+  [/tetanus|\btdap?\b|\bdt\b|boostrix|adacel|\btt\b|บาดทะยัก/i, "บาดทะยัก"], [/dengue|qdenga|ไข้เลือดออก/i, "ไข้เลือดออก"], [/pneumo|prevnar|pneumovax|vaxneuvance|ปอดอักเสบ/i, "ปอดอักเสบ"], [/zoster|shingrix|งูสวัด/i, "งูสวัด"],
+  [/varicella|varivax|varilrix|อีสุกอีใส/i, "อีสุกอีใส"], [/\bmmr\b|measles|priorix/i, "หัด คางทูม หัดเยอรมัน"], [/japanese|\bje\b|imojev/i, "ไข้สมองอักเสบ (JE)"],
+  [/typhoid|typhim/i, "ไทฟอยด์"], [/mening|menactra|nimenrix/i, "ไข้กาฬหลังแอ่น"], [/\brsv\b|arexvy|abrysvo/i, "RSV"], [/covid|comirnaty|spikevax/i, "โควิด-19"], [/rota/i, "โรต้า"],
+];
+export const vaccineGroupOf = (drugName: string, fallback: string) => (isContraceptive(drugName) ? contraceptiveLabel(drugName) : VACCINE_GROUPS.find(([re]) => re.test(drugName))?.[1] ?? fallback);
+
+export interface VaxDose { name: string; givenOn: string; doseNo: number }
+/** เข็มที่ของวันที่ฉีด: ไล่ตามวันที่ได้วัคซีนกลุ่มเดียวกันก่อนหน้า (สมุด + นัดชุดวัคซีน + ประวัติจ่ายยา) +1 · วันเดียวกันนับครั้งเดียว · เลขที่บันทึกไว้สูงกว่า (เช่น เคยฉีดที่อื่น) นับต่อจากเลขนั้น */
+export function nextDoseNo(history: VaxDose[], name: string, on: string): number {
+  const key = (n: string) => vaccineGroupOf(n, n).trim().toLowerCase();
+  const k = key(name);
+  if (!k) return 1;
+  const days = new Map<string, number>();
+  for (const h of history) if (h.givenOn < on && key(h.name) === k) days.set(h.givenOn, Math.max(days.get(h.givenOn) ?? 0, h.doseNo));
+  return [...days].sort(([a], [b]) => a.localeCompare(b)).reduce((n, [, no]) => Math.max(n + 1, no), 0) + 1;
+}
+
 export type VaxReview = { status: "recorded" | "none"; count: number; auto?: boolean } | null;
 export const vaxReviewLabel = (r: VaxReview) => (!r ? "รอบันทึกวัคซีน" : r.status === "none" ? "ไม่บันทึกวัคซีน" : r.auto ? "มีในนัดวัคซีนแล้ว" : `บันทึกแล้ว ${r.count} เข็ม`);
 export const vaxReviewClass = (r: VaxReview) => (!r ? "wait" : r.status === "none" ? "" : "ok");

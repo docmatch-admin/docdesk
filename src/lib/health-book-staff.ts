@@ -1,5 +1,5 @@
 import { rxQuietToday, withRxUsage } from "./rx-capture";
-import { autoDays, reviewRank, rxPlan } from "./health-book-staff-rules";
+import { autoDays, nextDoseNo, reviewRank, rxPlan, type VaxDose } from "./health-book-staff-rules";
 import { supabaseAdmin } from "./supabase/admin";
 import { hnVariants, normalizeHn } from "./patient-link-store";
 import { bangkokClock, bangkokToday } from "./appointment-rules";
@@ -7,7 +7,7 @@ import { bodyOf, thresholds } from "./health-book-store";
 import { abnormalValues } from "./lab-values-store";
 import { visitHistoryOfHn, type VisitHistory } from "./visit-history";
 import { LABEL_CLINIC_KEY, labelClinic as loadLabelClinic } from "./drug-label-store";
-import { clinicVaccineRows, vaccineGroupOf, givenDoseDays, mergeVaccines, numberDoses, seriesRows, vaccineSeriesOf, type VaccineSeries } from "./vaccine-series";
+import { vaccineGroupOf, givenDoseDays, hisVaccineRows, joinClinicRows, mergeVaccines, numberDoses, seriesRows, vaccineSeriesOf, type VaccineSeries } from "./vaccine-series";
 import {
   bpLevel, cleanHisText, isDate, parseHeight, isTime, levelLabel, mergeThresholds, normalizeDrugName, shortHn, subjectOfHn, sugarLevel,
   type MedLite, type Thresholds, type VitalLevel,
@@ -722,17 +722,15 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
   ]);
   const recordedIcodes = new Map<string, Set<string>>();
   for (const m of medRows) if (m.vn && m.icode) (recordedIcodes.get(m.vn) ?? recordedIcodes.set(m.vn, new Set()).get(m.vn)!).add(m.icode);
-  const vaxDb = (vax ?? []) as { id: string; name: string; given_on: string; vn: string | null; icode: string | null }[];
+  const vaxDb = (vax ?? []) as { id: string; name: string; dose_no: number; given_on: string; vn: string | null; icode: string | null }[];
   const apptSeries = (await vaccineSeriesOf([hn]).catch(() => new Map<string, VaccineSeries[]>())).get(hn.replace(/^0+/, "")) ?? [];
   const apptGiven = new Set(apptSeries.flatMap((x) => x.doses.filter((d) => d.given).map((d) => d.date)));
-  // เข็มที่: นับเข็มชื่อเดียวกันในสมุดที่ฉีดก่อน visit นี้ +1 · นัดเข็มถัดไป: นัดแรกหลัง visit ที่เป็นเรื่องวัคซีน/เข็ม
-  // เข็มที่: เข็มชื่อเดียวกันที่ฉีดก่อน visit นี้ (ในสมุด หรือในนัดชุดวัคซีน) +1
-  const doseGuess = (name: string, before: string) => {
-    const k = name.trim().toLowerCase();
-    const days = new Set([...vaxDb.filter((x) => x.name.trim().toLowerCase() === k && x.given_on < before).map((x) => x.given_on),
-      ...apptSeries.filter((x) => x.name.trim().toLowerCase() === k).flatMap((x) => x.doses.filter((d) => d.given && d.date < before).map((d) => d.date))]);
-    return days.size + 1;
-  };
+  // เข็มที่: นับจากทุกแหล่ง (สมุด + นัดชุดวัคซีน + ประวัติจ่ายยาใน iService) · นัดเข็มถัดไป: นัดแรกหลัง visit ที่เป็นเรื่องวัคซีน/เข็ม
+  const hisVax = await hisVaccineRows(hn).catch(() => []);
+  const vaxHistory: VaxDose[] = [
+    ...vaxDb.map((x) => ({ name: x.name, givenOn: x.given_on, doseNo: x.dose_no })),
+    ...[...seriesRows(apptSeries), ...hisVax].map((x) => ({ name: x.name, givenOn: x.givenOn, doseNo: x.doseNo })),
+  ];
   const nextGuess = (after: string) => appts.find((a) => a.appoint_date > after && /วัคซีน|vaccin|เข็ม/i.test(a.purpose ?? ""))?.appoint_date ?? null;
   // คำขอจากคนไข้: ใส่วิธีกินยาจาก visit (setup) · แก้วิธีกินยาในสมุด (change) · ยาที่ต้องกินจนหมด
   const { data: askRows } = await db().from("hb_med_requests").select("id, vn, icode, med_id, kind, note, created_at").eq("subject", subject).eq("status", "open");
@@ -753,7 +751,7 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
     const vaxOf = vaxLines(ls).map((l): BookVisitVax => {
       const rec = vaxDb.find((x) => x.vn === v.vn && x.icode === l.icode);
       const name = l.vaxName ?? l.name;
-      return { icode: l.icode, drugName: l.name, name, recordedId: rec?.id ?? null, doseNo: doseGuess(name, v.visit_date), nextDue: nextGuess(v.visit_date) };
+      return { icode: l.icode, drugName: l.name, name, recordedId: rec?.id ?? null, doseNo: nextDoseNo(vaxHistory, vaccineGroupOf(l.name, name), v.visit_date), nextDue: nextGuess(v.visit_date) };
     });
     const vaxReview: VaxReview = vaxReviews.get(v.vn) ?? (vaxOf.length && apptGiven.has(v.visit_date) ? { status: "recorded", count: vaxOf.length, auto: true } : null);
     // คนไข้ขอวิธีกินยาจาก visit นี้ = ยังต้องบันทึกเสมอ
@@ -776,10 +774,12 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
     adherence: adherence(lite, logs, today, clock),
     // วัคซีนในสมุด + เข็มจากนัดชุดวัคซีน (ระบบนัด) · ใหม่สุดก่อน
     vaccines: numberDoses(mergeVaccines(((vax ?? []) as { id: string; name: string; dose_no: number; dose_total: number | null; given_on: string; next_due: string | null; place: string | null; source: "clinic" | "self" }[])
-      .map((v): BookVaccine => ({ id: v.id, name: v.source === "clinic" ? vaccineGroupOf(v.name, v.name) : v.name, fullName: v.name, doseNo: v.dose_no, doseTotal: v.dose_total, givenOn: v.given_on, nextDue: v.next_due, place: v.place, source: v.source })), await clinicVaccineRows(hn).catch(() => seriesRows(apptSeries))) as BookVaccine[])
+      .map((v): BookVaccine => ({ id: v.id, name: v.source === "clinic" ? vaccineGroupOf(v.name, v.name) : v.name, fullName: v.name, doseNo: v.dose_no, doseTotal: v.dose_total, givenOn: v.given_on, nextDue: v.next_due, place: v.place, source: v.source })), joinClinicRows(apptSeries, hisVax)) as BookVaccine[])
       .sort((a, b) => b.givenOn.localeCompare(a.givenOn) || b.doseNo - a.doseNo),
     labs: ((labs ?? []) as { id: string; order_datetime: string | null; notified_at: string | null; first_viewed_at: string | null; pdf_path: string | null; values_status: "done" | "review" | "failed" | null }[])
       .map((l) => ({ id: l.id, date: l.order_datetime, notifiedAt: l.notified_at, viewedAt: l.first_viewed_at, hasPdf: !!l.pdf_path, values: l.values_status })),
+    // ใช้นับเข็มในฟอร์มเพิ่มวัคซีน
+    vaxHistory,
     // ประวัติการมาทั้งหมด (เหมือนแผงแชท) · ยาที่ได้แต่ละครั้ง
     history: await visitHistoryOfHn(hn, 100).catch((): VisitHistory => ({ hn, total: 0, visits: [] })),
     thresholds: t,
@@ -999,8 +999,8 @@ function vaccineRow(b: Record<string, unknown>) {
   if (!name) throw new HbStaffError("กรอกชื่อวัคซีน");
   if (!isDate(b.givenOn)) throw new HbStaffError("กรอกวันที่ฉีด");
   const doseNo = Number(b.doseNo ?? 1), doseTotal = b.doseTotal === "" || b.doseTotal == null ? null : Number(b.doseTotal);
-  if (!Number.isInteger(doseNo) || doseNo < 1 || doseNo > 10) throw new HbStaffError("เข็มที่ต้องเป็น 1–10");
-  if (doseTotal !== null && (!Number.isInteger(doseTotal) || doseTotal < doseNo || doseTotal > 10)) throw new HbStaffError("จำนวนเข็มทั้งหมดไม่ถูกต้อง");
+  if (!Number.isInteger(doseNo) || doseNo < 1 || doseNo > 99) throw new HbStaffError("เข็มที่ต้องเป็น 1–99");
+  if (doseTotal !== null && (!Number.isInteger(doseTotal) || doseTotal < doseNo || doseTotal > 99)) throw new HbStaffError("จำนวนเข็มทั้งหมดไม่ถูกต้อง");
   const nextDue = isDate(b.nextDue) ? b.nextDue : null;
   if (nextDue && nextDue <= b.givenOn) throw new HbStaffError("วันนัดเข็มถัดไปต้องหลังวันที่ฉีด");
   return { name, dose_no: doseNo, dose_total: doseTotal, given_on: b.givenOn, next_due: nextDue, place: "แฮปปี้เวลล์ คลินิกเวชกรรม" };

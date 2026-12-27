@@ -2,7 +2,8 @@
 // ไม่ต้องบันทึกซ้ำ · ระบบนัดเป็นตัวส่งเตือน LINE ตามเดิม
 import { supabaseAdmin } from "./supabase/admin";
 import { hnVariants } from "./patient-link-store";
-import { contraceptiveLabel, isContraceptive, isVaccineLine, normalizeVaccineCodes, vaccineNameFor } from "./health-book-staff-rules";
+import { contraceptiveLabel, isContraceptive, isVaccineLine, normalizeVaccineCodes, vaccineGroupOf, vaccineNameFor } from "./health-book-staff-rules";
+export { vaccineGroupOf };
 
 export const CLINIC_PLACE = "แฮปปี้เวลล์ คลินิกเวชกรรม";
 const OPEN = new Set(["scheduled", "confirmed", "reschedule_requested"]);
@@ -122,15 +123,6 @@ async function vaccineDrugsOn(hnVars: string[], dates: string[]): Promise<Map<st
   return out;
 }
 
-const GROUPS: [RegExp, string][] = [
-  [/hepatitis\s*b|\bhbv?\b|engerix|euvax|heberbiovac/i, "ตับอักเสบบี"], [/hepatitis\s*a|havrix|avaxim/i, "ตับอักเสบเอ"],
-  [/rabies|verorab|speeda|rabipur|abhayrab/i, "พิษสุนัขบ้า"], [/hpv|gardasil|cervarix/i, "HPV"], [/influenza|\bflu\b|vaxigrip|fluarix|influvac/i, "ไข้หวัดใหญ่"],
-  [/tetanus|\btdap?\b|\bdt\b|boostrix|adacel|\btt\b/i, "บาดทะยัก"], [/dengue|qdenga/i, "ไข้เลือดออก"], [/pneumo|prevnar|pneumovax|vaxneuvance/i, "ปอดอักเสบ"], [/zoster|shingrix/i, "งูสวัด"],
-  [/varicella|varivax|varilrix/i, "อีสุกอีใส"], [/\bmmr\b|measles|priorix/i, "หัด คางทูม หัดเยอรมัน"], [/japanese|\bje\b|imojev/i, "ไข้สมองอักเสบ (JE)"],
-  [/typhoid|typhim/i, "ไทฟอยด์"], [/mening|menactra|nimenrix/i, "ไข้กาฬหลังแอ่น"], [/\brsv\b|arexvy|abrysvo/i, "RSV"], [/covid|comirnaty|spikevax/i, "โควิด-19"], [/rota/i, "โรต้า"],
-];
-export const vaccineGroupOf = (drugName: string, fallback: string) => (isContraceptive(drugName) ? contraceptiveLabel(drugName) : GROUPS.find(([re]) => re.test(drugName))?.[1] ?? fallback);
-
 export async function hisVaccineRows(hn: string): Promise<SeriesVaxRow[]> {
   const db = supabaseAdmin();
   const [{ data: vs }, { data: st }] = await Promise.all([
@@ -156,8 +148,10 @@ export async function clinicVaccineRows(hn: string): Promise<SeriesVaxRow[]> {
     vaccineSeriesOf([hn]).then((m) => m.get(hn.replace(/^0+/, "")) ?? []).catch(() => [] as VaccineSeries[]),
     hisVaccineRows(hn).catch(() => [] as SeriesVaxRow[]),
   ]);
-  const fromSeries = seriesRows(series);
-  const out = [...fromSeries];
+  return joinClinicRows(series, his);
+}
+export function joinClinicRows(series: VaccineSeries[], his: SeriesVaxRow[]): SeriesVaxRow[] {
+  const out = seriesRows(series);
   for (const h of his) if (!out.some((x) => x.givenOn === h.givenOn)) out.push(h);
   return out;
 }
