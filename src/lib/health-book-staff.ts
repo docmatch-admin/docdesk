@@ -1,5 +1,5 @@
 import { rxQuietToday, withRxUsage } from "./rx-capture";
-import { autoDays, rxPlan } from "./health-book-staff-rules";
+import { autoDays, reviewRank, rxPlan } from "./health-book-staff-rules";
 import { supabaseAdmin } from "./supabase/admin";
 import { hnVariants, normalizeHn } from "./patient-link-store";
 import { bangkokClock, bangkokToday } from "./appointment-rules";
@@ -231,8 +231,13 @@ async function drugLines(vns: string[], codes: VaccineCode[]): Promise<Map<strin
 async function reviewsOf(vns: string[]): Promise<Map<string, VisitReview>> {
   const out = new Map<string, VisitReview>();
   if (!vns.length) return out;
-  const { data } = await db().from("hb_visit_reviews").select("vn, status, med_count").in("vn", vns);
-  for (const r of (data ?? []) as { vn: string; status: "recorded" | "none"; med_count: number }[]) out.set(r.vn, { status: r.status, count: r.med_count });
+  const [{ data }, { data: pdata }] = await Promise.all([
+    db().from("hb_visit_reviews").select("vn, status, med_count").in("vn", vns),
+    db().from("hb_label_prints").select("vn").in("vn", vns),
+  ]);
+  const prints = new Map<string, number>();
+  for (const p of (pdata ?? []) as { vn: string | null }[]) if (p.vn) prints.set(p.vn, (prints.get(p.vn) ?? 0) + 1);
+  for (const r of (data ?? []) as { vn: string; status: "recorded" | "none"; med_count: number }[]) out.set(r.vn, { status: r.status, count: r.med_count, printed: prints.get(r.vn) ?? 0 });
   return out;
 }
 
@@ -276,7 +281,11 @@ async function visitsOnDay(day: string, codes: VaccineCode[], to = day, withAsks
     mine.push(...((data ?? []) as VisitDbRow[]).map((v) => ({ ...v, line: true })));
   }
   if (!mine.length) return [];
-  const [lines, reviews, stale] = await Promise.all([drugLines(mine.map((v) => v.vn), codes), reviewsOf(mine.map((v) => v.vn)), staleDays()]);
+  const [lines, firstReviews, stale] = await Promise.all([drugLines(mine.map((v) => v.vn), codes), reviewsOf(mine.map((v) => v.vn)), staleDays()]);
+  // ได้วิธีใช้จากหมอแล้ว แต่ยังไม่ได้ลงสมุด: ลงให้เองเลย (หน้ารายการรีเฟรชทุก 30 วินาที)
+  const rxHns = [...new Set(mine.filter((v) => !firstReviews.get(v.vn) && medLines(lines.get(v.vn)).some((l) => l.rx)).map((v) => normalizeHn(v.hn)!))];
+  const changed = rxHns.length ? (await Promise.all(rxHns.map((hn) => autoRecordVisits(hn).catch(() => 0)))).some((n) => n > 0) : false;
+  const reviews = changed ? await reviewsOf(mine.map((v) => v.vn)) : firstReviews;
   // ยาหมดแล้ว/เก่าเกิน: คำนวณเฉพาะ visit ที่ยังไม่บันทึก
   const open = mine.filter((v) => !reviews.get(v.vn));
   const openIcodes = open.flatMap((v) => medLines(lines.get(v.vn)).map((l) => l.icode));
@@ -286,7 +295,7 @@ async function visitsOnDay(day: string, codes: VaccineCode[], to = day, withAsks
     if (!meds.length) return [];
     const review = reviews.get(v.vn) ?? null;
     return [{ vn: v.vn, hn: normalizeHn(v.hn)!, name: v.patient_name?.trim() || `HN ${shortHn(v.hn)}`, date: v.visit_date, time: v.visit_time, doctor: v.doctor_name, line: v.line, drugs: meds.map((l) => l.name), review, asked: asks.get(v.vn) ?? 0, skip: review || asks.get(v.vn) ? null : visitSkip(v.visit_date, meds, withPerson(presets, plansBy.get(subjectOfHn(normalizeHn(v.hn)!))), today, stale) }];
-  }).sort((a, b) => b.asked - a.asked || Number(!!(a.review || a.skip)) - Number(!!(b.review || b.skip)) || (a.time ?? "").localeCompare(b.time ?? ""));
+  }).sort((a, b) => b.asked - a.asked || (a.skip && !a.review ? 2 : reviewRank(a.review)) - (b.skip && !b.review ? 2 : reviewRank(b.review)) || (a.time ?? "").localeCompare(b.time ?? ""));
 }
 const medPending = (r: WaitRow) => (!r.review && !r.skip) || r.asked > 0;
 
@@ -768,7 +777,8 @@ type AutoRow = { id: string; icode: string | null; created_by: string | null; st
 
 /**
  * ลงยาจาก visit เข้าสมุดให้เอง ไม่ต้องกดบันทึก (พิมพ์ฉลากได้ทันที)
- * วิธีใช้: ที่หมอสั่งใน EHP → ไม่ได้รับ = ที่คนนี้ได้ครั้งก่อน (เตือนตัวเล็กให้ตรวจกับ EHP) · ไม่เคยได้ = รอบันทึกแบบเดิม
+ * เฉพาะยาที่ได้วิธีใช้จากหมอ (EHP) · ไม่ได้รับ = รอบันทึก (ช่องเติมจากที่คนนี้ได้ครั้งก่อนให้)
+ * ยาครบทุกตัวแล้วเท่านั้นจึงถือว่าบันทึกแล้ว (รอพิมพ์ฉลาก)
  * หมอแก้ทีหลัง = แก้ตาม · หมอลบยา = เอาออก · เจ้าหน้าที่แก้เองแล้ว (staff_id) = ไม่ทับ · ไม่มีวิธีใช้ให้เติมเลย = รอบันทึกแบบเดิม
  */
 export async function autoRecordVisits(rawHn: unknown, now = Date.now()): Promise<number> {
@@ -785,12 +795,11 @@ export async function autoRecordVisits(rawHn: unknown, now = Date.now()): Promis
   const meds = visits.map((v) => ({ v, ls: medLines(lines.get(v.vn)) })).filter((x) => x.ls.length && reviews.get(x.v.vn)?.status !== "none");
   if (!meds.length) return 0;
   const icodes = meds.flatMap((x) => x.ls.map((l) => l.icode));
-  const [plansBy, course, { data: rdata }, { data: adata }] = await Promise.all([
-    personPlansOf([subject], icodes, today), completeCourse(),
+  const [course, { data: rdata }, { data: adata }] = await Promise.all([
+    completeCourse(),
     db().from("hb_meds").select("id, icode, vn, created_by, staff_id, active, dose, method, meal, times, prn, alt_day, note, start_date, end_date").eq("subject", subject).eq("source", "clinic").in("vn", meds.map((x) => x.v.vn)),
     db().from("hb_med_requests").select("id, vn, icode").eq("subject", subject).eq("kind", "setup").eq("status", "open"),
   ]);
-  const mine = plansBy.get(subject) ?? {};
   const rows = (rdata ?? []) as (AutoRow & { vn: string })[];
   const asks = (adata ?? []) as { id: string; vn: string | null; icode: string | null }[];
   let changed = 0;
@@ -800,18 +809,15 @@ export async function autoRecordVisits(rawHn: unknown, now = Date.now()): Promis
       const old = rows.find((r) => r.vn === v.vn && r.icode === l.icode);
       const auto = !old || (!old.staff_id && (old.created_by === AUTO_RX || old.created_by === AUTO_MEMORY));
       if (!auto) continue;
-      // วิธีใช้ของครั้งนี้ไม่นับเป็น "ครั้งก่อน"
-      const prev = mine[l.icode] && mine[l.icode].on < v.visit_date ? mine[l.icode] : undefined;
       const rx = l.rx && l.usage ? l.usage : null;
-      const src: Plan | undefined = rx ? rxPlan(rx, l.unit) : prev;
-      if (!src) continue;
-      if (!rx && old) continue; // ลงไว้แล้ว: รอวิธีใช้จากหมอเท่านั้นจึงแก้
+      if (!rx) continue;
+      const src: Plan = rxPlan(rx, l.unit);
       const days = autoDays(l.qty, l.unit, src.dose, src.times.length, src);
       const note = src.note || (isCompleteCourse(l.name, course) ? COMPLETE_COURSE_NOTE : "");
       const body = { dose: src.dose, method: src.method, meal: src.meal, times: src.prn ? [] : src.times, prn: src.prn, altDay: src.altDay, note, days };
       if (checkPlan(body)) continue;
       const plan = planRow(body, v.visit_date);
-      const by = rx ? AUTO_RX : AUTO_MEMORY;
+      const by = AUTO_RX;
       const at = new Date(now).toISOString();
       if (old) {
         const same = old.active && old.created_by === by && (old.dose ?? null) === plan.dose && (old.method ?? null) === plan.method && (old.meal ?? null) === plan.meal
@@ -833,8 +839,10 @@ export async function autoRecordVisits(rawHn: unknown, now = Date.now()): Promis
       if (gone.length) { await db().from("hb_meds").update({ active: false, updated_at: new Date(now).toISOString() }).in("id", gone); changed += gone.length; }
     }
     if (!reviews.get(v.vn)) {
-      const { count } = await db().from("hb_meds").select("id", { count: "exact", head: true }).eq("vn", v.vn).eq("source", "clinic").eq("active", true);
-      if ((count ?? 0) > 0) await db().from("hb_visit_reviews").upsert({ vn: v.vn, hn, visit_date: v.visit_date, status: "recorded", med_count: count ?? 0, reviewed_by: null, reviewed_at: new Date(now).toISOString() }, { onConflict: "vn" });
+      const { data: have } = await db().from("hb_meds").select("icode").eq("vn", v.vn).eq("source", "clinic").eq("active", true);
+      const got = new Set(((have ?? []) as { icode: string | null }[]).map((m) => m.icode));
+      const count = got.size;
+      if (ls.every((l) => got.has(l.icode))) await db().from("hb_visit_reviews").upsert({ vn: v.vn, hn, visit_date: v.visit_date, status: "recorded", med_count: count, reviewed_by: null, reviewed_at: new Date(now).toISOString() }, { onConflict: "vn" });
     }
   }
   return changed;

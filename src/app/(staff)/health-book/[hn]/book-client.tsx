@@ -176,7 +176,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
       </div>
 
       {labId && <LabValuesModal id={labId} onClose={() => { setLabId(null); load(); }} />}
-      {labels && <LabelDrawer hn={hn} source={labels} onClose={() => setLabels(null)} />}
+      {labels && <LabelDrawer hn={hn} source={labels} onClose={() => { setLabels(null); void load(); }} />}
       {modal && (
         <div className="hb-modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setModal(null); }}>
           {modal.kind === "visit" && (
@@ -255,7 +255,7 @@ function VisitBox({ v, today, staleDays, focused, picked, busy, onToggle, onStar
     <div className="hb-visit-head">
       <b>{thDateFull(v.date)}</b>
       <span className="muted small">{[v.doctor, v.diagnosis].filter(Boolean).join(" · ")}</span>
-      {meds.length > 0 && <span className={`lab-chip ${skipped ? "" : reviewClass(v.review)}`}>{v.review ? reviewLabel(v.review) : skipped ? skipLabel(v.skip, staleDays) : v.pending ? "รอบันทึกยา" : "ยังไม่ได้บันทึก"}</span>}
+      {meds.length > 0 && <span className={`lab-chip ${skipped ? "" : reviewClass(v.review)}`}>{v.review ? reviewLabel(v.review) : skipped ? skipLabel(v.skip, staleDays) : v.pending ? "รอบันทึก" : "ยังไม่ได้บันทึก"}</span>}
       {meds.length > 0 && v.review && <button type="button" className="link-btn small" disabled={busy} onClick={onReopen}>แก้</button>}
       {meds.length > 0 && skipped && <button type="button" className="link-btn small" disabled={busy} onClick={() => setForce(true)}>บันทึก</button>}
       {v.vitals ? <span className="muted small hb-visit-vitals">วัดที่คลินิก: {v.vitals}</span> : null}
@@ -282,7 +282,7 @@ function VisitBox({ v, today, staleDays, focused, picked, busy, onToggle, onStar
       {meds.length > 0 && v.review && (
         <div className="hb-visit-foot">
           {v.noRx ? <span className="hb-code-hint warn hb-visit-warn">ไม่ได้รับวิธีใช้จาก EHP {v.noRx} รายการ · ใช้ตามครั้งก่อน ตรวจสอบกับ EHP</span> : null}
-          <button type="button" className="btn primary small" disabled={busy || !printable} onClick={onLabels}><Icon name="printer" />พิมพ์ฉลากยา{printable ? ` ${printable} รายการ` : ""}</button>
+          <button type="button" className="btn primary small" disabled={busy || !printable} onClick={onLabels}><Icon name="printer" />{v.review?.printed ? "พิมพ์อีกครั้ง" : "พิมพ์ฉลากยา"}{printable ? ` ${printable} รายการ` : ""}</button>
         </div>
       )}
       {v.vax.length > 0 && (

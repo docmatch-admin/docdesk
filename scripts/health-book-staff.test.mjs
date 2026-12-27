@@ -137,7 +137,9 @@ test("บันทึกยาจาก visit: เริ่มวันที่
   await S.recordVisitMed(STAFF, "5077", { vn: "V1", icode: "A1", dose: "2 เม็ด", meal: "after", times: ["08:00"], days: 3, last: true });
   assert.equal(state.tables.hb_meds.length, 2);
   const list = await S.listBook({ tab: "wait" }, NOW);
-  assert.equal(R.reviewLabel(list.rows.find((x) => x.vn === "V1").review), "บันทึกแล้ว 2 รายการ");
+  assert.equal(R.reviewLabel(list.rows.find((x) => x.vn === "V1").review), "รอพิมพ์ฉลาก");
+  assert.equal(R.reviewLabel(null), "รอบันทึก");
+  assert.equal(R.reviewLabel({ status: "recorded", count: 2, printed: 2 }), "พิมพ์แล้ว 2 ครั้ง");
   assert.equal(list.summary.waitMeds, 1, "เหลือ V2 (ไม่มี LINE)");
   // สมุดของคนไข้ (LIFF)
   const meds = await P.medsData("U1", "hn:000005077", NOW);
@@ -236,14 +238,10 @@ test("วิธีใช้แบบใหม่: บันทึกวิธี
   state.tables.his_visit_cache.push({ vn: "V10", hn: "000005077", patient_name: "สมใจ รักดี", visit_date: "2026-12-19", visit_time: "09:00", doctor_name: "นพ.วิทยา" });
   state.tables.his_visit_drug_cache.push({ vn: "V10", icode: "P1", drug_name: "PARACETAMOL 500 MG", qty: 10, unit: "TAB", usage_text: null, visit_date: "2026-12-19" });
   const b2 = await S.patientBook("5077", NOW + 3 * 86400_000);
-  // ไม่ได้รับวิธีใช้จาก EHP: ระบบลงให้เองตามที่คนนี้ได้ครั้งล่าสุด + เตือนตัวเล็ก
-  const v10 = b2.visits.find((v) => v.vn === "V10");
-  assert.equal(v10.review.status, "recorded");
-  assert.equal(v10.noRx, 1);
-  const auto = b2.meds.find((m) => m.vn === "V10");
-  assert.equal(auto.dose, "2 เม็ด", "จำของคนนี้ครั้งล่าสุด");
-  assert.equal(auto.noRx, true);
-  assert.equal(state.tables.hb_drug_presets[0].plan.dose, "1 เม็ด");
+  // ไม่ได้รับวิธีใช้จาก EHP: รอบันทึก · ช่องเติมจากที่คนนี้ได้ครั้งล่าสุด
+  assert.equal(b2.visits.find((v) => v.vn === "V10").review, null);
+  assert.equal(b2.personPlans.P1.dose, "2 เม็ด", "จำของคนนี้ครั้งล่าสุด");
+  assert.equal(b2.presets.P1.dose, "1 เม็ด");
   const eye = await S.recordVisitMed(STAFF, "5077", { vn: "V1", icode: "C1", dose: "1-2 หยด", method: "หยอดตาขวา", meal: "after", times: ["08:00", "18:00"] }).catch((e) => e);
   assert.ok(eye instanceof Error, "C1 ไม่อยู่ใน visit นี้");
 });

@@ -238,5 +238,12 @@ export async function logLabelPrint(staffId: string, rawHn: unknown, b: Record<s
     const e = typeof exp === "string" ? normalizeExp(exp) : "";
     return isId(icode) && validExp(e) ? [db().from("hb_drug_labels").update({ last_exp: e, updated_by: staffId, updated_at: now }).eq("icode", icode)] : [];
   }));
-  await db().from("hb_label_prints").insert({ hn, vn: isId(b.vn) ? b.vn : null, med_ids: ids, lang, printed_by: staffId, printed_at: now });
+  // พิมพ์ทีละตัวจากรายการยา: ยาทั้งหมดมาจาก visit เดียวกัน = นับเป็นการพิมพ์ของ visit นั้น
+  let vn = isId(b.vn) ? b.vn : null;
+  if (!vn) {
+    const { data } = await db().from("hb_meds").select("vn").in("id", ids);
+    const vns = [...new Set(((data ?? []) as { vn: string | null }[]).map((m) => m.vn))];
+    if (vns.length === 1 && vns[0]) vn = vns[0];
+  }
+  await db().from("hb_label_prints").insert({ hn, vn, med_ids: ids, lang, printed_by: staffId, printed_at: now });
 }
