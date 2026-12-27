@@ -228,7 +228,9 @@ export function guessPlan(usage: string | null | undefined, unit: string | null 
  * วิธีใช้อื่น (หยอดตา ทา พ่น) ตามคำในข้อความ · อ่านเวลาไม่ออก = เก็บข้อความเดิมไว้ในหมายเหตุ ไม่เดา
  */
 export function rxPlan(text: string, unit: string | null | undefined): Plan {
-  const t = text.replace(/^#\s*/, "").replace(/\s+/g, " ").replace(/วันละ\s*(\d)\s*เวลา/g, "วันละ $1 ครั้ง").trim();
+  // " · " = คำแนะนำต่อท้ายจากใบสั่งยาเทเลเมด (EHP ไม่ใช้เครื่องหมายนี้)
+  const [main, ...advice] = text.split(" · ");
+  const t = main.replace(/^#\s*/, "").replace(/\s+/g, " ").replace(/วันละ\s*(\d)\s*เวลา/g, "วันละ $1 ครั้ง").trim();
   const base = guessPlan(t, unit);
   // "รับประทาน" มีคำว่า "ทา" อยู่ข้างใน: ดูรับประทานก่อน · ทา ต้องขึ้นต้นคำ
   const has = (k: string) => (k === "ทาบางๆ เฉพาะที่" ? /(^|\s)ทา/.test(t) : t.includes(k));
@@ -241,7 +243,7 @@ export function rxPlan(text: string, unit: string | null | undefined): Plan {
   const known = base.times.length > 0 || base.prn;
   // ใช้เมื่อมีอาการ: เก็บเงื่อนไขที่หมอเขียน เช่น "เมื่อมีอาการปวด ทุก 4-6 ชั่วโมง"
   const prnNote = base.prn ? (t.match(/(เมื่อ|เวลา)มี.*$/)?.[0] ?? "") : "";
-  return { ...base, dose, method, meal: oral ? base.meal : null, note: (known ? prnNote : t).slice(0, 200) };
+  return { ...base, dose, method, meal: oral ? base.meal : null, note: [known ? prnNote : t, ...advice.map((s) => s.trim())].filter(Boolean).join(" · ").slice(0, 200) };
 }
 
 /** วิธีใช้ที่จำไว้ (jsonb) → Plan · ค่าเสียใช้ไม่ได้ = null */

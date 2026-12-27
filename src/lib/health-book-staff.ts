@@ -1,3 +1,4 @@
+import { dropTelemedDuplicates } from "./telemed-dupes";
 import { rxQuietToday, withRxUsage } from "./rx-capture";
 import { autoDays, nextDoseNo, reviewRank, rxPlan, vaxGivenOn, vaxVisitState, type VaxDose } from "./health-book-staff-rules";
 import { supabaseAdmin } from "./supabase/admin";
@@ -879,6 +880,7 @@ export async function autoRecordVisits(rawHn: unknown, now = Date.now()): Promis
   if (!hn) return 0;
   const today = bangkokToday(now);
   const subject = subjectOfHn(hn);
+  await dropTelemedDuplicates(hn, addDays(today, -(AUTO_DAYS - 1)));
   const { data: vdata } = await db().from("his_visit_cache").select("vn, hn, visit_date, visit_time, doctor_name").in("hn", hnVariants(hn)).gte("visit_date", addDays(today, -(AUTO_DAYS - 1))).lte("visit_date", today);
   const visits = (vdata ?? []) as VisitDbRow[];
   if (!visits.length) return 0;

@@ -176,7 +176,7 @@ function MRow({ r, showDate, onOpen, onCalled }: { r: Row; showDate?: boolean; o
   const tone = r.status === "attended" ? "done" : state === "confirmed" ? "ok" : state === "reschedule" ? "warn" : state === "failed" || state === "no_chat" ? "bad" : "";
   const sub = [
     showDate ? thaiShortDate(r.appoint_date) : null,
-    r.purpose_text,
+    r.telemed_id ? `ออนไลน์: ${r.purpose_text ?? "ปรึกษาแพทย์"}` : r.purpose_text,
     r.provider,
     r.series_id && r.series_total ? `${r.series_label ?? "นัด"} ${r.series_seq}/${r.series_total}` : null,
     r.hn ? `HN ${shortHn(r.hn)}` : null,

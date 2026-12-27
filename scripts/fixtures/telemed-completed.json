@@ -1,0 +1,42 @@
+{
+ "event": "completed",
+ "sent_at": "2026-12-27T16:45:03.728+00:00",
+ "appointment": {
+  "hn": "000009999",
+  "rx": [
+   {
+    "unit": "TAB",
+    "icode": "1003688",
+    "dosage": "1 เม็ด",
+    "duration": null,
+    "quantity": 60,
+    "drug_name": "METFORMIN 500 MG",
+    "frequency": "วันละ 2 ครั้ง",
+    "instructions": "หลังอาหาร เช้า-เย็น"
+   },
+   {
+    "unit": "CAP",
+    "icode": "1000097",
+    "dosage": "1 เม็ด",
+    "duration": null,
+    "quantity": 20,
+    "drug_name": "AMOXICILLIN 500 MG",
+    "frequency": "วันละ 3 ครั้ง",
+    "instructions": "หลังอาหาร เช้า-กลางวัน-เย็น · รับประทานจนหมด"
+   }
+  ],
+  "phone": "0810000000",
+  "source": "docdesk",
+  "status": "completed",
+  "join_url": "https://happiwell-telemed.vercel.app/j/abc",
+  "patient_id": "33333333-3333-3333-3333-333333333333",
+  "telemed_id": "55555555-5555-5555-5555-555555555555",
+  "doctor_name": "พญ.ตัวอย่าง หนึ่ง",
+  "patient_name": "นายสมมติ ทดสอบ",
+  "scheduled_at": "2026-12-28T02:15:00+00:00",
+  "cancelled_reason": null,
+  "duration_minutes": 15,
+  "docdesk_appointment_id": null,
+  "docdesk_conversation_id": null
+ }
+}

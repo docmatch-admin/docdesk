@@ -109,12 +109,13 @@ function Card({ a, past, props }: { a: Appointment; past?: boolean; props: SideV
         </div>
       </div>
       <div className="appt-card-chips">
+        {a.telemed_id && <span className="chip tiny tele">ออนไลน์</span>}
         <span className={`appt-side-state ${st.cls}`}>{st.cls === "confirmed" ? "ยืนยันแล้ว ✓" : st.label}</span>
         {a.reminder_sent_at && <span className="appt-card-chip">เตือนทาง LINE {sentAt(a.reminder_sent_at)}</span>}
       </div>
       {live && (
         <div className="appt-card-actions" onClick={(e) => e.stopPropagation()}>
-          <button type="button" className="appt-card-btn" onClick={() => props.onEdit(a.id)}>เลื่อนนัด</button>
+          <button type="button" className="appt-card-btn" disabled={!!a.telemed_id} title={a.telemed_id ? "นัดออนไลน์เปลี่ยนเวลาไม่ได้ ให้ยกเลิกแล้วทำนัดใหม่" : undefined} onClick={() => props.onEdit(a.id)}>เลื่อนนัด</button>
           <button type="button" className="appt-card-btn danger" onClick={() => props.onCancel(a.id)}>ยกเลิกนัด</button>
         </div>
       )}

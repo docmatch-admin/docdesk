@@ -3062,3 +3062,22 @@ body > .rl-print { display: none; }
 .me-btns .btn:first-child { padding: 0 16px; }
 @supports (corner-shape: squircle) { .me-item { border-radius: 15px; corner-shape: squircle; } }
 @media (max-width: 640px) { .med-edit { --me-h: 40px; --me-mid: 38px; } .med-edit .drawer-body { scrollbar-gutter: auto; } .me-ctl { gap: 4px; } .me-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom)); } }
+
+/* นัดปรึกษาออนไลน์ (เทเลเมด): มาคลินิก/ออนไลน์ · แพทย์ · ช่องเวลา 15 นาที */
+.tele-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tele-mode .appt-slot-btn { justify-content: center; }
+.tele-doctors { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.tele-doctor { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 56px; padding: 8px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.tele-doctor span { font-size: 13px; color: var(--muted); }
+.tele-doctor:hover { border-color: var(--blue); }
+.tele-doctor.on { border-color: var(--blue); background: var(--accent-solid); color: var(--on-accent); }
+.tele-doctor.on span { color: var(--on-accent-muted); }
+.tele-part { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.tele-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+.tele-slot { min-height: 40px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.tele-slot:hover { border-color: var(--blue); }
+.tele-slot.on { border-color: var(--blue); background: var(--accent-solid); color: var(--on-accent); font-weight: 600; }
+.chip.tele { background: var(--mint-soft); color: var(--green-ink); border-color: transparent; }
+.appt-card-btn:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 899px) { .tele-slot { min-height: 44px; } .tele-doctors { grid-template-columns: 1fr; } }
+.drawer-dl .link-btn { padding: 0; min-height: 0; font-size: inherit; }

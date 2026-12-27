@@ -1,3 +1,4 @@
+import { joinUrlFor } from "./telemed-rules";
 import { dmy, dmyCE } from "./date-format";
 import { clock, timeRange } from "./time-format";
 import type { ChannelType } from "./types";
@@ -54,6 +55,9 @@ export interface Appointment {
   cancelled_by?: string | null;
   cancelled_at?: string | null;
   created_at?: string;
+  /** นัดปรึกษาออนไลน์: รหัสนัดใน telemed + ลิงก์เข้าห้อง */
+  telemed_id?: string | null;
+  join_url?: string | null;
 }
 
 /** เข็มในชุดที่ฉีดแล้ว: ลงย้อนหลังตอนทำนัด (series_done) หรือคนไข้มาตามนัดแล้ว */
@@ -70,8 +74,9 @@ export const CANCEL_REASON_LABEL: Record<CancelReason, string> = {
 export const notifiesOnCancel = (reason: CancelReason) => reason !== "mistake";
 
 /** กู้คืนนัดที่ยกเลิกได้ภายในวันเดียวกัน (เวลาไทย) */
-export const canRestore = (a: { status: string; cancelled_at?: string | null }, now = Date.now()) =>
-  a.status === "cancelled" && !!a.cancelled_at && bangkokToday(Date.parse(a.cancelled_at)) === bangkokToday(now);
+export const canRestore = (a: { status: string; cancelled_at?: string | null; telemed_id?: string | null }, now = Date.now()) =>
+  // นัดออนไลน์: ช่องเวลาของแพทย์ถูกปล่อยแล้ว ต้องทำนัดใหม่
+  !a.telemed_id && a.status === "cancelled" && !!a.cancelled_at && bangkokToday(Date.parse(a.cancelled_at)) === bangkokToday(now);
 
 /** แก้ไข/ยกเลิกได้เฉพาะนัดที่ยังเปิดอยู่ มาแล้ว/ไม่มา/ยกเลิก ดูได้อย่างเดียว */
 export const isEditable = (a: { status: string }) => a.status === "scheduled" || a.status === "confirmed" || a.status === "reschedule_requested";
@@ -561,7 +566,7 @@ export function chooseDelivery(input: {
 // ---------------------------------------------------------------------------
 // ข้อความ
 // ---------------------------------------------------------------------------
-export type MessageKind = "new" | "changed" | "reminder" | "cancelled" | "linked" | "test";
+export type MessageKind = "new" | "changed" | "reminder" | "cancelled" | "linked" | "test" | "join" | "ready";
 export type Lang = "th" | "en";
 
 /** แชทภาษาไทย (หรือไม่รู้ภาษา) ใช้ฉบับไทย ภาษาอื่นทุกภาษาใช้ฉบับอังกฤษเป็นต้นแบบ แล้วแปลเป็นภาษาของลูกค้า (pack) */
@@ -579,6 +584,12 @@ export const EN_PHRASES = {
   "header.cancelled": "❌ Appointment cancelled",
   "header.linked": "✅ You will get appointment reminders here",
   "header.test": "🧪 Test appointment message",
+  "header.join": "🎥 Your online consultation starts soon",
+  "header.ready": "👩‍⚕️ The doctor is ready to see you",
+  "online.note": "Video consultation. No need to come to the clinic",
+  "online.link": "Join here: {url}",
+  "online.time": "Appointment time {clock}",
+  "button.join": "Join the call",
   "header.newFor": "📅 Appointment: {purpose}",
   "header.changedFor": "🔄 Rescheduled: {purpose}",
   "header.reminderFor": "⏰ Tomorrow: {purpose}",
@@ -682,6 +693,8 @@ const HEADER: Record<Lang, Record<MessageKind, string>> = {
     cancelled: "❌ ยกเลิกนัด",
     linked: "✅ รับข้อความเตือนนัดทางแชทนี้แล้ว",
     test: "🧪 ทดสอบข้อความนัด",
+    join: "🎥 ใกล้ถึงเวลาปรึกษาแพทย์ออนไลน์แล้วค่ะ",
+    ready: "👩‍⚕️ แพทย์พร้อมแล้วค่ะ เข้าห้องได้เลย",
   },
   en: {
     new: "📅 Your next appointment",
@@ -690,6 +703,8 @@ const HEADER: Record<Lang, Record<MessageKind, string>> = {
     cancelled: "❌ Appointment cancelled",
     linked: "✅ You will get appointment reminders here",
     test: "🧪 Test appointment message",
+    join: EN_PHRASES["header.join"],
+    ready: EN_PHRASES["header.ready"],
   },
 };
 
@@ -735,7 +750,7 @@ const BUTTON_LABEL: Record<Lang, Record<PostbackAction, string>> = {
 export interface MessageInput {
   kind: MessageKind;
   lang: Lang;
-  appointment: Pick<Appointment, "id" | "patient_name" | "appoint_date" | "time_mode" | "time_start" | "time_end" | "purpose_text" | "instructions">;
+  appointment: Pick<Appointment, "id" | "patient_name" | "appoint_date" | "time_mode" | "time_start" | "time_end" | "purpose_text" | "instructions"> & Pick<Appointment, "join_url">;
   settings: AppointmentSettings;
   clinicName: string;
   /** send_purpose_in_message และแชทไม่ใช่แชทลับ */
@@ -857,7 +872,13 @@ function variables(input: MessageInput): Record<string, string> {
   };
 }
 
-export const hasButtons = (kind: MessageKind) => kind !== "cancelled";
+export const hasButtons = (kind: MessageKind) => kind !== "cancelled" && !roomKind(kind);
+/** ข้อความสั้นเรียกเข้าห้องออนไลน์ (ก่อนถึงเวลา / แพทย์เปิดห้อง) */
+const roomKind = (kind: MessageKind) => kind === "join" || kind === "ready";
+/** ลิงก์เข้าห้องของนัดออนไลน์ ตามภาษาของแชท · นัดที่คลินิกหรือยกเลิกแล้ว = ว่าง */
+const roomUrl = (input: MessageInput) => (input.appointment.join_url && input.kind !== "cancelled" ? joinUrlFor(input.appointment.join_url, input.lang) : "");
+const joinLabel = (input: MessageInput) => (input.lang === "en" ? fx(input, "button.join") : "เข้าห้องปรึกษา").slice(0, 20);
+const onlineNote = (input: MessageInput) => (input.lang === "en" ? fx(input, "online.note") : "ปรึกษาทางวิดีโอคอล ไม่ต้องมาที่คลินิก");
 const cancelledKind = (kind: MessageKind) => kind === "cancelled";
 
 /** ข้อความเต็ม ใช้ส่ง Facebook/Instagram เป็น altText ของ LINE และบันทึกในแชท */
@@ -865,6 +886,12 @@ export function appointmentText(input: MessageInput): string {
   const v = variables(input);
   const forWho = forPatientText(input);
   const header = `${headerText(input)}${forWho ? `\n${forWho}` : ""}`;
+  const url = roomUrl(input);
+  const linkLine = url ? (input.lang === "en" ? fx(input, "online.link", { url }) : `เข้าห้อง: ${url}`) : "";
+  if (roomKind(input.kind)) {
+    const clock = thaiClock(input.appointment.time_start);
+    return [header, input.lang === "en" ? fx(input, "online.time", { clock }) : `เวลานัด ${clock} น.`, linkLine].filter(Boolean).join("\n");
+  }
   if (input.kind === "cancelled") {
     const body = input.lang === "en"
       ? fx(input, "cancelBody", { date: v.date, time: timeShort(input.appointment), clinic: v.clinic, phones: [v.phone, v.mobile].filter(Boolean).join(", ") })
@@ -883,7 +910,7 @@ export function appointmentText(input: MessageInput): string {
   const lines = seriesLines(input);
   const series = lines.length ? `\n${input.lang === "en" ? `${fx(input, "label.series")}:` : "ตารางนัดทั้งชุด:"}\n${lines.join("\n")}` : "";
   const template = input.lang === "en" ? input.pack?.template || input.settings.template_en : input.settings.template_th;
-  return `${header}${position ? ` · ${position}` : ""}${previous ? `\n${previous}` : ""}\n${fillVariables(template, v)}${purpose}${instructions}${series}`;
+  return `${header}${position ? ` · ${position}` : ""}${previous ? `\n${previous}` : ""}\n${fillVariables(template, v)}${purpose}${instructions}${series}${url ? `\n${onlineNote(input)}\n${linkLine}` : ""}`;
 }
 
 type Json = Record<string, unknown>;
@@ -898,6 +925,25 @@ const row = (label: string, value: string, bold = false): Json => ({
 
 /** LINE Flex: วันไทย พ.ศ. เวลา ชื่อคลินิก ที่อยู่ โทร และปุ่มยืนยัน/ขอเลื่อน */
 export function appointmentFlex(input: MessageInput): Json {
+  const url = roomUrl(input);
+  const joinButton = (): Json => ({ type: "button", style: "primary", height: "sm", color: "#0f766e", action: { type: "uri", label: joinLabel(input), uri: url } });
+  if (roomKind(input.kind)) {
+    const clock = thaiClock(input.appointment.time_start);
+    return {
+      type: "flex", altText: appointmentText(input).slice(0, 400),
+      contents: {
+        type: "bubble", size: "kilo",
+        body: {
+          type: "box", layout: "vertical", spacing: "sm", contents: [
+            { type: "text", text: headerText(input), weight: "bold", size: "md", color: "#1f2a44", wrap: true },
+            ...(forPatientText(input) ? [{ type: "text", text: forPatientText(input), size: "sm", color: "#1f2a44", wrap: true }] : []),
+            { type: "text", text: input.lang === "en" ? fx(input, "online.time", { clock }) : `เวลานัด ${clock} น.`, size: "sm", color: "#555b66" },
+          ],
+        },
+        ...(url ? { footer: { type: "box", layout: "vertical", contents: [joinButton()] } } : {}),
+      },
+    };
+  }
   const v = variables(input);
   const th = input.lang === "th";
   const a = input.appointment;
@@ -936,7 +982,7 @@ export function appointmentFlex(input: MessageInput): Json {
       type: "box", layout: "vertical", margin: "md", spacing: "xs",
       contents: [
         { type: "text", text: v.clinic, size: "sm", weight: "bold", wrap: true },
-        ...(input.settings.clinic_address ? [{ type: "text", text: input.settings.clinic_address, size: "xs", color: "#8a8f9c", wrap: true }] : []),
+        ...(url ? [{ type: "text", text: onlineNote(input), size: "xs", color: "#0f766e", wrap: true }] : input.settings.clinic_address ? [{ type: "text", text: input.settings.clinic_address, size: "xs", color: "#8a8f9c", wrap: true }] : []),
         ...([v.phone, v.mobile].some(Boolean) ? [{ type: "text", text: `${th ? "โทร" : fx(input, "label.tel")} ${[v.phone, v.mobile].filter(Boolean).join(", ")}`, size: "xs", color: "#8a8f9c", wrap: true }] : []),
       ],
     },
@@ -947,7 +993,10 @@ export function appointmentFlex(input: MessageInput): Json {
       type: "button", style, height: "sm", ...(style === "primary" ? { color: "#4a63e0" } : {}),
       action: { type: "postback", label: buttonLabel(input, action).slice(0, 20), data: postbackData(action, a.id), displayText: buttonLabel(input, action) },
     });
-    bubble.footer = { type: "box", layout: "horizontal", spacing: "sm", contents: [button("confirm", "primary"), button("reschedule", "secondary")] };
+    // นัดออนไลน์: เข้าห้องเป็นปุ่มหลัก · เลื่อนเองไม่ได้ (ช่องเวลาของแพทย์จองไว้ที่ telemed)
+    bubble.footer = url
+      ? { type: "box", layout: "vertical", spacing: "sm", contents: [joinButton(), button("confirm", "secondary")] }
+      : { type: "box", layout: "horizontal", spacing: "sm", contents: [button("confirm", "primary"), button("reschedule", "secondary")] };
   }
   return { type: "flex", altText: appointmentText(input).slice(0, 400), contents: bubble };
 }
@@ -958,8 +1007,14 @@ export function appointmentFlex(input: MessageInput): Json {
  */
 export function metaAppointmentMessage(kind: "facebook" | "instagram", input: MessageInput): Json {
   const text = appointmentText(input);
-  if (!hasButtons(input.kind)) return { text: [...text].slice(0, 1000).join("") };
+  const url = roomUrl(input);
+  if (!hasButtons(input.kind)) {
+    return url && kind === "facebook"
+      ? { attachment: { type: "template", payload: { template_type: "button", text: [...text].slice(0, 640).join(""), buttons: [{ type: "web_url", title: joinLabel(input), url }] } } }
+      : { text: [...text].slice(0, 1000).join("") };
+  }
   const id = input.appointment.id;
+  const actions: PostbackAction[] = url ? ["confirm"] : ["confirm", "reschedule"];
   // Facebook/Instagram จำกัดชื่อปุ่ม 20 ตัวอักษร (ภาษาที่แปลแล้วอาจยาวกว่า)
   const labels = { confirm: buttonLabel(input, "confirm").slice(0, 20), reschedule: buttonLabel(input, "reschedule").slice(0, 20) };
   if (kind === "facebook") {
@@ -969,14 +1024,14 @@ export function metaAppointmentMessage(kind: "facebook" | "instagram", input: Me
         payload: {
           template_type: "button",
           text: [...text].slice(0, 640).join(""),
-          buttons: (["confirm", "reschedule"] as PostbackAction[]).map((a) => ({ type: "postback", title: labels[a], payload: postbackData(a, id) })),
+          buttons: [...(url ? [{ type: "web_url", title: joinLabel(input), url }] : []), ...actions.map((a) => ({ type: "postback", title: labels[a], payload: postbackData(a, id) }))],
         },
       },
     };
   }
   return {
     text: [...text].slice(0, 900).join(""),
-    quick_replies: (["confirm", "reschedule"] as PostbackAction[]).map((a) => ({ content_type: "text", title: labels[a], payload: postbackData(a, id) })),
+    quick_replies: actions.map((a) => ({ content_type: "text", title: labels[a], payload: postbackData(a, id) })),
   };
 }
 

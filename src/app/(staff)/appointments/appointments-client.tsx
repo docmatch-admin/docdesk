@@ -310,7 +310,7 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
                       <td className="appt-hn">{r.hn ? shortHn(r.hn) : "–"}</td>
                       <td className="appt-hn">{r.phone ? <a href={`tel:${r.phone.replace(/[^\d+]/g, "")}`} onClick={(e) => e.stopPropagation()}>{r.phone}</a> : "–"}</td>
                       <td className="appt-purpose-cell" title={r.purpose_text ?? undefined}>
-                        {r.purpose_text ?? <span className="muted">–</span>}
+                        {r.telemed_id && <span className="chip tiny tele">ออนไลน์</span>} {r.purpose_text ?? <span className="muted">–</span>}
                         {r.series_id && r.series_total && <span className="muted"> · {r.series_label ?? "นัด"} {r.series_seq}/{r.series_total}</span>}
                       </td>
                       <td>

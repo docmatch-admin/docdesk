@@ -10,6 +10,7 @@ import {
 } from "@/lib/appointment-rules";
 import type { ChannelType } from "@/lib/types";
 import { MonthCalendar, type DayCounts } from "./month-calendar";
+import { TelemedPicker, type OnlineChoice } from "./telemed-picker";
 
 export interface AppointmentDraft {
   hn: string;
@@ -50,6 +51,8 @@ export interface SeriesTemplate {
 }
 
 interface FormData {
+  /** เชื่อมเทเลเมดแล้ว: ทำนัดออนไลน์ได้ */
+  telemed?: boolean;
   presets: PurposePreset[];
   purposeHistory: string[];
   providers: ProviderOption[];
@@ -223,7 +226,7 @@ function blockDates(firstAppointment: string, blocks: SeriesBlock[], firstDose: 
  * เลือกวันด้วยตัวเลข วัน/สัปดาห์/เดือน (ทีละช่อง) หรือปฏิทิน ปุ่มเหตุผลนัด ปุ่มช่วงเวลาตามเวลาเปิดคลินิก
  * ทำนัดใหม่เพิ่มนัดถัดไปเป็นชุดได้ (เช่น วัคซีนหลายเข็ม)
  */
-export function AppointmentForm({ initial, hisName, lockHn = false, conversationId, bookingId, appointmentId, seriesFollowing = 0, showPatient = true, compact = false, saveLabel, onSaved, onCancel }: {
+export function AppointmentForm({ initial, hisName, lockHn = false, conversationId, bookingId, appointmentId, seriesFollowing = 0, onlineBooked = false, showPatient = true, compact = false, saveLabel, onSaved, onCancel }: {
   initial: AppointmentDraft;
   /** ชื่อที่ได้จาก iService ถ้าไม่ได้แก้ ระบบใช้เป็นชื่อ HIS ตอนผูกแชท */
   hisName?: string;
@@ -235,6 +238,8 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
   appointmentId?: string;
   /** แก้นัดในชุด: จำนวนนัดถัดไปที่ยังเปิดอยู่ (ถามว่าจะเลื่อนตามไหม) */
   seriesFollowing?: number;
+  /** แก้นัดออนไลน์: เปลี่ยนวันเวลาไม่ได้ */
+  onlineBooked?: boolean;
   showPatient?: boolean;
   compact?: boolean;
   saveLabel?: string;
@@ -265,6 +270,9 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
   const [templateId, setTemplateId] = useState("");
   // วัคซีนที่เลือก (มีหลายสูตร = ให้ติ๊กเลือกสูตรก่อน)
   const [vaccine, setVaccine] = useState("");
+  // นัดออนไลน์: วันเวลามาจากช่องว่างของแพทย์ในเทเลเมด
+  const [online, setOnline] = useState(false);
+  const [room, setRoom] = useState<OnlineChoice | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const today = bangkokToday();
@@ -463,7 +471,7 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
     setFirstDoseDate(d);
     setFirstAgo(offsetForExactDays(daysBetween(d, today)));
   }
-  const outside = form.time_mode === "exact" && !!form.appoint_date && !!form.time_start && !isWithinOpenHours(form.appoint_date, form.time_start, schedule);
+  const outside = !online && !onlineBooked && form.time_mode === "exact" && !!form.appoint_date && !!form.time_start && !isWithinOpenHours(form.appoint_date, form.time_start, schedule);
   const willSend = !!conversationId || !!data?.linked;
   const moved = !creating && (form.appoint_date !== initial.appoint_date || form.time_mode !== initial.time_mode || form.slot_id !== initial.slot_id || form.time_start !== initial.time_start);
 
@@ -471,9 +479,10 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
     e?.preventDefault();
     // เหตุผลนัดบังคับเลือก (ใช้กรอง/สรุปรายงาน และเติมการปฏิบัติตัว) · "อื่นๆ" ต้องพิมพ์เอง
     if (!form.purpose_text.trim()) return setErr(isOther ? "พิมพ์เหตุผลนัด" : "เลือกเหตุผลนัด");
-    if (!form.appoint_date) return setErr("เลือกวันนัด");
-    if (form.time_mode === "slot" && !slots.some((s) => s.slot_id === form.slot_id)) return setErr("วันนี้ไม่มีช่วงเวลาที่เลือก — ระบุเวลา หรือเลื่อนไปวันเปิด");
-    if (form.time_mode === "exact" && !form.time_start) return setErr("ระบุเวลา");
+    if (online && !room) return setErr("เลือกแพทย์ วัน และเวลาปรึกษาออนไลน์");
+    if (!online && !form.appoint_date) return setErr("เลือกวันนัด");
+    if (!online && form.time_mode === "slot" && !slots.some((s) => s.slot_id === form.slot_id)) return setErr("วันนี้ไม่มีช่วงเวลาที่เลือก — ระบุเวลา หรือเลื่อนไปวันเปิด");
+    if (!online && form.time_mode === "exact" && !form.time_start) return setErr("ระบุเวลา");
     if (outside && !outsideOk) return setErr("เวลานี้อยู่นอกเวลาทำการ — ติ๊กยืนยันก่อนบันทึก");
     const missing = blocks.findIndex((_, i) => !dates[i]);
     if (missing >= 0) return setErr(`ใส่จำนวนวัน/สัปดาห์/เดือนของ${blockLabel(blocks[missing], missing)}`);
@@ -488,6 +497,7 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
         body: JSON.stringify({
           ...form,
           purpose_id: form.purpose_id || null,
+          ...(online && room ? { telemed: room } : {}),
           ...(appointmentId ? { shift_following: shiftFollowing } : {
             conversation_id: conversationId, booking_id: bookingId, name_from_his: !!hisNameNow && form.patient_name.trim() === hisNameNow.trim(),
             ...(seriesMode ? {
@@ -543,7 +553,19 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
         <datalist id="appt-purposes">{data?.purposeHistory.map((p) => <option key={p} value={p} />)}</datalist>
       </fieldset>
 
-      {creating && (
+      {creating && data?.telemed && (
+        <fieldset className="appt-field">
+          <legend>รูปแบบ</legend>
+          <div className="tele-mode" role="radiogroup" aria-label="รูปแบบนัด">
+            <button type="button" role="radio" aria-checked={!online} className={`appt-slot-btn ${online ? "" : "on"}`} onClick={() => { setOnline(false); setRoom(null); setErr(""); }}><b>มาคลินิก</b></button>
+            <button type="button" role="radio" aria-checked={online} className={`appt-slot-btn ${online ? "on" : ""}`} disabled={seriesMode}
+              title={seriesMode ? "ชุดฉีดหลายเข็มทำนัดออนไลน์ไม่ได้" : undefined} onClick={() => { setOnline(true); setErr(""); }}><b>ออนไลน์</b></button>
+          </div>
+        </fieldset>
+      )}
+      {online && <TelemedPicker value={room} onChange={(v) => { setRoom(v); setErr(""); }} />}
+
+      {creating && !online && (
         <div className="appt-series-setup">
           {(() => {
             const all = data?.templates ?? [];
@@ -626,7 +648,7 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
         </div>
       )}
 
-      <fieldset className={`appt-field ${seriesMode ? "appt-series-block first" : ""}`}>
+      {!online && !onlineBooked && <fieldset className={`appt-field ${seriesMode ? "appt-series-block first" : ""}`}>
         <legend>{seriesMode ? <input className="series-label" aria-label="ชื่อนัดแรก" value={mainLabel} onChange={(e) => setFirstLabel(e.target.value)} /> : "วันนัด"}</legend>
         <div className="appt-date-row">
           <span className="muted small">นัดอีก</span>
@@ -647,7 +669,8 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
             นอกเวลาทำการ — ยืนยันนัดเวลานี้
           </label>
         )}
-      </fieldset>
+      </fieldset>}
+      {onlineBooked && <div className="appt-link-state">นัดออนไลน์เปลี่ยนเวลาไม่ได้ · ถ้าต้องการเวลาอื่น ให้ยกเลิกแล้วทำนัดใหม่</div>}
 
       {creating && blocks.map((b, i) => (
         <fieldset key={b.key} className="appt-field appt-series-block">
@@ -678,7 +701,7 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
             notice={slotNotice[b.key]} onChange={(p) => { setSlotNotice((n) => ({ ...n, [b.key]: "" })); setBlock(b.key, p); }} />
         </fieldset>
       ))}
-      {creating && (
+      {creating && !online && (
         <button type="button" className="btn ghost small appt-add-next" onClick={() => setBlocks((bs) => {
           const prev = bs.at(-1) ?? form;
           return [...bs, newBlock({ time_mode: prev.time_mode, slot_id: prev.slot_id, time_start: prev.time_start })];
@@ -689,10 +712,10 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
         <label className="span4">การปฏิบัติตัว (ส่งในข้อความนัดและพิมพ์บนใบนัด)
           <textarea rows={2} value={form.instructions} onChange={(e) => { touched.current.instructions = true; set({ instructions: e.target.value }); }} placeholder="เช่น งดน้ำงดอาหาร 8–12 ชม." />
         </label>
-        <div className="span2 appt-field">
+        {!online && !onlineBooked && <div className="span2 appt-field">
           <span className="appt-field-label">ผู้นัด</span>
           <ProviderSelect value={form.provider} options={data?.providers ?? []} onChange={(v) => set({ provider: v })} />
-        </div>
+        </div>}
         <label className="span2">หมายเหตุ (ภายใน/บนใบนัด)
           <input value={form.note} onChange={(e) => set({ note: e.target.value })} autoComplete="off" />
         </label>

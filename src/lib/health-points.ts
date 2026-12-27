@@ -1,5 +1,6 @@
 // แต้มสุขภาพ: เก็บ/คิด/แลก · คนไข้ที่มี HN เท่านั้น (subject = hn:XXXXXXXXX)
 // คิดแต้มจากข้อมูลต้นทางทุกครั้ง แล้วเทียบกับบัญชี (เพิ่มที่ขาด ลบที่ต้นทางหายไป) · กติกาอยู่ใน health-points-rules
+import { isTelemedVn } from "./telemed-rules";
 import { supabaseAdmin } from "./supabase/admin";
 import { bangkokToday } from "./appointment-rules";
 import { hnVariants } from "./patient-link-store";
@@ -72,7 +73,9 @@ async function inputsOf(subject: string, hn: string, today: string, cfg: PointsC
   return {
     today,
     flags,
-    visits: ((visits.data ?? []) as { vn: string; visit_date: string; bps: number | null; bpd: number | null }[]).map((v) => ({ vn: v.vn, date: v.visit_date, sys: v.bps, dia: v.bpd })),
+    visits: ((visits.data ?? []) as { vn: string; visit_date: string; bps: number | null; bpd: number | null }[])
+      // ปรึกษาออนไลน์ไม่ใช่การมาที่คลินิก ไม่ได้แต้มมาตรวจ
+      .filter((v) => !isTelemedVn(v.vn)).map((v) => ({ vn: v.vn, date: v.visit_date, sys: v.bps, dia: v.bpd })),
     labs: values.map((v) => ({ id: v.result_id, date: dateOf.get(v.result_id)!, name: v.name, value: v.value_num == null ? null : Number(v.value_num) })),
     appts: ((appts.data ?? []) as { id: string; appoint_date: string; status: string; purpose_text: string | null; series_label: string | null }[])
       .map((a) => ({ id: a.id, date: a.appoint_date, status: a.status, purpose: a.purpose_text ?? a.series_label ?? "" })),

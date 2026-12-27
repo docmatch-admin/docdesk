@@ -7,7 +7,10 @@ import {
   canRestore, CANCEL_REASON_LABEL, doseGiven, DELIVERY_SKIP_TEXT, type DeliverySkip, defaultSeriesLabel, notifiesOnCancel, shiftFollowing,
   type Appointment, type AppointmentSettings, type AppointmentStatus, type CancelReason, type ClinicSchedule, type ClinicSlot, type Lang, type MessageInput, type MessageKind,
 } from "./appointment-rules";
+import { randomUUID } from "node:crypto";
 import { timeRange } from "./time-format";
+import { bookTelemed, cancelTelemed, TelemedError } from "./telemed-client";
+import { isUuid, TELEMED_PURPOSE, whenOf } from "./telemed-rules";
 import { languagePack } from "./appointment-language";
 import { sendPushToStaff } from "./booking-store";
 import { lineSendMessages } from "./channels/line";
@@ -33,7 +36,7 @@ import type { ChannelType } from "./types";
  */
 export const APPOINTMENT_SENDER_NAME = "ระบบนัด";
 
-export const APPOINTMENT_COLUMNS = "id, hn, patient_name, phone, conversation_id, booking_id, appoint_date, time_mode, slot_id, time_start, time_end, purpose_id, purpose_text, instructions, provider, note, status, link_code, confirm_sent_at, reminder_sent_at, reminder_attempted_at, name_from_his, arrived_time, last_send_error, called_at, called_by, cancel_reason, cancel_reason_code, cancelled_by, cancelled_at, series_id, series_seq, series_label, series_from, series_offset_value, series_offset_unit, series_done, created_by, created_at, updated_at";
+export const APPOINTMENT_COLUMNS = "id, hn, patient_name, phone, conversation_id, booking_id, appoint_date, time_mode, slot_id, time_start, time_end, purpose_id, purpose_text, instructions, provider, note, status, link_code, confirm_sent_at, reminder_sent_at, reminder_attempted_at, name_from_his, arrived_time, last_send_error, called_at, called_by, cancel_reason, cancel_reason_code, cancelled_by, cancelled_at, series_id, series_seq, series_label, series_from, series_offset_value, series_offset_unit, series_done, created_by, created_at, updated_at, telemed_id, join_url";
 
 export const loadAppointmentSettings = async (): Promise<AppointmentSettings> =>
   normalizeAppointmentSettings(await getSetting<unknown>("appointment_settings", {}));
@@ -317,7 +320,7 @@ export async function deliverAppointment(appt: Appointment, kind: MessageKind, o
     return { sent: false, via: failed[0]?.via, error };
   }
   const at = nowIso();
-  const sentField = kind === "reminder" ? { reminder_sent_at: at } : kind === "cancelled" ? {} : { confirm_sent_at: at };
+  const sentField = kind === "reminder" ? { reminder_sent_at: at } : kind === "join" ? { join_reminder_sent_at: at } : kind === "ready" ? { room_open_sent_at: at } : kind === "cancelled" ? {} : { confirm_sent_at: at };
   await db.from("appointments").update({ ...sentField, last_send_error: null, updated_at: at }).eq("id", appt.id);
   for (const s of sent) {
     await logAppointmentEvent(appt.id, "sent", actor, { staffId: opts.staffId, channel: s.via, detail: { kind, ...(opts.series ? { series: opts.series.length } : {}), ...(multi ? { conversation_id: s.id } : {}) } });
@@ -490,6 +493,8 @@ export interface AppointmentInput {
   series_done?: unknown;
   /** แก้วันนัดในชุด: เลื่อนนัดถัดไปตามด้วย */
   shift_following?: unknown;
+  /** นัดปรึกษาออนไลน์ { doctor_id, doctor_name, scheduled_at }: วันเวลามาจากช่องว่างของแพทย์ใน telemed */
+  telemed?: unknown;
 }
 
 export class AppointmentError extends Error {
@@ -520,6 +525,17 @@ export async function loadClinicSchedule(from?: string, to?: string): Promise<Cl
   for (const c of (closures ?? []) as { closed_on: string; reason: string | null }[]) out.closures[c.closed_on] = c.reason ?? "";
   return out;
 }
+
+/** ช่องเวลาที่เลือกจาก telemed (ตรวจจริงอีกครั้งที่ telemed ตอนจอง) */
+function telemedInput(v: unknown): { doctor_id: string; doctor_name: string; scheduled_at: string } | null {
+  if (!v) return null;
+  const o = v as Record<string, unknown>;
+  if (!isUuid(o.doctor_id) || typeof o.scheduled_at !== "string" || Number.isNaN(Date.parse(o.scheduled_at))) throw new AppointmentError("เลือกแพทย์และเวลาปรึกษาออนไลน์");
+  return { doctor_id: o.doctor_id, doctor_name: clip(o.doctor_name, 120), scheduled_at: new Date(o.scheduled_at).toISOString() };
+}
+const telemedFailure = (e: unknown): never => {
+  throw e instanceof TelemedError ? new AppointmentError(e.message, e.status) : e;
+};
 
 async function resolveFields(b: AppointmentInput, today: string) {
   const patient_name = clip(b.patient_name, 200);
@@ -575,13 +591,13 @@ async function touchProvider(name: unknown) {
   if (error) console.error("touch provider failed", error.code);
 }
 
-async function loadAppointment(id: string): Promise<Appointment | null> {
+export async function loadAppointment(id: string): Promise<Appointment | null> {
   const { data } = await supabaseAdmin().from("appointments").select(APPOINTMENT_COLUMNS).eq("id", id).maybeSingle();
   return (data as unknown as Appointment | null) ?? null;
 }
 
 /** รหัสสุ่มซ้ำได้ยากมาก แต่ unique index กันไว้ ชนแล้วสุ่มใหม่ */
-async function insertWithCode(row: Record<string, unknown>): Promise<Appointment> {
+export async function insertWithCode(row: Record<string, unknown>): Promise<Appointment> {
   const db = supabaseAdmin();
   for (let i = 0; i < 5; i++) {
     const { data, error } = await db.from("appointments").insert({ ...row, link_code: generateLinkCode() }).select(APPOINTMENT_COLUMNS).single();
@@ -601,7 +617,9 @@ async function insertWithCode(row: Record<string, unknown>): Promise<Appointment
 /** canLink = ผู้ทำนัดเปิดแชทได้ (แอดมินและเจ้าหน้าที่ ไม่รวมห้องยา) ทำนัดจากแชทพร้อม HN ถือเป็นการยืนยันการจับคู่ */
 export async function createAppointment(b: AppointmentInput, staffId: string, opts: { canLink?: boolean } = {}, now = Date.now()): Promise<{ appointment: Appointment; delivery: DeliveryResult }> {
   const db = supabaseAdmin();
-  const fields = await resolveFields(b, bangkokToday(now));
+  const online = telemedInput(b.telemed);
+  if (online && (Array.isArray(b.series_items) && b.series_items.length || b.series_start_seq || Array.isArray(b.series_done) && b.series_done.length)) throw new AppointmentError("นัดออนไลน์ทำเป็นชุดไม่ได้");
+  const fields = await resolveFields(online ? { ...b, ...whenOf(online.scheduled_at), time_mode: "exact", provider: online.doctor_name, purpose_text: b.purpose_text || TELEMED_PURPOSE } : b, bangkokToday(now));
   const fromChat = clip(b.conversation_id, 64) || null;
   const bookingId = clip(b.booking_id, 64) || null;
 
@@ -643,9 +661,19 @@ export async function createAppointment(b: AppointmentInput, staffId: string, op
   }
 
   const common = { name_from_his: b.name_from_his === true, source: "docdesk", conversation_id: conversationId, status: "scheduled", created_by: staffId, updated_at: nowIso() };
+  // นัดออนไลน์: จองช่องเวลาของแพทย์ที่ telemed ก่อน (เวลาชน = ไม่บันทึกนัด) · บันทึกไม่สำเร็จ = คืนช่องเวลา
+  const id = randomUUID();
+  const room = online ? await bookTelemed({
+    doctor_id: online.doctor_id, scheduled_at: online.scheduled_at, symptoms: fields.purpose_text, docdesk_appointment_id: id, docdesk_conversation_id: conversationId,
+    patient: { name: fields.patient_name, phone: fields.phone, hn: fields.hn },
+  }).catch(telemedFailure) : null;
   const appointment = await insertWithCode({
     ...fields, ...common, booking_id: bookingId,
+    ...(room ? { id, telemed_id: room.telemed_id, join_url: room.join_url } : {}),
     ...(seriesId ? { series_id: seriesId, series_seq: startSeq, series_label: clip(b.series_label, 50) || defaultSeriesLabel(startSeq) } : {}),
+  }).catch(async (e) => {
+    if (room) await cancelTelemed(room.telemed_id, "บันทึกนัดไม่สำเร็จ").catch(() => console.error("telemed release failed"));
+    throw e;
   });
   // เข็มที่ฉีดแล้ว: รายการในชุด ไม่ใช่นัด
   for (const d of done) {
@@ -655,7 +683,7 @@ export async function createAppointment(b: AppointmentInput, staffId: string, op
     });
     await logAppointmentEvent(row.id, "dose_recorded", "staff", { staffId, detail: { series_seq: d.seq, date: d.date } });
   }
-  await logAppointmentEvent(appointment.id, "created", "staff", { staffId, detail: { from: fromChat ? "chat" : "appointments", booking_id: bookingId, ...(seriesId ? { series: followers.length + 1 } : {}) } });
+  await logAppointmentEvent(appointment.id, "created", "staff", { staffId, detail: { from: fromChat ? "chat" : "appointments", ...(room ? { online: true } : {}), booking_id: bookingId, ...(seriesId ? { series: followers.length + 1 } : {}) } });
   const followerIds: string[] = [];
   for (const f of followers) {
     const row = await insertWithCode({ ...f, ...common, series_id: seriesId });
@@ -708,6 +736,8 @@ export async function updateAppointment(id: string, b: AppointmentInput, staffId
   const when = (a: { appoint_date: string; time_mode: string; time_start: string; time_end: string | null }) =>
     `${a.appoint_date} ${a.time_mode} ${a.time_start.slice(0, 5)}-${a.time_end?.slice(0, 5) ?? ""}`;
   const moved = when(fields) !== when(current);
+  // ช่องเวลาของแพทย์จองไว้ที่ telemed: เปลี่ยนวันเวลาที่นี่ไม่ได้
+  if (moved && current.telemed_id) throw new AppointmentError("นัดออนไลน์เปลี่ยนเวลาไม่ได้ ให้ยกเลิกแล้วทำนัดใหม่", 409);
   if (missed && !moved) throw new AppointmentError("นัดที่ไม่มา แก้ไม่ได้ นอกจากเลื่อนวัน", 409);
   const patch: Record<string, unknown> = { ...fields, updated_at: nowIso() };
   // แก้ชื่อเองแล้ว ไม่ใช่ชื่อจาก iService
@@ -809,6 +839,8 @@ export async function cancelAppointment(id: string, staffId: string, reason: { c
   if (!OPEN_STATUSES.includes(current.status)) throw new AppointmentError("นัดนี้มาแล้ว ไม่มา หรือยกเลิกแล้ว", 409);
   const at = nowIso();
   const label = code === "other" ? text : CANCEL_REASON_LABEL[code];
+  // นัดออนไลน์: คืนช่องเวลาของแพทย์ก่อน ติดต่อไม่ได้ = ยังไม่ยกเลิก (กันสองระบบไม่ตรงกัน)
+  if (current.telemed_id) await cancelTelemed(current.telemed_id, label).catch(telemedFailure);
   const { data } = await supabaseAdmin().from("appointments").update({
     status: "cancelled", cancel_reason_code: code, cancel_reason: label, cancelled_by: staffId, cancelled_at: at, updated_at: at,
   }).eq("id", id).eq("status", current.status).select("id");
@@ -914,6 +946,14 @@ export async function handleAppointmentPostback(ref: InboundRef, payload: string
     await logAppointmentEvent(appt.id, "confirmed", "customer", { channel: info.channelType, detail: who });
     await replyText(info, "confirmed", ref.replyToken);
     return "confirmed";
+  }
+
+  // นัดออนไลน์เลื่อนเองไม่ได้: รับเรื่องไว้ เจ้าหน้าที่ยกเลิกแล้วทำนัดใหม่ให้
+  if (appt.telemed_id) {
+    await db.from("appointments").update({ status: "reschedule_requested", called_at: null, called_by: null, updated_at: nowIso() }).eq("id", appt.id);
+    await logAppointmentEvent(appt.id, "reschedule_requested", "customer", { channel: info.channelType, detail: who });
+    await replyText(info, "reschedule", ref.replyToken);
+    return "reschedule";
   }
 
   if (choice) {

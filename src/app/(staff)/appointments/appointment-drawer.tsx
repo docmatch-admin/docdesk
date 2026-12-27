@@ -24,7 +24,7 @@ const EVENT_LABEL: Record<string, string> = {
   attended: "มาตามนัด", wrong_date: "มาผิดนัด (สถานะเดิม เลิกใช้แล้ว)", wrong_date_reverted: "เอาสถานะมาผิดนัดออก", repeat_handled: "จัดการนัดครั้งต่อไปแล้ว", no_show: "ไม่มาตามนัด", reminder_skipped: "ข้ามการเตือน", hn_match_suggested: "เสนอจับคู่ HN",
   hn_match_accepted: "ยืนยันจับคู่ HN", unlinked: "ยกเลิกการผูกแชท",
 };
-const KIND_LABEL: Record<string, string> = { new: "นัดใหม่", changed: "เปลี่ยนนัด", reminder: "เตือนก่อนวันนัด", cancelled: "แจ้งยกเลิก", linked: "ผูกแชท" };
+const KIND_LABEL: Record<string, string> = { new: "นัดใหม่", changed: "เปลี่ยนนัด", reminder: "เตือนก่อนวันนัด", cancelled: "แจ้งยกเลิก", linked: "ผูกแชท", join: "ลิงก์เข้าห้องก่อนถึงเวลา", ready: "แพทย์เปิดห้องแล้ว" };
 /** รหัสเหตุผลการส่งไม่ได้ในประวัติ */
 const REASON_LABEL: Record<string, string> = {
   no_chat: "ยังไม่มีแชท", outside_24h: "เกิน 24 ชม. (Facebook/Instagram)", web: "แชทหน้าเว็บ", archived: "แชทนำเข้า", unsupported: "ช่องทางไม่รองรับ",
@@ -164,6 +164,7 @@ export function AppointmentDrawer({ id, canOpenChat, isAdmin = false, initialMod
               <div className={`drawer-when ${a.status === "cancelled" ? "struck" : ""}`}>{thaiFullDate(a.appoint_date)}</div>
               <div className="muted">{timePhrase(a)}</div>
               <div className="drawer-chips">
+                {a.telemed_id && <span className="chip tele">ออนไลน์</span>}
                 <span className={`chip appt-status-${a.status}`}>{statusText(a)}</span>
                 {state !== "closed" && <span className="chip">{DELIVERY_LABEL[state]}</span>}
                 {a.called_at && <span className="chip">โทรแล้ว</span>}
@@ -190,7 +191,7 @@ export function AppointmentDrawer({ id, canOpenChat, isAdmin = false, initialMod
                   }} />
               </>
             ) : mode === "edit" ? (
-              <AppointmentForm compact showPatient={false} initial={draftOf(a)} appointmentId={a.id} seriesFollowing={following}
+              <AppointmentForm compact showPatient={false} initial={draftOf(a)} appointmentId={a.id} onlineBooked={!!a.telemed_id} seriesFollowing={following}
                 onCancel={() => setMode("view")}
                 onSaved={async (r) => {
                   setMode("view");
@@ -231,6 +232,7 @@ export function AppointmentDrawer({ id, canOpenChat, isAdmin = false, initialMod
                   {a.provider && <><dt>ผู้นัด</dt><dd>{a.provider}</dd></>}
                   <dt>หมายเหตุ</dt><dd>{a.note || "–"}</dd>
                   <dt>เบอร์</dt><dd>{a.phone ? <a href={`tel:${a.phone.replace(/[^\d+]/g, "")}`}>{a.phone}</a> : "–"}</dd>
+                  {editable && a.join_url && <><dt>ห้องปรึกษา</dt><dd><button type="button" className="link-btn" onClick={() => navigator.clipboard.writeText(a.join_url!).then(() => onChanged("คัดลอกลิงก์แล้ว ส่งให้คนไข้เท่านั้น"), () => setErr("คัดลอกไม่สำเร็จ"))}>คัดลอกลิงก์ของคนไข้</button></dd></>}
                   <dt>รหัสใบนัด</dt><dd><code>#{a.link_code}</code></dd>
                   {a.status === "cancelled" && <><dt>เหตุผลยกเลิก</dt><dd>{a.cancel_reason || "–"}{a.cancelled_at ? ` · ${timeTh(a.cancelled_at)}` : ""}</dd></>}
                   {a.last_send_error && <><dt>ส่งไม่ได้</dt><dd className="error">{a.last_send_error}</dd></>}
@@ -239,9 +241,9 @@ export function AppointmentDrawer({ id, canOpenChat, isAdmin = false, initialMod
                   {editable && <button type="button" className="btn primary" onClick={() => { setErr(""); setMode("edit"); }}>แก้ไข</button>}
                   {a.status === "attended" && a.hn && !a.series_id && <button type="button" className="btn outline" onClick={startRepeat}>นัดซ้ำ</button>}
                   {editable && <button type="button" className="btn outline danger" onClick={() => { setErr(""); setMode("cancel"); }}>ยกเลิกนัด</button>}
-                  {a.status === "no_show" && <MissedReschedule id={a.id} name={a.patient_name} today={bangkokToday()} className="btn outline" onDone={(_id, m) => onChanged(m)} />}
+                  {a.status === "no_show" && !a.telemed_id && <MissedReschedule id={a.id} name={a.patient_name} today={bangkokToday()} className="btn outline" onDone={(_id, m) => onChanged(m)} />}
                   {canRestore(a) && <button type="button" className="btn outline" disabled={busy} onClick={restore}>กู้คืนนัด</button>}
-                  {a.status !== "cancelled" && <Link className="btn ghost" href={`/appointments/${a.id}/print?reprint=1`}>พิมพ์ใบนัดซ้ำ</Link>}
+                  {a.status !== "cancelled" && !a.telemed_id && <Link className="btn ghost" href={`/appointments/${a.id}/print?reprint=1`}>พิมพ์ใบนัดซ้ำ</Link>}
                   {canOpenChat && a.conversation_id && <Link className="btn ghost" href={`/inbox?c=${a.conversation_id}`}>ไปที่แชท</Link>}
                 </div>
                 {!editable && a.status !== "cancelled" && <p className="muted small">นัดนี้{STATUS_LABEL[a.status]}แล้ว{a.status === "no_show" ? " เลื่อนวันได้ นอกนั้นดูได้อย่างเดียว" : " ดูได้อย่างเดียว"}</p>}
