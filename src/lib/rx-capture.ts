@@ -114,23 +114,34 @@ export async function captureRx(deviceId: string, body: unknown, now = Date.now(
 // ---------------------------------------------------------------------------
 export interface RxLineRef { vn: string; icode: string; drug_name: string; unit?: string | null }
 /** key = `${vn}|${icode}` → วิธีใช้ที่หมอสั่ง */
-export async function rxUsageFor(lines: RxLineRef[]): Promise<Map<string, string>> {
+type RxVisit = { vn: string; hn: string; visit_date: string; visit_time: string | null };
+export async function rxUsageFor(lines: RxLineRef[], known?: RxVisit[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const vns = [...new Set(lines.map((l) => l.vn))];
   if (!vns.length) return out;
-  const { data: vs } = await db().from("his_visit_cache").select("vn, hn, visit_date, visit_time").in("vn", vns);
-  const visits = ((vs ?? []) as { vn: string; hn: string; visit_date: string; visit_time: string | null }[])
+  // ผู้เรียกมี visit อยู่แล้ว = ไม่ต้องอ่านซ้ำ
+  const vs = known ?? (await db().from("his_visit_cache").select("vn, hn, visit_date, visit_time").in("vn", vns)).data;
+  const visits = ((vs ?? []) as RxVisit[])
     .map((v) => ({ ...v, hn: normalizeHn(v.hn) })).filter((v): v is typeof v & { hn: string } => !!v.hn);
   if (!visits.length) return out;
-  const { data: rx } = await db().from("his_rx_usage").select("hn, visit_date, visit_time, drug_key, usage_text")
-    .in("hn", [...new Set(visits.map((v) => v.hn))]).in("visit_date", [...new Set(visits.map((v) => v.visit_date))]);
-  const rows = (rx ?? []) as { hn: string; visit_date: string; visit_time: string | null; drug_key: string; usage_text: string }[];
+  type RxRow = { hn: string; visit_date: string; visit_time: string | null; drug_key: string; usage_text: string };
+  const hns = [...new Set(visits.map((v) => v.hn))], days = [...new Set(visits.map((v) => v.visit_date))].sort();
+  const rows: RxRow[] = [];
+  for (let a = 0; ; a += 1000) {
+    let q = db().from("his_rx_usage").select("hn, visit_date, visit_time, drug_key, usage_text").gte("visit_date", days[0]).lte("visit_date", days[days.length - 1]);
+    if (hns.length <= 100) q = q.in("hn", hns);
+    const { data } = await q.order("visit_date").order("hn").order("drug_key").range(a, a + 999);
+    rows.push(...((data ?? []) as RxRow[]));
+    if ((data ?? []).length < 1000) break;
+  }
   if (!rows.length) return out;
+  const byDay = new Map<string, RxRow[]>();
+  for (const r of rows) { const k = `${r.hn}|${r.visit_date}`; (byDay.get(k) ?? byDay.set(k, []).get(k)!).push(r); }
   const byVn = new Map(visits.map((v) => [v.vn, v]));
   for (const l of lines) {
     const v = byVn.get(l.vn);
     if (!v) continue;
-    const same = rows.filter((r) => r.hn === v.hn && r.visit_date === v.visit_date && sameDrug(r.drug_key, l.drug_name, l.unit));
+    const same = (byDay.get(`${v.hn}|${v.visit_date}`) ?? []).filter((r) => sameDrug(r.drug_key, l.drug_name, l.unit));
     // วันเดียวกันมาหลาย visit: เลือกที่เวลาตรงกัน
     const hit = same.find((r) => r.visit_time && v.visit_time && v.visit_time.slice(0, 5) === r.visit_time) ?? (same.length === 1 || !same.some((r) => r.visit_time) ? same[0] : same.find((r) => !r.visit_time));
     if (hit) out.set(`${l.vn}|${l.icode}`, hit.usage_text);
@@ -139,8 +150,8 @@ export async function rxUsageFor(lines: RxLineRef[]): Promise<Map<string, string
 }
 
 /** เติม usage_text ของแถว his_visit_drug_cache จากที่หมอสั่ง (ว่างอยู่ = iService ไม่ส่งมา) */
-export async function withRxUsage<T extends { vn: string; icode: string; drug_name: string; unit: string | null; usage_text: string | null }>(rows: T[]): Promise<(T & { from_rx?: boolean })[]> {
-  const rx = await rxUsageFor(rows).catch(() => new Map<string, string>());
+export async function withRxUsage<T extends { vn: string; icode: string; drug_name: string; unit: string | null; usage_text: string | null }>(rows: T[], visits?: RxVisit[]): Promise<(T & { from_rx?: boolean })[]> {
+  const rx = await rxUsageFor(rows, visits).catch(() => new Map<string, string>());
   // ที่หมอสั่งใน EHP มาก่อน · from_rx = ได้จากหมอจริง (ระบบลงสมุดให้เองได้)
   return rx.size ? rows.map((r) => { const u = rx.get(`${r.vn}|${r.icode}`); return u ? { ...r, usage_text: u, from_rx: true } : r; }) : rows;
 }

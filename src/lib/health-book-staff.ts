@@ -188,17 +188,20 @@ export interface VisitDrugLine { icode: string; name: string; qty: number | null
 
 /** ดึงทุกแถว: แบ่งรายการ id เป็นชุด (URL ไม่ยาวเกิน) และอ่านทีละ 1000 แถว (เพดานของฐานข้อมูล) */
 async function allRows<T>(ids: string[], q: (part: string[], from: number, to: number) => PromiseLike<{ data: unknown }>): Promise<T[]> {
-  const out: T[] = [];
-  for (let i = 0; i < ids.length; i += 150) {
-    const part = ids.slice(i, i + 150);
+  const parts: string[][] = [];
+  for (let i = 0; i < ids.length; i += 150) parts.push(ids.slice(i, i + 150));
+  // ขอทุกชุดพร้อมกัน ผลเรียงตามชุดเดิม
+  const got = await Promise.all(parts.map(async (part) => {
+    const out: T[] = [];
     for (let a = 0; ; a += 1000) {
       const { data } = await q(part, a, a + 999);
       const rows = (data ?? []) as T[];
       out.push(...rows);
       if (rows.length < 1000) break;
     }
-  }
-  return out;
+    return out;
+  }));
+  return got.flat();
 }
 
 /** visit ของ HN ที่ผูกแชท LINE ในช่วงวัน (เริ่มจาก HN ที่ผูก ไม่ดึง visit ทั้งคลินิก) */
@@ -214,13 +217,13 @@ async function visitsBetween(from: string, to: string): Promise<(VisitDbRow & { 
   return rows.flatMap((v) => { const hn = normalizeHn(v.hn); if (!hn || seen.has(v.vn)) return []; seen.add(v.vn); return [{ ...v, line: linked.has(hn) }]; });
 }
 
-async function drugLines(vns: string[], codes: VaccineCode[]): Promise<Map<string, VisitDrugLine[]>> {
+async function drugLines(vns: string[], codes: VaccineCode[], visits?: VisitDbRow[]): Promise<Map<string, VisitDrugLine[]>> {
   const out = new Map<string, VisitDrugLine[]>();
   if (!vns.length) return out;
   const data = await allRows<{ vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }>(vns, (part, a, b) =>
     db().from("his_visit_drug_cache").select("vn, icode, drug_name, qty, unit, usage_text").in("vn", part).order("drug_name").order("vn").order("icode").range(a, b));
   // วิธีใช้ที่หมอสั่งใน EHP CiS (iService ไม่ส่งมา)
-  for (const d of await withRxUsage(data) as { vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null; from_rx?: boolean }[]) {
+  for (const d of await withRxUsage(data, visits) as { vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null; from_rx?: boolean }[]) {
     const list = out.get(d.vn) ?? [];
     list.push({ icode: d.icode, name: normalizeDrugName(d.drug_name), qty: d.qty == null ? null : Number(d.qty), unit: cleanHisText(d.unit) || null, usage: d.usage_text, rx: !!d.from_rx, vaccine: isVaccineLine(d.icode, d.drug_name, codes), recorded: false, ...(isVaccineLine(d.icode, d.drug_name, codes) ? { vaxName: vaccineNameFor(d.icode, normalizeDrugName(d.drug_name), codes) } : {}) });
     out.set(d.vn, list);
@@ -228,16 +231,23 @@ async function drugLines(vns: string[], codes: VaccineCode[]): Promise<Map<strin
   return out;
 }
 
+/** visit + ยาของช่วงวัน อ่านครั้งเดียวใช้ทั้งรายการยาและรายการวัคซีน */
+interface RangeData { visits: (VisitDbRow & { line: boolean })[]; lines: Map<string, VisitDrugLine[]> }
+async function rangeData(from: string, to: string, codes: VaccineCode[]): Promise<RangeData> {
+  const visits = await visitsBetween(from, to);
+  return { visits, lines: await drugLines(visits.map((v) => v.vn), codes, visits) };
+}
+
 async function reviewsOf(vns: string[]): Promise<Map<string, VisitReview>> {
   const out = new Map<string, VisitReview>();
   if (!vns.length) return out;
-  const [{ data }, { data: pdata }] = await Promise.all([
-    db().from("hb_visit_reviews").select("vn, status, med_count").in("vn", vns),
-    db().from("hb_label_prints").select("vn").in("vn", vns),
+  const [data, pdata] = await Promise.all([
+    allRows<{ vn: string; status: "recorded" | "none"; med_count: number }>(vns, (part, a, b) => db().from("hb_visit_reviews").select("vn, status, med_count").in("vn", part).order("vn").range(a, b)),
+    allRows<{ vn: string | null }>(vns, (part, a, b) => db().from("hb_label_prints").select("vn").in("vn", part).order("id").range(a, b)),
   ]);
   const prints = new Map<string, number>();
-  for (const p of (pdata ?? []) as { vn: string | null }[]) if (p.vn) prints.set(p.vn, (prints.get(p.vn) ?? 0) + 1);
-  for (const r of (data ?? []) as { vn: string; status: "recorded" | "none"; med_count: number }[]) out.set(r.vn, { status: r.status, count: r.med_count, printed: prints.get(r.vn) ?? 0 });
+  for (const p of pdata) if (p.vn) prints.set(p.vn, (prints.get(p.vn) ?? 0) + 1);
+  for (const r of data) out.set(r.vn, { status: r.status, count: r.med_count, printed: prints.get(r.vn) ?? 0 });
   return out;
 }
 
@@ -271,19 +281,32 @@ async function openAsks(): Promise<Map<string, number>> {
 }
 
 /** visit ที่มียา (HN ผูก LINE) ในช่วงวัน + visit ที่คนไข้ขอ (นอกช่วงก็ขึ้น) · ยังไม่บันทึก/มีคำขอ ขึ้นก่อน */
-async function visitsOnDay(day: string, codes: VaccineCode[], to = day, withAsks = false, today = bangkokToday()): Promise<WaitRow[]> {
-  const asks = withAsks ? await openAsks() : new Map<string, number>();
-  const mine = await visitsBetween(day, to);
+async function visitsOnDay(day: string, codes: VaccineCode[], to = day, withAsks = false, today = bangkokToday(), base?: Promise<RangeData>): Promise<WaitRow[]> {
+  const [asks, range] = await Promise.all([withAsks ? openAsks() : new Map<string, number>(), base ?? rangeData(day, to, codes)]);
+  const mine = [...range.visits];
+  let lines = range.lines;
   const have = new Set(mine.map((v) => v.vn));
   const extra = [...asks.keys()].filter((vn) => !have.has(vn));
   if (extra.length) {
     const { data } = await db().from("his_visit_cache").select("vn, hn, patient_name, visit_date, visit_time, doctor_name").in("vn", extra);
-    mine.push(...((data ?? []) as VisitDbRow[]).map((v) => ({ ...v, line: true })));
+    const more = (data ?? []) as VisitDbRow[];
+    mine.push(...more.map((v) => ({ ...v, line: true })));
+    lines = new Map([...lines, ...await drugLines(more.map((v) => v.vn), codes, more)]);
   }
   if (!mine.length) return [];
-  const [lines, firstReviews, stale] = await Promise.all([drugLines(mine.map((v) => v.vn), codes), reviewsOf(mine.map((v) => v.vn)), staleDays()]);
+  const [firstReviews, stale] = await Promise.all([reviewsOf(mine.map((v) => v.vn)), staleDays()]);
   // ได้วิธีใช้จากหมอแล้ว แต่ยังไม่ได้ลงสมุด: ลงให้เองเลย (หน้ารายการรีเฟรชทุก 30 วินาที)
-  const rxHns = [...new Set(mine.filter((v) => !firstReviews.get(v.vn) && medLines(lines.get(v.vn)).some((l) => l.rx)).map((v) => normalizeHn(v.hn)!))];
+  // เฉพาะ visit ในช่วงที่ลงให้เอง และมียาที่ยังไม่ได้ลงจริง (ปกติลงตั้งแต่ตอนส่วนขยายส่งมาแล้ว) ไม่ทำซ้ำทุกรอบรีเฟรช
+  const rxVisits = mine.filter((v) => v.visit_date >= addDays(today, -(AUTO_DAYS - 1)) && !firstReviews.get(v.vn) && medLines(lines.get(v.vn)).some((l) => l.rx));
+  const inBook = new Set<string>(), active = new Set<string>();
+  if (rxVisits.length) {
+    const { data } = await db().from("hb_meds").select("vn, icode, active").in("vn", rxVisits.map((v) => v.vn)).eq("source", "clinic");
+    for (const m of (data ?? []) as { vn: string; icode: string | null; active: boolean }[]) { inBook.add(`${m.vn}|${m.icode}`); if (m.active) active.add(`${m.vn}|${m.icode}`); }
+  }
+  const rxHns = [...new Set(rxVisits.filter((v) => {
+    const ls = medLines(lines.get(v.vn)), key = (l: VisitDrugLine) => `${v.vn}|${l.icode}`;
+    return ls.some((l) => l.rx && !inBook.has(key(l))) || ls.every((l) => active.has(key(l)));
+  }).map((v) => normalizeHn(v.hn)!))];
   const changed = rxHns.length ? (await Promise.all(rxHns.map((hn) => autoRecordVisits(hn).catch(() => 0)))).some((n) => n > 0) : false;
   const reviews = changed ? await reviewsOf(mine.map((v) => v.vn)) : firstReviews;
   // ยาหมดแล้ว/เก่าเกิน: คำนวณเฉพาะ visit ที่ยังไม่บันทึก
@@ -301,10 +324,10 @@ const medPending = (r: WaitRow) => (!r.review && !r.skip) || r.asked > 0;
 
 export interface VaxWaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; line: boolean; vaccines: string[]; review: VaxReview }
 /** visit ของวันนั้นที่มีวัคซีนในใบสั่งยา (ทุกคน เหมือนหน้ายา) · ยังไม่บันทึกขึ้นก่อน */
-async function vaxVisitsOnDay(day: string, codes: VaccineCode[], to = day): Promise<VaxWaitRow[]> {
-  const mine = await visitsBetween(day, to);
+async function vaxVisitsOnDay(day: string, codes: VaccineCode[], to = day, base?: Promise<RangeData>): Promise<VaxWaitRow[]> {
+  const { visits: mine, lines } = await (base ?? rangeData(day, to, codes));
   if (!mine.length) return [];
-  const [lines, reviews] = await Promise.all([drugLines(mine.map((v) => v.vn), codes), vaxReviewsOf(mine.map((v) => v.vn))]);
+  const reviews = await vaxReviewsOf(mine.filter((v) => vaxLines(lines.get(v.vn)).length).map((v) => v.vn));
   // มีนัดชุดวัคซีนที่บันทึกว่าฉีดแล้ววันนั้น = บันทึกแล้วจากระบบนัด ไม่ต้องบันทึกซ้ำ
   const withVax = mine.filter((v) => vaxLines(lines.get(v.vn)).length);
   const given = withVax.length ? await givenDoseDays([...new Set(withVax.map((v) => normalizeHn(v.hn)!))]).catch(() => new Map<string, Set<string>>()) : new Map<string, Set<string>>();
@@ -334,9 +357,10 @@ export interface HbSummary { waitMeds: number; waitVax: number; users: number; r
 /** การ์ดบนหน้า: งานที่ยังรอบันทึกในช่วง HB_WAIT_DAYS วัน · คนที่ใช้สมุด */
 async function summary(today: string, codes: VaccineCode[], medRows?: WaitRow[], vaxRows?: VaxWaitRow[]): Promise<HbSummary> {
   const from = addDays(today, -(HB_WAIT_DAYS - 1));
+  const base = medRows && vaxRows ? undefined : rangeData(from, today, codes);
   const [rows, vax, users, rxQuiet] = await Promise.all([
-    medRows ? Promise.resolve(medRows) : visitsOnDay(from, codes, today, true, today),
-    vaxRows ? Promise.resolve(vaxRows) : vaxVisitsOnDay(from, codes, today),
+    medRows ? Promise.resolve(medRows) : visitsOnDay(from, codes, today, true, today, base),
+    vaxRows ? Promise.resolve(vaxRows) : vaxVisitsOnDay(from, codes, today, base),
     bookUserIds(),
     rxQuietToday(),
   ]);
@@ -353,7 +377,13 @@ export async function hisFetchedAt(today = bangkokToday()): Promise<string | nul
 }
 
 /** ดึง visit + ยาของวันนี้จาก iService ทันที (ไม่ต้องรอรอบ 5 นาที) · ดึงไปไม่ถึง 20 วินาทีที่แล้วไม่ดึงซ้ำ */
-export async function refreshTodayFromHis(now = Date.now()): Promise<{ fetchedAt: string | null; skipped?: boolean }> {
+let refreshing: Promise<{ fetchedAt: string | null; skipped?: boolean }> | null = null;
+export function refreshTodayFromHis(now = Date.now()): Promise<{ fetchedAt: string | null; skipped?: boolean }> {
+  // หลายเครื่องกดพร้อมกัน: รอผลรอบเดียวกัน ไม่ดึงซ้อน
+  refreshing ??= pullToday(now).finally(() => { refreshing = null; });
+  return refreshing;
+}
+async function pullToday(now: number): Promise<{ fetchedAt: string | null; skipped?: boolean }> {
   const today = bangkokToday(now);
   const last = await hisFetchedAt(today);
   if (last && now - Date.parse(last) < 20_000) return { fetchedAt: last, skipped: true };
@@ -371,7 +401,8 @@ export async function refreshTodayFromHis(now = Date.now()): Promise<{ fetchedAt
 
 export async function hbWaitCount(now = Date.now()) {
   const day = bangkokToday(now), codes = await vaccineCodes();
-  const [m, v] = await Promise.all([visitsOnDay(day, codes, day, true, day), vaxVisitsOnDay(day, codes)]);
+  const base = rangeData(day, day, codes);
+  const [m, v] = await Promise.all([visitsOnDay(day, codes, day, true, day, base), vaxVisitsOnDay(day, codes, day, base)]);
   return m.filter(medPending).length + v.filter((r) => !r.review).length;
 }
 
@@ -390,7 +421,8 @@ export async function listBook(o: { tab: HbStaffTab; date?: string | null; q?: s
     const to = day ?? today;
     const sort = parseHbSort(o.sort, o.tab);
     const dir = o.dir === "asc" || o.dir === "desc" ? o.dir : HB_SORT_DEFAULT_DIR[sort];
-    const [meds, vax, fetchedAt] = await Promise.all([visitsOnDay(from, codes, to, !day, today), vaxVisitsOnDay(from, codes, to), hisFetchedAt(today)]);
+    const base = rangeData(from, to, codes);
+    const [meds, vax, fetchedAt] = await Promise.all([visitsOnDay(from, codes, to, !day, today, base), vaxVisitsOnDay(from, codes, to, base), hisFetchedAt(today)]);
     const sum = await summary(today, codes, day ? undefined : meds, day ? undefined : vax);
     const list: (WaitRow | VaxWaitRow)[] = o.tab === "wait" ? meds : vax;
     const when = (r: WaitRow | VaxWaitRow) => `${r.date} ${r.time ?? ""}`;
