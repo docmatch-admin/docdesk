@@ -9,7 +9,7 @@ const access = await import("../src/lib/settings-access.ts");
 const theme = await import("../src/lib/theme.ts");
 const audit = await import("../src/lib/settings-audit.ts");
 const tagColors = await import("../src/lib/tag-colors.ts");
-const { TAG_NAME_LOCKED } = await import("../src/lib/tags.ts");
+const { RIGHTS_TAGS, TAG_NAME_LOCKED } = await import("../src/lib/tags.ts");
 const { CLEARED_ON_REOPEN_TAG, AUTO_CLOSE_EXEMPT_TAGS } = await import("../src/lib/case-flow.ts");
 const { SENSITIVE_TAG } = await import("../src/lib/sensitive-rules.ts");
 const { sendPushToStaff } = await import("../src/lib/booking-store.ts");
@@ -133,9 +133,9 @@ test("RLS (migration 054): agent แก้ได้เฉพาะตารา�
   assert.match(sql, /using \(user_id = auth\.uid\(\)/, "ตั้งค่าส่วนตัวแก้ได้เฉพาะของตัวเอง");
   // rename_tag: เฉพาะคนที่แก้แท็กได้ · แท็กที่โค้ดใช้ตามชื่อเปลี่ยนไม่ได้ (ตรงกับรายการในโค้ด)
   assert.match(sql, /if not is_settings_editor\(\) then raise exception 'forbidden'/);
-  const locked = sql.match(/if v_old in \(([^)]+)\) then raise exception/)[1].split(",").map((s) => s.trim().replace(/'/g, ""));
+  const locked = readFileSync("supabase/migrations/100_rights_tags.sql", "utf8").match(/if v_old in \(([^)]+)\) then raise exception/)[1].split(",").map((s) => s.trim().replace(/'/g, ""));
   assert.deepEqual([...locked].sort(), [...TAG_NAME_LOCKED].sort());
-  assert.deepEqual([...TAG_NAME_LOCKED].sort(), [CLEARED_ON_REOPEN_TAG, ...AUTO_CLOSE_EXEMPT_TAGS, SENSITIVE_TAG].sort());
+  assert.deepEqual([...TAG_NAME_LOCKED].sort(), [CLEARED_ON_REOPEN_TAG, ...AUTO_CLOSE_EXEMPT_TAGS, SENSITIVE_TAG, ...RIGHTS_TAGS].sort());
   for (const t of ["conversations set tags = array_replace", "suggestions set suggested_tags = array_replace", "tag_rules set tag", "tag_events set tag"]) assert.ok(sql.includes(t), t);
 });
 
