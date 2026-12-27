@@ -2579,6 +2579,7 @@ button.lab-card { cursor: pointer; }
 }
 .dep-status { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--hover); color: var(--muted-strong); }
 .dep-status.open { background: var(--blue-soft); color: var(--blue); }
+.dep-status.late { background: var(--danger-soft); color: var(--danger-ink); }
 .dep-status.used { background: var(--green-soft, var(--hover)); color: var(--green-ink, var(--ink)); }
 .dep-status.refunded { background: var(--hover); color: var(--muted); text-decoration: line-through; }
 .dep-table td, .dep-table th { white-space: nowrap; }
@@ -3014,7 +3015,7 @@ body > .rl-print { display: none; }
 /* หน้าสมุดรายคน + เงินมัดจำ กว้างเต็มพื้นที่เหมือนหน้ารายการ */
 .page.hb-page, .page.dep-page { max-width: none; }
 /* ปุ่มท้ายแถวรอบันทึก/รอพิมพ์ กว้างเท่ากันทุกแถว */
-@media (min-width: 900px) { .lab-table .lab-pdf-col .btn.hb-act { min-width: 104px; justify-content: center; } }
+@media (min-width: 900px) { .lab-table .lab-pdf-col .btn.hb-act { width: 100%; padding: 0 6px; justify-content: center; white-space: nowrap; } }
 /* หัว visit: แพทย์/โรคย่อด้วย … สถานะ + ปุ่มแก้อยู่บรรทัดเดียวกันชิดขวาเสมอ */
 .hb-visit-head > .muted:not(.hb-visit-vitals) { flex: 1 1 0; }
 .hb-visit-state { display: inline-flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }

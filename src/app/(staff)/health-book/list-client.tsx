@@ -37,9 +37,10 @@ const HEAD_H = 31, ROW_H = 37;
 const hhmm = (t: string | null) => (t ?? "").slice(0, 5);
 
 /** สัดส่วนความกว้างคอลัมน์ต่อแท็บ (table-layout: fixed) ให้ช่องไม่ขยับเมื่อเปลี่ยนหน้า · #, ...คอลัมน์, ปุ่มทำรายการ */
-const COL_WIDTHS: Record<HbStaffTab, number[]> = {
-  wait: [3, 31, 10, 13, 24, 11, 8],
-  vaccine: [3, 31, 10, 13, 24, 11, 8],
+const COL_WIDTHS: Record<HbStaffTab, (number | string)[]> = {
+  // ช่องปุ่มกว้างคงที่ ปุ่มจึงไม่ล้นขอบตารางไม่ว่าจอกว้างแค่ไหน · ชื่อคนไข้กินที่เหลือ
+  wait: [3, "auto", 10, 13, 24, 11, "120px"],
+  vaccine: [3, "auto", 10, 13, 24, 11, "120px"],
   users: [4, 26, 48, 14, 8],
   self: [4, 24, 16, 14, 17, 13, 12],
   all: [4, 22, 10, 22, 10, 14, 10, 8],
@@ -254,7 +255,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
         {rows.length > 0 && (
           <div className="report-table-wrap">
             <table className="report-table lab-table hb-fixed">
-              <colgroup>{COL_WIDTHS[rowsTab].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
+              <colgroup>{COL_WIDTHS[rowsTab].map((w, i) => <col key={i} style={{ width: typeof w === "number" ? `${w}%` : w }} />)}</colgroup>
               <thead><Head tab={rowsTab} sort={sort} onSort={pickSort} /></thead>
               <tbody>{rows.map((r, i) => <DeskRow key={"vn" in r ? r.vn : "id" in r ? r.id : "uid" in r ? r.uid : r.hn} r={r} tab={rowsTab} no={startNo + i + 1} today={today} onOpen={open} onSelf={setSelfOpen} onPrint={(hn, vn) => setPrintFor({ hn, vn })} />)}</tbody>
             </table>

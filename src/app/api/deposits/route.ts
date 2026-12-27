@@ -5,19 +5,20 @@ import type { DepositStatus } from "@/lib/deposit-rules";
 
 export const runtime = "nodejs";
 const NO_STORE = { "Cache-Control": "no-store" };
-const STATUSES = ["open", "used", "refunded", "all"];
+const STATUSES = ["open", "used", "refunded", "overdue", "all"];
 
-/** ?status=open|used|refunded|all &q= &page= &conversation= */
+/** ?status=open|overdue|used|refunded|all &q= &page= &conversation= · ?counts=1 = จำนวนที่เลยวันนัด (badge ที่เมนู) */
 export async function GET(req: Request) {
   const { canViewSensitive, error } = await requireStaff();
   if (error) return error;
   const u = new URL(req.url).searchParams;
+  if (u.has("counts")) return NextResponse.json({ overdue: (await depositTotals()).overdueCount }, { headers: NO_STORE });
   const conversationId = u.get("conversation") || undefined;
   if (conversationId) {
     const denied = await denySensitiveChat(conversationId, canViewSensitive);
     if (denied) return denied;
   }
-  const status = STATUSES.includes(u.get("status") ?? "") ? (u.get("status") as DepositStatus | "all") : "all";
+  const status = STATUSES.includes(u.get("status") ?? "") ? (u.get("status") as DepositStatus | "overdue" | "all") : "all";
   const [list, totals] = await Promise.all([
     listDeposits({ status, q: u.get("q") ?? "", page: Number(u.get("page")) || 1, conversationId, pageSize: conversationId ? 10 : 20 }),
     conversationId ? Promise.resolve(null) : depositTotals(),

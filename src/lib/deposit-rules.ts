@@ -103,3 +103,6 @@ export function looksSameTransfer(a: { amount: number; paid_at: string | null },
 /** ค้นหามัดจำค้างสำหรับระบบใบเสร็จ: HN ตรงก่อน แล้วเบอร์โทร แล้วชื่อ */
 export const normPhone = (p: string | null | undefined) => (p ?? "").replace(/\D/g, "").replace(/^66/, "0");
 export const normHn = (h: string | null | undefined) => (h ?? "").replace(/\D/g, "").replace(/^0+/, "");
+
+/** เลยวันนัดแล้ว (นับตั้งแต่วันถัดจากวันนัด) แต่ยังไม่ได้หักในใบเสร็จหรือคืนเงิน · ไม่มีวันนัด = ไม่นับ */
+export const depositOverdue = (d: Pick<Deposit, "status" | "appoint_date">, today: string) => d.status === "open" && !!d.appoint_date && d.appoint_date < today;

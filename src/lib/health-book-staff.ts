@@ -370,7 +370,17 @@ const medPending = (r: WaitRow) => (!r.review && !r.skip) || !!r.review?.ehp || 
 export interface VaxWaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; line: boolean; vaccines: string[]; review: VaxReview }
 /** visit ของวันนั้นที่มีวัคซีนในใบสั่งยา (ทุกคน เหมือนหน้ายา) · ยังไม่บันทึกขึ้นก่อน */
 async function vaxVisitsOnDay(day: string, codes: VaccineCode[], to = day, base?: Promise<RangeData>): Promise<VaxWaitRow[]> {
-  const { visits: mine, lines } = await (base ?? rangeData(day, to, codes));
+  const range = await (base ?? rangeData(day, to, codes));
+  const rows = await vaxRows(range);
+  // วัคซีนที่จ่ายใน iService แล้วยังไม่ลงสมุด: ลงให้เองพร้อมเลขเข็ม (ปกติเหลือเฉพาะ visit ใหม่)
+  const since = addDays(bangkokToday(), -(HB_WAIT_DAYS - 1));
+  const hns = [...new Set(rows.filter((r) => !r.review && r.date >= since).map((r) => r.hn))].slice(0, 30);
+  if (!hns.length) return rows;
+  let added = 0;
+  for (let i = 0; i < hns.length; i += 5) added += (await Promise.all(hns.slice(i, i + 5).map((hn) => autoRecordVaccines(hn).catch((e) => { console.error("auto vaccine failed", e instanceof Error ? e.message : e); return 0; })))).reduce((a, b) => a + b, 0);
+  return added ? vaxRows(range) : rows;
+}
+async function vaxRows({ visits: mine, lines }: RangeData): Promise<VaxWaitRow[]> {
   if (!mine.length) return [];
   // มีนัดชุดวัคซีนที่บันทึกว่าฉีดแล้ววันนั้น = บันทึกแล้วจากระบบนัด ไม่ต้องบันทึกซ้ำ · visit ที่มีหลายวัคซีนดูทีละตัว
   const withVax = mine.filter((v) => vaxLines(lines.get(v.vn)).length);
@@ -741,7 +751,7 @@ export function hnOrThrow(raw: unknown): string {
   return hn;
 }
 
-export async function patientBook(rawHn: unknown, now = Date.now()) {
+export async function patientBook(rawHn: unknown, now = Date.now(), vaxTried = false) {
   const hn = hnOrThrow(rawHn);
   await autoRecordVisits(hn, now).catch((e) => console.error("auto record failed", e instanceof Error ? e.message : e));
   const vars = hnVariants(hn);
@@ -756,7 +766,7 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
     db().from("his_visit_cache").select("vn, hn, patient_name, visit_date, visit_time, doctor_name, diagnosis, rights, age_y, bps, bpd, temp, bw, bmi").in("hn", vars).order("visit_date", { ascending: false }).limit(8),
     db().from("hb_meds").select(MED_COLS).eq("subject", subject).eq("active", true).order("created_at"),
     db().from("hb_vitals").select("id, kind, sys, dia, glucose, meal, measured_at, source").eq("subject", subject).gte("measured_at", `${since30}T00:00:00+07:00`).order("measured_at", { ascending: false }),
-    db().from("hb_vaccines").select("id, name, dose_no, dose_total, given_on, next_due, place, source, vn, icode").eq("subject", subject).order("given_on", { ascending: false }),
+    db().from("hb_vaccines").select("id, name, dose_no, dose_total, given_on, next_due, place, source, vn, icode, created_by, staff_id").eq("subject", subject).order("given_on", { ascending: false }),
     db().from("lab_results").select("id, order_datetime, notified_at, first_viewed_at, pdf_path, values_status").in("patient_id", vars).not("pdf_path", "is", null).order("order_datetime", { ascending: false }).limit(5),
   ]);
   const vRows = (visits ?? []) as VisitDbRow[];
@@ -785,7 +795,7 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
   ]);
   const recordedIcodes = new Map<string, Set<string>>();
   for (const m of medRows) if (m.vn && m.icode) (recordedIcodes.get(m.vn) ?? recordedIcodes.set(m.vn, new Set()).get(m.vn)!).add(m.icode);
-  const vaxDb = (vax ?? []) as { id: string; name: string; dose_no: number; given_on: string; vn: string | null; icode: string | null }[];
+  const vaxDb = (vax ?? []) as { id: string; name: string; dose_no: number; given_on: string; vn: string | null; icode: string | null; created_by?: string | null; staff_id?: string | null }[];
   const apptSeries = seriesBy.get(hn.replace(/^0+/, "")) ?? [];
   const apptGiven = vaxGivenOn(seriesRows(apptSeries));
   // เข็มที่: นับจากทุกแหล่ง (สมุด + นัดชุดวัคซีน + ประวัติจ่ายยาใน iService) · นัดเข็มถัดไป: นัดแรกหลัง visit ที่เป็นเรื่องวัคซีน/เข็ม
@@ -820,6 +830,11 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
     const skip = review || ls.some((l) => l.asked) ? null : visitSkip(v.visit_date, medLines(ls), withPerson(presets, mine), today, stale);
     return [{ ehpWait: ehpWait.has(v.vn), printable: bookedRows.filter((m) => m.vn === v.vn).length, lastEdit: lastEdit ? { changes: lastEdit.changes, at: lastEdit.created_at } : null, vax: vaxOf, vaxReview, vn: v.vn, date: v.visit_date, time: v.visit_time, doctor: v.doctor_name, diagnosis: v.diagnosis ?? null, vitals: clinicVitalsText(v), lines: ls, review, skip, noRx: medRows.filter((m) => m.vn === v.vn && m.created_by === AUTO_MEMORY && !m.staff_id).length, pending: !review && !skip && medLines(ls).length > 0 && v.visit_date >= addDays(today, -(PENDING_DAYS - 1)) }];
   });
+  // วัคซีนที่ยังไม่ลงสมุด หรือ iService เอาออกแล้ว: ลง/เอาออกให้เอง แล้วอ่านใหม่ครั้งเดียว (ปกติไม่มี ไม่เสียเวลาเพิ่ม)
+  if (!vaxTried && (bookVisits.some((v) => v.vax.length && !v.vaxReview) || vaxDb.some((x) => x.created_by === AUTO_VAX && !x.staff_id && x.vn && lines.get(x.vn)?.length && !lines.get(x.vn)!.some((l) => l.icode === x.icode)))) {
+    const n = await autoRecordVaccines(hn, now).catch((e) => { console.error("auto vaccine failed", e instanceof Error ? e.message : e); return 0; });
+    if (n) return patientBook(rawHn, now, true);
+  }
   const latest = vRows[0];
   const bookVitals = ((vitals ?? []) as VitalDb[]).map((v) => viewVital(v, t));
   const lite: MedLite[] = medRows.map((m) => ({ id: m.id, name: m.name, dose: m.dose, times: m.times ?? [], meal: m.meal, start_date: m.start_date, end_date: m.end_date, active: m.active, prn: m.prn, alt_day: m.alt_day }));
@@ -866,6 +881,8 @@ async function accountsOf(links: LineLink[]) {
 // บันทึกยา
 // ---------------------------------------------------------------------------
 export const AUTO_RX = "auto:rx", AUTO_MEMORY = "auto:memory";
+/** วัคซีนที่ระบบลงจากรายการจ่ายใน iService เอง */
+const AUTO_VAX = "auto:his";
 const AUTO_DAYS = 3;
 type AutoRow = { id: string; icode: string | null; created_by: string | null; staff_id: string | null; active: boolean; dose: string | null; method: string | null; meal: Meal; times: string[] | null; prn: boolean | null; alt_day: boolean | null; note: string | null; start_date: string; end_date: string | null };
 
@@ -1097,11 +1114,10 @@ export async function saveStaffVaccine(staffId: string, rawHn: unknown, b: Recor
     if (v.source !== "clinic") throw new HbStaffError("วัคซีนที่คนไข้บันทึกเอง แก้ได้จากสมุดของคนไข้เท่านั้น", 403);
     if (b.remove === true) {
       await db().from("hb_vaccines").delete().eq("id", v.id);
-      // ลบเข็มที่มาจาก visit: ไม่เหลือเข็มของ visit นั้นแล้ว = กลับไปรอบันทึก
+      // ลบเข็มที่มาจาก visit = ไม่ต้องบันทึก (ไม่งั้นระบบจะลงกลับให้เอง) · กด "แก้" ที่ visit ให้ลงใหม่ได้
       if (v.vn) {
-        const { count } = await db().from("hb_vaccines").select("id", { count: "exact", head: true }).eq("vn", v.vn);
-        if (!count) await db().from("hb_vaccine_reviews").delete().eq("vn", v.vn);
-        else await db().from("hb_vaccine_reviews").update({ vax_count: count }).eq("vn", v.vn);
+        const { data: vi } = await db().from("his_visit_cache").select("visit_date").eq("vn", v.vn).maybeSingle();
+        await setVaxReview(v.vn, hn, (vi as { visit_date: string } | null)?.visit_date ?? row.given_on, staffId, "none");
       }
       return null;
     }
@@ -1123,6 +1139,59 @@ export async function saveStaffVaccine(staffId: string, rawHn: unknown, b: Recor
   if (error || !data) throw new HbStaffError("บันทึกไม่สำเร็จ", 500);
   if (from) await setVaxReview(from.vn, hn, from.visitDate, staffId, "recorded");
   return (data as { id: string }).id;
+}
+
+/** นัดเข็มถัดไปที่ใส่ให้เอง: ต้องเป็นนัดของวัคซีนตัวนั้น · นัดบอกแค่ "วัคซีน" ใช้ได้เมื่อ visit มีวัคซีนตัวเดียว */
+function nextDueFor(appts: { appoint_date: string; purpose: string | null }[], after: string, group: string, single: boolean): string | null {
+  return appts.find((a) => {
+    const p = a.purpose ?? "";
+    if (a.appoint_date <= after || !(/วัคซีน|vaccin|เข็ม/i.test(p) || vaccineGroupOf(p, ""))) return false;
+    const g = vaccineGroupOf(p, "");
+    return g ? g === group : single;
+  })?.appoint_date ?? null;
+}
+
+/**
+ * ลงวัคซีนจาก visit เข้าสมุดให้เอง (30 วัน) พร้อมเลขเข็มที่นับจากประวัติ
+ * มีในนัดชุดแล้ว / กดไม่ต้องบันทึก = ไม่ลง · iService เอาวัคซีนออก = เอาที่ระบบลงไว้ออก (ที่เจ้าหน้าที่แก้แล้วไม่แตะ)
+ */
+export async function autoRecordVaccines(rawHn: unknown, now = Date.now()): Promise<number> {
+  const hn = normalizeHn(typeof rawHn === "string" ? rawHn : null);
+  if (!hn) return 0;
+  const today = bangkokToday(now), vars = hnVariants(hn), subject = subjectOfHn(hn);
+  const { data: vdata } = await db().from("his_visit_cache").select("vn, hn, visit_date, visit_time, doctor_name").in("hn", vars).gte("visit_date", addDays(today, -(HB_WAIT_DAYS - 1))).lte("visit_date", today).order("visit_date");
+  const visits = (vdata ?? []) as VisitDbRow[];
+  if (!visits.length) return 0;
+  const vns = visits.map((v) => v.vn);
+  const [lines, reviews, { data: vax }, { data: appts }, seriesBy, hisVax] = await Promise.all([
+    drugLines(vns, await vaccineCodes()), vaxReviewsOf(vns),
+    db().from("hb_vaccines").select("id, name, dose_no, given_on, vn, icode, created_by, staff_id").eq("subject", subject),
+    db().from("appointments").select("appoint_date, purpose, status").in("hn", vars).gt("appoint_date", visits[0].visit_date).in("status", ["scheduled", "confirmed", "reschedule_requested"]).order("appoint_date"),
+    vaccineSeriesOf([hn]), hisVaccineRows(hn),
+  ]);
+  const have = (vax ?? []) as { id: string; name: string; dose_no: number; given_on: string; vn: string | null; icode: string | null; created_by: string | null; staff_id: string | null }[];
+  let changed = 0;
+  const gone = have.filter((x) => x.vn && x.created_by === AUTO_VAX && !x.staff_id && lines.get(x.vn)?.length && !lines.get(x.vn)!.some((l) => l.icode === x.icode)).map((x) => x.id);
+  if (gone.length) { await db().from("hb_vaccines").delete().in("id", gone); changed += gone.length; }
+  const series = seriesRows(seriesBy.get(hn.replace(/^0+/, "")) ?? []), given = vaxGivenOn(series);
+  const history: VaxDose[] = [...have.filter((x) => !gone.includes(x.id)).map((x) => ({ name: x.name, givenOn: x.given_on, doseNo: x.dose_no })), ...[...series, ...hisVax].map((x) => ({ name: x.name, givenOn: x.givenOn, doseNo: x.doseNo }))];
+  for (const v of visits) {
+    const vx = vaxLines(lines.get(v.vn)), stored = reviews.get(v.vn) ?? null;
+    if (!vx.length || stored?.status === "none") continue;
+    const recorded = new Set(have.flatMap((x) => (x.vn === v.vn && x.icode ? [x.icode] : [])));
+    const { inAppt } = vaxVisitState(vx, stored, recorded, given.get(v.visit_date));
+    for (const l of vx) {
+      if (recorded.has(l.icode) || inAppt.has(l.icode)) continue;
+      const name = l.vaxName ?? l.name, group = vaccineGroupOf(l.name, name);
+      const doseNo = Math.min(99, nextDoseNo(history, group, v.visit_date));
+      // เปิดพร้อมกันหลายเครื่อง: unique (vn, icode) กันลงซ้ำ
+      const { error } = await db().from("hb_vaccines").insert({ subject, name, dose_no: doseNo, dose_total: null, given_on: v.visit_date, next_due: nextDueFor((appts ?? []) as { appoint_date: string; purpose: string | null }[], v.visit_date, group, vx.length === 1), place: "แฮปปี้เวลล์ คลินิกเวชกรรม", source: "clinic", created_by: AUTO_VAX, vn: v.vn, icode: l.icode });
+      if (error) continue;
+      history.push({ name: group, givenOn: v.visit_date, doseNo });
+      changed++;
+    }
+  }
+  return changed;
 }
 
 async function setVaxReview(vn: string, hn: string, visitDate: string, staffId: string, status: "recorded" | "none") {

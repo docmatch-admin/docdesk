@@ -54,3 +54,9 @@ test("ยอดเท่ากันโอนเวลาใกล้กัน �
   const sql = readFileSync("supabase/migrations/074_deposits.sql", "utf8");
   assert.match(sql, /grant execute on function next_deposit_seq\(int\) to service_role;/);
 });
+
+test("มัดจำเลยวันนัด: นับตั้งแต่วันถัดไป เฉพาะที่ยังค้าง", async () => {
+  const { depositOverdue } = await import("../src/lib/deposit-rules.ts");
+  const o = (status, appoint_date) => depositOverdue({ status, appoint_date }, "2026-12-28");
+  assert.deepEqual([o("open", "2026-12-27"), o("open", "2026-12-28"), o("open", null), o("used", "2026-12-01"), o("refunded", "2026-12-01")], [true, false, false, false, false]);
+});

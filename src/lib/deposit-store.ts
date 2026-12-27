@@ -8,8 +8,9 @@ import { sendReply } from "./pipeline";
 import { supabaseAdmin } from "./supabase/admin";
 import {
   bangkokYearBe, cleanSlipReading, depositInputError, depositNo, formatBaht, looksSameTransfer, normHn, normPhone,
-  type Deposit, type DepositInput, type DepositStatus, type SlipReading,
+  type Deposit, type DepositInput, type DepositStatus, type SlipReading, depositOverdue,
 } from "./deposit-rules";
+import { bangkokToday } from "./appointment-rules";
 
 const appUrl = () => (process.env.NEXT_PUBLIC_APP_URL || "https://docdesk-tau.vercel.app").replace(/\/$/, "");
 export const depositPublicUrl = (token: string) => `${appUrl()}/receipt/${token}`;
@@ -140,14 +141,15 @@ const toDeposit = (r: unknown): Deposit => {
   return { ...d, amount: Number(d.amount) };
 };
 
-export interface DepositListFilter { status?: DepositStatus | "all"; q?: string; conversationId?: string; page?: number; pageSize?: number }
+export interface DepositListFilter { status?: DepositStatus | "all" | "overdue"; q?: string; conversationId?: string; page?: number; pageSize?: number }
 
 /** รายการมัดจำ (แบ่งหน้า ไม่โหลดทั้งหมด) */
 export async function listDeposits(f: DepositListFilter = {}) {
   const size = Math.min(Math.max(f.pageSize ?? 20, 1), 100);
   const page = Math.max(f.page ?? 1, 1);
   let q = supabaseAdmin().from("deposits").select("*", { count: "exact" }).order("created_at", { ascending: false }).range((page - 1) * size, page * size - 1);
-  if (f.status && f.status !== "all") q = q.eq("status", f.status);
+  if (f.status === "overdue") q = q.eq("status", "open").lt("appoint_date", bangkokToday());
+  else if (f.status && f.status !== "all") q = q.eq("status", f.status);
   if (f.conversationId) q = q.eq("conversation_id", f.conversationId);
   const term = f.q?.trim().replace(/[%,()]/g, "");
   if (term) q = q.or(`receipt_no.ilike.%${term}%,customer_name.ilike.%${term}%,phone.ilike.%${term}%,hn.ilike.%${term}%`);
@@ -157,9 +159,10 @@ export async function listDeposits(f: DepositListFilter = {}) {
 }
 
 export async function depositTotals() {
-  const { data } = await supabaseAdmin().from("deposits").select("amount").eq("status", "open");
-  const rows = (data ?? []) as { amount: number | string }[];
-  return { openCount: rows.length, openAmount: rows.reduce((s, r) => s + Number(r.amount), 0) };
+  const { data } = await supabaseAdmin().from("deposits").select("amount, appoint_date").eq("status", "open");
+  const rows = (data ?? []) as { amount: number | string; appoint_date: string | null }[];
+  const today = bangkokToday();
+  return { openCount: rows.length, openAmount: rows.reduce((s, r) => s + Number(r.amount), 0), overdueCount: rows.filter((r) => depositOverdue({ status: "open", appoint_date: r.appoint_date }, today)).length };
 }
 
 export async function getDeposit(id: string) {

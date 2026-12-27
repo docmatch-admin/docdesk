@@ -3,24 +3,26 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { saveSnapshot, snapshotOf } from "@/lib/snapshot";
-import { thaiShortDate } from "@/lib/appointment-rules";
-import { DEPOSIT_STATUS_LABEL, formatBaht, type Deposit, type DepositStatus } from "@/lib/deposit-rules";
+import { bangkokToday, thaiShortDate } from "@/lib/appointment-rules";
+import { DEPOSIT_STATUS_LABEL, depositOverdue, formatBaht, type Deposit, type DepositStatus } from "@/lib/deposit-rules";
 import { Icon } from "../icons";
 import { DepositDrawer, depositDateTime } from "./deposit-drawer";
 
-const TABS: { key: DepositStatus | "all"; label: string }[] = [
-  { key: "open", label: "ค้างอยู่" }, { key: "used", label: "ใช้แล้ว" }, { key: "refunded", label: "คืนเงินแล้ว" }, { key: "all", label: "ทั้งหมด" },
+type Tab = DepositStatus | "overdue" | "all";
+interface Totals { openCount: number; openAmount: number; overdueCount?: number }
+const TABS: { key: Tab; label: string }[] = [
+  { key: "open", label: "ค้างอยู่" }, { key: "overdue", label: "เลยวันนัด" }, { key: "used", label: "ใช้แล้ว" }, { key: "refunded", label: "คืนเงินแล้ว" }, { key: "all", label: "ทั้งหมด" },
 ];
 const PAGE_SIZE = 20;
 
 /** รายการใบรับมัดจำ: แบ่งหน้าละ 20 · กดแถวเปิดแผงขวา · ออกใบใหม่แบบกรอกเองได้ (ลูกค้าโอนโดยไม่ได้ทักแชท) */
 export function DepositsClient({ isAdmin, initialId }: { isAdmin: boolean; initialId: string | null }) {
-  const [tab, setTab] = useState<DepositStatus | "all">("open");
+  const [tab, setTab] = useState<Tab>("open");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<Deposit[]>([]);
   const [total, setTotal] = useState(0);
-  const [totals, setTotals] = useState<{ openCount: number; openAmount: number } | null>(null);
+  const [totals, setTotals] = useState<Totals | null>(null);
   const [loading, setLoading] = useState(true);
   const [drawer, setDrawer] = useState<{ id?: string; isNew?: boolean } | null>(initialId ? { id: initialId } : null);
   const [toast, setToast] = useState("");
@@ -30,7 +32,7 @@ export function DepositsClient({ isAdmin, initialId }: { isAdmin: boolean; initi
     setLoading(true);
     const p = new URLSearchParams({ status: tab, q, page: String(page) });
     const key = `deposits?${p}`;
-    const show = (d: { rows?: Deposit[]; total?: number; totals?: { openCount: number; openAmount: number } }) => { setRows(d.rows ?? []); setTotal(d.total ?? 0); setTotals(d.totals ?? null); };
+    const show = (d: { rows?: Deposit[]; total?: number; totals?: Totals }) => { setRows(d.rows ?? []); setTotal(d.total ?? 0); setTotals(d.totals ?? null); };
     const snap = shownKey.current !== key ? snapshotOf<Parameters<typeof show>[0]>(key) : null;
     shownKey.current = key;
     if (snap) show(snap);
@@ -43,6 +45,7 @@ export function DepositsClient({ isAdmin, initialId }: { isAdmin: boolean; initi
   }, [tab, q, page]);
   useEffect(() => { const t = setTimeout(load, q ? 300 : 0); return () => clearTimeout(t); }, [load, q]);
 
+  const today = bangkokToday();
   const last = Math.max(1, Math.ceil(total / PAGE_SIZE));
   return (
     <div className="page dep-page">
@@ -58,6 +61,7 @@ export function DepositsClient({ isAdmin, initialId }: { isAdmin: boolean; initi
         <div className="lab-cards">
           <div className="card lab-card"><span className="muted small">มัดจำค้างอยู่</span><b>{totals.openCount} ใบ</b></div>
           <div className="card lab-card"><span className="muted small">ยอดค้างรวม</span><b>฿{formatBaht(totals.openAmount)}</b></div>
+          <button type="button" className={`card lab-card ${totals.overdueCount ? "warn" : ""} ${tab === "overdue" ? "on" : ""}`} onClick={() => { setTab("overdue"); setPage(1); }}><span className="muted small">เลยวันนัด ยังไม่หัก/คืน</span><b>{totals.overdueCount ?? 0} ใบ</b></button>
         </div>
       )}
       <div className="lab-toolbar">
@@ -84,7 +88,7 @@ export function DepositsClient({ isAdmin, initialId }: { isAdmin: boolean; initi
                     <td data-label="บริการ">{d.service || "–"}{d.appoint_date && <span className="muted small"> · {thaiShortDate(d.appoint_date)}</span>}</td>
                     <td data-label="ยอดเงิน" className="num">{formatBaht(d.amount)}</td>
                     <td data-label="โอนเมื่อ">{depositDateTime(d.paid_at)}</td>
-                    <td data-label="สถานะ"><span className={`dep-status ${d.status}`}>{DEPOSIT_STATUS_LABEL[d.status]}</span>{d.status === "used" && d.used_receipt_no && <span className="muted small"> {d.used_receipt_no}</span>}</td>
+                    <td data-label="สถานะ"><span className={`dep-status ${depositOverdue(d, today) ? "late" : d.status}`}>{depositOverdue(d, today) ? "เลยวันนัด" : DEPOSIT_STATUS_LABEL[d.status]}</span>{d.status === "used" && d.used_receipt_no && <span className="muted small"> {d.used_receipt_no}</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -101,7 +105,7 @@ export function DepositsClient({ isAdmin, initialId }: { isAdmin: boolean; initi
       )}
       {drawer && (
         <DepositDrawer id={drawer.id} isAdmin={isAdmin} onClose={() => setDrawer(null)}
-          onChanged={(msg) => { setToast(msg); setTimeout(() => setToast(""), 2500); load(); }} />
+          onChanged={(msg) => { setToast(msg); setTimeout(() => setToast(""), 2500); load(); window.dispatchEvent(new CustomEvent("docdesk:deposit-changed")); }} />
       )}
       {toast && <div className="toast">{toast}</div>}
     </div>
