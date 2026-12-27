@@ -1,5 +1,6 @@
 "use client";
 
+import { saveSnapshot, snapshotOf } from "@/lib/snapshot";
 import { dmy } from "@/lib/date-format";
 import { useEffect, useState } from "react";
 import type { AttendanceRange, AttendanceSummary } from "@/lib/attendance-rules";
@@ -33,9 +34,11 @@ export function AttendancePanel({ reloadKey, onShowMissed, onOpen }: {
 
   useEffect(() => {
     let alive = true;
+    const snap = snapshotOf<AttendanceSummary>(`attendance:${range}`);
+    if (snap) setData(snap);
     fetch(`/api/appointments/attendance?range=${range}`, { cache: "no-store" })
       .then(async (r) => (r.ok ? r.json() : Promise.reject((await r.json().catch(() => ({}))).error)))
-      .then((j: AttendanceSummary) => { if (alive) { setData(j); setErr(""); } })
+      .then((j: AttendanceSummary) => { saveSnapshot(`attendance:${range}`, j); if (alive) { setData(j); setErr(""); } })
       .catch((e) => { if (alive) setErr(typeof e === "string" ? e : "โหลดสรุปไม่สำเร็จ"); });
     return () => { alive = false; };
   }, [range, reloadKey]);

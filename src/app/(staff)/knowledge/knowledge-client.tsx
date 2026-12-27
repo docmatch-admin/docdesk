@@ -36,20 +36,20 @@ export function KnowledgeClient({ embedded = false }: { embedded?: boolean } = {
 
   const load = useCallback(async () => {
     const kbCols = "id, category, title, content, active, updated_at, source, review_status";
-    const [{ data: k }, { data: e }] = await Promise.all([
+    const [{ data: k }, { data: e }, { data: i }, { data: s }] = await Promise.all([
       sb.from("knowledge_items").select(`${kbCols}, expires_at`).order("category").order("title")
         // ยังไม่รัน migration 096
         .then((r) => (r.error ? sb.from("knowledge_items").select(kbCols).order("category").order("title") : r)),
       sb.from("reply_examples").select("id, question, answer, starred, use_count, active, created_at")
         .order("starred", { ascending: false }).order("use_count", { ascending: false }).order("created_at", { ascending: false }).limit(500),
+      // แยกดึง คำตอบที่นำเข้าหรือวางใช้งานน้อยจึงอาจตกจาก 500 แถวแรก
+      sb.from("reply_examples").select("id, question, answer, starred, use_count, active, created_at, source, import_batch_id")
+      .in("source", ["line_import", "manual_paste"]).order("created_at", { ascending: false }).limit(500),
+      sb.from("settings").select("value").eq("key", "website_sync").maybeSingle(),
     ]);
     setItems((k ?? []) as Item[]);
     setExamples((e ?? []) as Example[]);
-    // แยกดึง คำตอบที่นำเข้าหรือวางใช้งานน้อยจึงอาจตกจาก 500 แถวแรก
-    const { data: i } = await sb.from("reply_examples").select("id, question, answer, starred, use_count, active, created_at, source, import_batch_id")
-      .in("source", ["line_import", "manual_paste"]).order("created_at", { ascending: false }).limit(500);
     setImported((i ?? []) as Example[]);
-    const { data: s } = await sb.from("settings").select("value").eq("key", "website_sync").maybeSingle();
     setSync((s?.value as SyncStatus | undefined) ?? null);
   }, [sb]);
   useEffect(() => { load(); }, [load]);

@@ -1,5 +1,6 @@
 "use client";
 
+import { saveSnapshot, snapshotOf } from "@/lib/snapshot";
 import { DepositDrawer, type DepositDefaults } from "../deposits/deposit-drawer";
 import { DepositsBlock } from "./deposits-block";
 import { thaiDateTime } from "@/lib/time-format";
@@ -238,8 +239,14 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
     lastFull.current = Date.now();
     // โหลดใหม่เท่าที่เลื่อนดูไว้แล้ว (ไม่เด้งกลับขึ้นบน)
     const limit = Math.min(200, Math.max(PAGE_SIZE, convsRef.current.length));
+    // เปิดหน้าแชทอีกครั้ง: เห็นรายการล่าสุดทันที แล้วทับด้วยข้อมูลใหม่ (เฉพาะรายการปกติ ไม่มีคำค้น/แท็ก)
+    const plain = !searchRef.current.trim() && !tagFilterRef.current.length;
+    const key = `inbox:${me.id}:${qfilterRef.current}`;
+    const snap = plain && !convsRef.current.length ? snapshotOf<InboxListResult>(key) : null;
+    if (snap) { applyCounts(snap); setConvs(snap.rows); setNextCursor(snap.next); }
     const j = await fetchList({ limit: String(limit) });
     if (!j || seq !== loadSeq.current) return; // ผลของการค้นหาเก่าที่ตอบช้าต้องไม่ทับผลล่าสุด
+    if (plain) saveSnapshot(key, j);
     applyCounts(j);
     setConvs(j.rows);
     setNextCursor(j.next);
@@ -248,7 +255,7 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
       const one = await fetchList({ id: open });
       setOpenConv((one?.rows[0] as Conversation | undefined) ?? null);
     }
-  }, [fetchList, applyCounts]);
+  }, [fetchList, applyCounts, me.id]);
 
   // เลื่อนลงสุด: หน้าถัดไป
   const loadingMore = useRef(false);

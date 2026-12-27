@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { clearSnapshots } from "@/lib/snapshot";
 import { toLoginEmail } from "@/lib/staff-login";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 
@@ -18,6 +19,7 @@ export default function LoginPage() {
     const { error } = await supabaseBrowser().auth.signInWithPassword({ email: toLoginEmail(login), password });
     setBusy(false);
     if (error) return setErr("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
+    clearSnapshots();
     router.replace("/inbox");
     router.refresh();
   }

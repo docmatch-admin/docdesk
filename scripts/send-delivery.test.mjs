@@ -168,7 +168,7 @@ test("หน้าแชท: ปุ่มส่งไม่ค้างเมื
 
 // ---------- ความเร็ว ----------
 test("เมนูซ้ายไม่ prefetch ทุกหน้า · badge ให้ฐานข้อมูลนับ", () => {
-  assert.match(readFileSync("src/app/(staff)/nav-link.tsx", "utf8"), /prefetch=\{false\}/);
+  assert.match(readFileSync("src/app/(staff)/nav-link.tsx", "utf8"), /useState\(false\)[\s\S]*prefetch=\{warm\}/, "โหลดล่วงหน้าเฉพาะเมนูที่ชี้/แตะ");
   const list = readFileSync("src/lib/inbox-list.ts", "utf8");
   assert.doesNotMatch(list, /select\("queue(, assigned_to)?"\)/, "ไม่ดึงแถวมานับในเครื่อง");
   assert.match(readFileSync("src/lib/push-store.ts", "utf8"), /count: "exact", head: true/);

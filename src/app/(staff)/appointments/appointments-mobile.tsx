@@ -1,5 +1,6 @@
 "use client";
 
+import { saveSnapshot, snapshotOf } from "@/lib/snapshot";
 import { dmy } from "@/lib/date-format";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -52,8 +53,13 @@ export function AppointmentsMobile({ counts, onCreate, onOpen, onCalled }: {
 
   const load = useCallback(async () => {
     const p = new URLSearchParams({ tab: "all", from: today, to: addDays(today, DAYS - 1) });
+    const key = `appointments-m?${p}`;
+    setRows((cur) => cur ?? snapshotOf<Row[]>(key));
     const res = await fetch(`/api/appointments?${p}`);
-    if (res.ok) setRows(((await res.json()).rows ?? []) as Row[]);
+    if (!res.ok) return;
+    const next = ((await res.json()).rows ?? []) as Row[];
+    saveSnapshot(key, next);
+    setRows(next);
   }, [today]);
 
   useEffect(() => { load(); }, [load]);

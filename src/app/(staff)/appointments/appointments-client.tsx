@@ -18,6 +18,7 @@ import { shortHn } from "./new-appointment";
 import { NewAppointment } from "./new-appointment";
 import { AppointmentsMobile } from "./appointments-mobile";
 import { AttendancePanel } from "./attendance-panel";
+import { saveSnapshot, snapshotOf } from "@/lib/snapshot";
 import { LabPager } from "../lab-results/lab-results-client";
 
 type Row = Appointment & { came_on?: string | null; came_dx?: string | null; channel: ChannelType | null; chat_name: string | null; series_total: number | null; reschedule_request?: { date: string; time_start: string; time_end: string } | null };
@@ -29,6 +30,8 @@ const STATE_CLASS: Record<DeliveryState, string> = {
   reschedule: "appt-state reschedule", confirmed: "appt-state confirmed", failed: "appt-state call", no_chat: "appt-state call",
   sent: "appt-state sent", pending: "appt-state", closed: "appt-state",
 };
+
+interface ListResponse { rows: Row[]; counts: { total: number; mustCall: number; reschedule: number }; tabCounts?: Record<Tab, number>; total?: number; page?: number; pageSize?: number }
 
 export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: boolean; isAdmin: boolean }) {
   const sb = useMemo(() => supabaseBrowser(), []);
@@ -105,6 +108,17 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
 
   // แผงสรุปโหลดใหม่ตามรายการ (ติ๊กโทรแล้ว คนไข้มาแล้ว ฯลฯ)
   const [reloadKey, setReloadKey] = useState(0);
+  const loadedOnce = useRef(false);
+  const shownKey = useRef("");
+  // จอใหญ่ไม่ต้องโหลดรายการของมือถือ (null = ยังไม่รู้ขนาดจอ)
+  const [mobile, setMobile] = useState<boolean | null>(null);
+  useEffect(() => {
+    const m = window.matchMedia("(max-width: 899px)");
+    const on = () => setMobile(m.matches);
+    on();
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
   // แถวที่เพิ่งติ๊กโทรแล้วในมุมมองคิว (ขาดนัด/ต้องโทร) อยู่ที่เดิมจนกว่าจะเปลี่ยนตัวกรอง/หน้า ไม่หายและไม่เด้งกลับหน้าแรก
   const rowsRef = useRef<Row[]>([]);
   const keptRef = useRef(new Map<string, { row: Row; index: number }>());
@@ -121,11 +135,19 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
     if (tab === "all" && queue) p.set("queue", queue);
     p.set("page", String(page));
     // โหลดซ้ำเงียบๆ เมื่อมีรายการอยู่แล้ว (ไม่ให้ตารางกะพริบ/เลื่อนหาย)
+    const key = `appointments?${p}`;
+    // เคยเปิดรายการนี้แล้ว: เห็นของล่าสุดทันที แล้วค่อยทับด้วยข้อมูลใหม่
+    const snap = shownKey.current !== key ? snapshotOf<ListResponse>(key) : null;
+    shownKey.current = key;
+    if (snap) { rowsRef.current = snap.rows; setRows(snap.rows); setCounts(snap.counts); if (snap.tabCounts) setTabCounts(snap.tabCounts); setTotal(snap.total ?? 0); if (snap.pageSize) setPageSize(snap.pageSize); }
     if (!rowsRef.current.length) setLoading(true);
     const res = await fetch(`/api/appointments?${p}`).finally(() => setLoading(false));
     if (!res.ok) return;
-    const j = await res.json();
-    let list = j.rows as Row[];
+    const j = (await res.json()) as ListResponse;
+    saveSnapshot(key, j);
+    // เปลี่ยนตัวกรองไปแล้วระหว่างรอ: ผลเก่าไม่ทับของใหม่
+    if (shownKey.current !== key) return;
+    let list = j.rows;
     if (keptRef.current.size) {
       list = [...list];
       const at = new Map(list.map((r, i) => [r.id, i]));
@@ -141,7 +163,9 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
     setTotal(j.total ?? 0);
     if (j.pageSize) setPageSize(j.pageSize);
     if (j.page && j.page !== page) setPage(j.page);
-    setReloadKey((n) => n + 1);
+    // ครั้งแรกแผงสรุปโหลดเองพร้อมกันอยู่แล้ว
+    if (loadedOnce.current) setReloadKey((n) => n + 1);
+    loadedOnce.current = true;
   }, [tab, q, from, to, purpose, status, withCancelled, queue, page]);
   // เปลี่ยนแท็บ/ตัวกรอง → กลับหน้า 1
   useEffect(() => { setPage(1); }, [tab, q, from, to, purpose, status, withCancelled, queue]);
@@ -191,8 +215,8 @@ export function AppointmentsClient({ canOpenChat, isAdmin }: { canOpenChat: bool
         </Link>
       )}
       {/* มือถือ: แถบวัน + รายการแยกช่วงเวลา (จอใหญ่ซ่อน) */}
-      <AppointmentsMobile counts={counts} onCreate={() => setCreating(true)} onOpen={setOpenId}
-        onCalled={(id, called) => patch(id, { called })} />
+      {mobile && <AppointmentsMobile counts={counts} onCreate={() => setCreating(true)} onOpen={setOpenId}
+        onCalled={(id, called) => patch(id, { called })} />}
       <header className="appt-header appt-desktop" style={zoomStyle}>
         <div className="appt-title">
           <h1>นัดหมาย</h1>

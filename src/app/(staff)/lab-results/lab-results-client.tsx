@@ -1,5 +1,6 @@
 "use client";
 
+import { saveSnapshot, snapshotOf } from "@/lib/snapshot";
 import { DateInput } from "@/components/date-input";
 import { dmyAt, dmyTimeAt } from "@/lib/date-format";
 import Link from "next/link";
@@ -93,6 +94,18 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
   // เปลี่ยนแท็บ / ค้นหา / วันที่ = กลับหน้า 1
   useEffect(() => { setPage(1); }, [tab, qDebounced, from, to, onlyId]);
 
+  const shownKey = useRef("");
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const show = useCallback((j: any) => {
+    setRows(j.results ?? []);
+    setTotal(j.total ?? (j.results ?? []).length);
+    setSync(j.sync ?? null);
+    setSummary(j.summary ?? null);
+    setGroup(j.group ?? null);
+    setAppts(j.appointments ?? {});
+    setLineReady(j.lineReady ?? {});
+    setRequests(j.requests ?? {});
+  }, []);
   const load = useCallback(async () => {
     // ยกเลิกคำขอเก่าที่ยังไม่เสร็จ · แถวเดิมยังแสดงระหว่างโหลด (ไม่กระพริบว่าง)
     abortRef.current?.abort();
@@ -101,23 +114,21 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
     setLoading(true);
     const p = new URLSearchParams({ tab, q: qDebounced, from, to, page: String(page) });
     if (onlyId) p.set("id", onlyId);
+    const key = `lab-results?${p}`;
+    const snap = shownKey.current !== key ? snapshotOf<Record<string, never>>(key) : null;
+    shownKey.current = key;
+    if (snap) show(snap);
     const res = await fetch(`/api/lab-results?${p}`, { signal: ctrl.signal }).catch(() => null);
     if (ctrl.signal.aborted) return;
     const j = res?.ok ? await res.json().catch(() => null) : null;
     if (ctrl.signal.aborted) return;
     if (j) {
-      setRows(j.results ?? []);
-      setTotal(j.total ?? (j.results ?? []).length);
+      saveSnapshot(key, j);
+      show(j);
       if (typeof j.page === "number" && j.page !== page) setPage(j.page);
-      setSync(j.sync ?? null);
-      setSummary(j.summary ?? null);
-      setGroup(j.group ?? null);
-      setAppts(j.appointments ?? {});
-      setLineReady(j.lineReady ?? {});
-      setRequests(j.requests ?? {});
     }
     setLoading(false);
-  }, [tab, qDebounced, from, to, onlyId, page]);
+  }, [tab, qDebounced, from, to, onlyId, page, show]);
 
   useEffect(() => { load(); }, [load]);
 

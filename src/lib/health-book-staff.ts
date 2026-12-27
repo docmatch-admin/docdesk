@@ -712,33 +712,36 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
   const vRows = (visits ?? []) as VisitDbRow[];
   const medRows = ((meds ?? []) as MedDbRow[]).filter((m) => !m.end_date || m.end_date >= today);
   const recent = vRows.filter((v) => v.visit_date >= since30);
-  const [lines, reviews, vaxReviews, appts, logs, accounts] = await Promise.all([
+  const [lines, reviews, vaxReviews, appts, logs, accounts, seriesBy, hisVax, { data: askRows }, course, stale, history, body] = await Promise.all([
     drugLines(recent.map((v) => v.vn), codes),
     reviewsOf(recent.map((v) => v.vn)),
     vaxReviewsOf(recent.map((v) => v.vn)),
     db().from("appointments").select("appoint_date, purpose, status").in("hn", vars).gt("appoint_date", since30).in("status", ["scheduled", "confirmed", "reschedule_requested"]).order("appoint_date").then((r) => (r.data ?? []) as { appoint_date: string; purpose: string | null }[]),
     medRows.length ? db().from("hb_med_logs").select("med_id, day, slot").in("med_id", medRows.map((m) => m.id)).gte("day", addDays(today, -6)).then((r) => (r.data ?? []) as { med_id: string; day: string; slot: string }[]) : Promise.resolve([]),
     accountsOf(links),
+    vaccineSeriesOf([hn]).catch(() => new Map<string, VaccineSeries[]>()),
+    hisVaccineRows(hn).catch(() => []),
+    db().from("hb_med_requests").select("id, vn, icode, med_id, kind, note, created_at").eq("subject", subject).eq("status", "open"),
+    completeCourse(), staleDays(),
+    visitHistoryOfHn(hn, 100).catch((): VisitHistory => ({ hn, total: 0, visits: [] })),
+    bodyOf(subject, hn),
   ]);
   const recordedIcodes = new Map<string, Set<string>>();
   for (const m of medRows) if (m.vn && m.icode) (recordedIcodes.get(m.vn) ?? recordedIcodes.set(m.vn, new Set()).get(m.vn)!).add(m.icode);
   const vaxDb = (vax ?? []) as { id: string; name: string; dose_no: number; given_on: string; vn: string | null; icode: string | null }[];
-  const apptSeries = (await vaccineSeriesOf([hn]).catch(() => new Map<string, VaccineSeries[]>())).get(hn.replace(/^0+/, "")) ?? [];
+  const apptSeries = seriesBy.get(hn.replace(/^0+/, "")) ?? [];
   const apptGiven = new Set(apptSeries.flatMap((x) => x.doses.filter((d) => d.given).map((d) => d.date)));
   // เข็มที่: นับจากทุกแหล่ง (สมุด + นัดชุดวัคซีน + ประวัติจ่ายยาใน iService) · นัดเข็มถัดไป: นัดแรกหลัง visit ที่เป็นเรื่องวัคซีน/เข็ม
-  const hisVax = await hisVaccineRows(hn).catch(() => []);
   const vaxHistory: VaxDose[] = [
     ...vaxDb.map((x) => ({ name: x.name, givenOn: x.given_on, doseNo: x.dose_no })),
     ...[...seriesRows(apptSeries), ...hisVax].map((x) => ({ name: x.name, givenOn: x.givenOn, doseNo: x.doseNo })),
   ];
   const nextGuess = (after: string) => appts.find((a) => a.appoint_date > after && /วัคซีน|vaccin|เข็ม/i.test(a.purpose ?? ""))?.appoint_date ?? null;
   // คำขอจากคนไข้: ใส่วิธีกินยาจาก visit (setup) · แก้วิธีกินยาในสมุด (change) · ยาที่ต้องกินจนหมด
-  const { data: askRows } = await db().from("hb_med_requests").select("id, vn, icode, med_id, kind, note, created_at").eq("subject", subject).eq("status", "open");
   const asks = (askRows ?? []) as { id: string; vn: string | null; icode: string | null; med_id: string | null; kind: "setup" | "change"; note: string | null; created_at: string }[];
   const setupAsked = new Set(asks.filter((a) => a.kind === "setup").map((a) => `${a.vn}:${a.icode}`));
   const changeAsks = new Map<string, { id: string; note: string | null; at: string }[]>();
   for (const a of asks) if (a.kind === "change" && a.med_id) (changeAsks.get(a.med_id) ?? changeAsks.set(a.med_id, []).get(a.med_id)!).push({ id: a.id, note: a.note, at: a.created_at });
-  const [course, stale] = await Promise.all([completeCourse(), staleDays()]);
   // วิธีใช้ที่จำไว้ของยาใน visit ที่ยังรอบันทึก: เติมในหน้ากำหนดวิธีใช้ยา + คำนวณว่ายาหมดแล้วหรือยัง
   const openVns = new Set(recent.filter((v) => !reviews.get(v.vn)).map((v) => v.vn));
   const openIcodes = [...openVns].flatMap((vn) => (lines.get(vn) ?? []).filter((l) => !l.vaccine).map((l) => l.icode));
@@ -781,9 +784,9 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
     // ใช้นับเข็มในฟอร์มเพิ่มวัคซีน
     vaxHistory,
     // ประวัติการมาทั้งหมด (เหมือนแผงแชท) · ยาที่ได้แต่ละครั้ง
-    history: await visitHistoryOfHn(hn, 100).catch((): VisitHistory => ({ hn, total: 0, visits: [] })),
+    history,
     thresholds: t,
-    body: await bodyOf(subjectOfHn(hn), hn),
+    body,
   };
 }
 export type PatientBook = Awaited<ReturnType<typeof patientBook>>;

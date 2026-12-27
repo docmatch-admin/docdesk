@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChatBadge } from "./chat-badge";
 import { AppointmentBadge } from "./appointment-badge";
 import { LabBadge } from "./lab-badge";
 import { Icon } from "./icons";
+import { WarmLink } from "./nav-link";
 
 type Counts = { mustCall: number; reschedule: number; total: number };
 
@@ -21,17 +21,17 @@ export function MobileNav({ chatStaff, calls, labUnmatched = 0 }: { chatStaff: b
   return (
     <nav className="mobile-tabbar" aria-label="เมนูหลัก">
       {chatStaff && (
-        <Link href="/inbox" prefetch={false} aria-label="แชท" className={on("/inbox") ? "on" : ""} aria-current={on("/inbox") ? "page" : undefined}>
+        <WarmLink href="/inbox" aria-label="แชท" className={on("/inbox") ? "on" : ""} aria-current={on("/inbox") ? "page" : undefined}>
           <span className="mnav-icon"><Icon name="chat" size={22} /><ChatBadge /></span><span>แชท</span>
-        </Link>
+        </WarmLink>
       )}
-      <Link href="/appointments" prefetch={false} aria-label="นัดหมาย" className={on("/appointments") ? "on" : ""} aria-current={on("/appointments") ? "page" : undefined}>
+      <WarmLink href="/appointments" aria-label="นัดหมาย" className={on("/appointments") ? "on" : ""} aria-current={on("/appointments") ? "page" : undefined}>
         <span className="mnav-icon"><Icon name="calendar" size={22} /><AppointmentBadge initial={calls} channel="appointment-badge-mobile" /></span>
         <span>นัดหมาย</span>
-      </Link>
-      <Link href="/menu" prefetch={false} aria-label="เมนู" className={inMenu ? "on" : ""} aria-current={on("/menu") ? "page" : undefined}>
+      </WarmLink>
+      <WarmLink href="/menu" aria-label="เมนู" className={inMenu ? "on" : ""} aria-current={on("/menu") ? "page" : undefined}>
         <span className="mnav-icon"><Icon name="menu" size={22} />{chatStaff && <LabBadge initial={labUnmatched} channel="lab-badge-mobile" dot />}</span><span>เมนู</span>
-      </Link>
+      </WarmLink>
     </nav>
   );
 }

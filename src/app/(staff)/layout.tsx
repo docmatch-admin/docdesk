@@ -80,7 +80,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
         <NavLink href="/health-book" title="สมุดสุขภาพ"><span className="nav-icon" aria-hidden="true"><Icon name="heartPulse" size={20} /></span><span className="nav-label">สมุดสุขภาพ</span><HealthBookBadge /></NavLink>
         {chatStaff && <NavLink href="/deposits" title="เงินมัดจำ"><span className="nav-icon" aria-hidden="true"><Icon name="receipt" size={20} /></span><span className="nav-label">เงินมัดจำ</span></NavLink>}
         {chatStaff && <NavLink href="/reports" title="รายงาน"><span className="nav-icon" aria-hidden="true"><Icon name="chart" size={20} /></span><span className="nav-label">รายงาน</span></NavLink>}
-        {isAdmin && <NavLink href="/sensitive-log" title="ประวัติแชทลับ"><span className="nav-icon" aria-hidden="true"><Icon name="lock" size={20} /></span><span className="nav-label">ประวัติแชทลับ</span></NavLink>}
+        {isAdmin && <NavLink live href="/sensitive-log" title="ประวัติแชทลับ"><span className="nav-icon" aria-hidden="true"><Icon name="lock" size={20} /></span><span className="nav-label">ประวัติแชทลับ</span></NavLink>}
         {canOpenSettings(me.role) && <NavLink href="/settings" title="ตั้งค่า"><span className="nav-icon" aria-hidden="true"><Icon name="settings" size={20} /></span><span className="nav-label">ตั้งค่า</span></NavLink>}
         {isAdmin && <NavLink href="/knowledge" title="ฐานข้อมูล & คำตอบ"><span className="nav-icon" aria-hidden="true"><Icon name="book" size={20} /></span><span className="nav-label">ฐานข้อมูล &amp; คำตอบ</span></NavLink>}
         <div className="nav-foot">

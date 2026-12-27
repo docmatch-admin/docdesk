@@ -288,6 +288,8 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 .form { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 16px; }
 .kb-list { display: flex; flex-direction: column; gap: 10px; }
 .kb-item.off, .ex-item.off { opacity: .5; }
+/* รายการยาวหลายร้อยการ์ด: วาดเฉพาะที่เห็นบนจอ */
+.kb-item, .ex-item { content-visibility: auto; contain-intrinsic-size: auto 140px; }
 .ex-item { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .mode-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
 .mode-card { text-align: left; border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 10px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { saveSnapshot, snapshotOf } from "@/lib/snapshot";
 import { thaiShortDate } from "@/lib/appointment-rules";
 import { DEPOSIT_STATUS_LABEL, formatBaht, type Deposit, type DepositStatus } from "@/lib/deposit-rules";
 import { Icon } from "../icons";
@@ -24,13 +25,21 @@ export function DepositsClient({ isAdmin, initialId }: { isAdmin: boolean; initi
   const [drawer, setDrawer] = useState<{ id?: string; isNew?: boolean } | null>(initialId ? { id: initialId } : null);
   const [toast, setToast] = useState("");
 
+  const shownKey = useRef("");
   const load = useCallback(async () => {
     setLoading(true);
     const p = new URLSearchParams({ status: tab, q, page: String(page) });
+    const key = `deposits?${p}`;
+    const show = (d: { rows?: Deposit[]; total?: number; totals?: { openCount: number; openAmount: number } }) => { setRows(d.rows ?? []); setTotal(d.total ?? 0); setTotals(d.totals ?? null); };
+    const snap = shownKey.current !== key ? snapshotOf<Parameters<typeof show>[0]>(key) : null;
+    shownKey.current = key;
+    if (snap) show(snap);
     const j = await fetch(`/api/deposits?${p}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+    if (shownKey.current !== key) return;
     setLoading(false);
-    if (!j) return;
-    setRows(j.rows ?? []); setTotal(j.total ?? 0); setTotals(j.totals ?? null);
+    if (!j || j.error) return;
+    saveSnapshot(key, j);
+    show(j);
   }, [tab, q, page]);
   useEffect(() => { const t = setTimeout(load, q ? 300 : 0); return () => clearTimeout(t); }, [load, q]);
 

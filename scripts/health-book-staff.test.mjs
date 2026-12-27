@@ -508,3 +508,14 @@ test("นับเข็มวัคซีนจากประวัติ: จ
   assert.equal(R.nextDoseNo(b.vaxHistory, "ไข้หวัดใหญ่", "2026-12-17"), 1, "วัคซีนอื่นไม่ปนกัน");
   assert.equal(R.nextDoseNo([], "", "2026-12-17"), 1);
 });
+
+test("ข้อมูลล่าสุดของรายการ (snapshot): เห็นทันทีเมื่อกลับมา · เก่ากว่า 10 นาทีไม่ใช้ · ล้างได้ · ไม่โตไม่จบ", async () => {
+  const N = await import("../src/lib/snapshot.ts");
+  N.saveSnapshot("a", { rows: [1] }, 0);
+  assert.deepEqual(N.snapshotOf("a", 1000), { rows: [1] });
+  assert.equal(N.snapshotOf("a", 11 * 60_000), null);
+  for (let i = 0; i < 50; i++) N.saveSnapshot(`k${i}`, i, 0);
+  assert.equal(N.snapshotOf("a", 1), null, "เกิน 40 รายการ ตัวเก่าสุดหลุด");
+  N.clearSnapshots();
+  assert.equal(N.snapshotOf("k49", 1), null);
+});

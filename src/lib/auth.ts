@@ -8,12 +8,17 @@ export type { StaffRole } from "./auth-types";
 export interface StaffContext { id: string; email: string | null; role: StaffRole; displayName: string; mustChangePassword: boolean; canViewSensitive: boolean; sensitiveAcked: boolean }
 
 /** เจ้าหน้าที่ที่ล็อกอินอยู่ คืน null ถ้าไม่ได้ล็อกอิน ไม่มีแถวใน staff หรือถูกปิดบัญชี */
-/** ผู้ใช้ที่ล็อกอิน (ถาม Supabase Auth ครั้งเดียวต่อคำขอ — layout และหน้าใช้ผลเดียวกัน ด้วย React cache) */
-export const getAuthUser = cache(async () => {
-  const sb = await supabaseServer();
-  const { data: { user } } = await sb.auth.getUser();
-  return user;
-});
+/**
+ * ผู้ใช้จาก token: ตรวจลายเซ็น + วันหมดอายุในเครื่องด้วย public key ของโปรเจกต์ (ไม่ต้องถามเซิร์ฟเวอร์ Auth ทุกคำขอ)
+ * โปรเจกต์ที่ยังใช้กุญแจแบบเดิม getClaims ถามเซิร์ฟเวอร์ให้เอง · บัญชีถูกปิดยังเช็คจากตาราง staff ทุกครั้ง
+ */
+async function tokenUser(sb: Awaited<ReturnType<typeof supabaseServer>>): Promise<{ id: string; email: string | null } | null> {
+  const { data, error } = await sb.auth.getClaims();
+  const c = data?.claims;
+  return !error && c?.sub ? { id: c.sub, email: typeof c.email === "string" ? c.email : null } : null;
+}
+/** ผู้ใช้ที่ล็อกอิน (ครั้งเดียวต่อคำขอ — layout และหน้าใช้ผลเดียวกัน ด้วย React cache) */
+export const getAuthUser = cache(async () => tokenUser(await supabaseServer()));
 
 /** ครั้งเดียวต่อคำขอ (layout + หน้า เรียกซ้ำได้ไม่เสียเวลา) */
 export const getStaffContext = cache(async (): Promise<StaffContext | null> => {
@@ -40,7 +45,7 @@ export const requireAppointmentStaff = () => requireAnyStaff();
 
 async function requireAnyStaff() {
   const sb = await supabaseServer();
-  const { data: { user } } = await sb.auth.getUser();
+  const user = await tokenUser(sb);
   if (!user) {
     return { user: null, role: null, canViewSensitive: false, error: NextResponse.json({ error: "unauthorized" }, { status: 401 }) } as const;
   }

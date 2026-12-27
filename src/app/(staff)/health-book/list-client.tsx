@@ -1,5 +1,6 @@
 "use client";
 
+import { saveSnapshot, snapshotOf } from "@/lib/snapshot";
 import { DateInput } from "@/components/date-input";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -19,6 +20,7 @@ interface UserRow { uid: string; name: string | null; avatar: string | null; boo
 interface WaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; line?: boolean; drugs: string[]; review: VisitReview; asked?: number; skip?: "finished" | "stale" | null }
 /** ปุ่มของ visit: บันทึกยา → พิมพ์ฉลาก → พิมพ์อีกครั้ง */
 const waitAction = (w: WaitRow) => (w.asked || !w.review ? "บันทึกยา" : w.review.status === "none" ? "แก้" : w.review.printed ? "พิมพ์อีกครั้ง" : "พิมพ์ฉลาก");
+interface ListData { rows?: Row[]; tab: string; total?: number; summary?: Summary | null; fetchedAt?: string | null }
 interface VaxRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; line?: boolean; vaccines: string[]; review: VaxReview }
 interface SelfRow { id: string; name: string; relation: string; owner: string | null; avatar: string | null; inChat: boolean; createdAt: string; meds: number; lastUsed: string | null }
 interface AllRow { hn: string; name: string; accounts: number; linkedAt: string; usedAt: string | null; meds: number }
@@ -111,6 +113,14 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
     if (url.href !== window.location.href) window.history.replaceState(null, "", url);
   }, [tab, page, qd, sort, date]);
 
+  const shownKey = useRef("");
+  const show = useCallback((j: ListData) => {
+    setRows(j.rows ?? []);
+    setRowsTab(parseHbTab(j.tab));
+    setTotal(j.total ?? 0);
+    setSummary(j.summary ?? null);
+    if (j.fetchedAt !== undefined) setFetchedAt(j.fetchedAt ?? null);
+  }, []);
   const load = useCallback(async () => {
     if (size === null) return;
     abort.current?.abort();
@@ -120,21 +130,22 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
     const p = new URLSearchParams({ tab, q: qd, page: String(page), size: String(size) });
     if (HB_TAB_SORTS[tab].includes(sort.by)) { p.set("sort", sort.by); p.set("dir", sort.dir); }
     if ((tab === "wait" || tab === "vaccine") && date) p.set("date", date);
+    const key = `hb?${p}`;
+    const snap = shownKey.current !== key ? snapshotOf<ListData>(key) : null;
+    shownKey.current = key;
+    if (snap) show(snap);
     const res = await fetch(`/api/health-book/staff?${p}`, { signal: ctrl.signal }).catch(() => null);
     if (ctrl.signal.aborted) return;
     const j = res?.ok ? await res.json().catch(() => null) : null;
     if (ctrl.signal.aborted) return;
     setFailed(!j);
     if (j) {
-      setRows(j.rows ?? []);
-      setRowsTab(parseHbTab(j.tab));
-      setTotal(j.total ?? 0);
-      setSummary(j.summary ?? null);
-      if (j.fetchedAt !== undefined) setFetchedAt(j.fetchedAt ?? null);
+      saveSnapshot(key, j);
+      show(j);
       if (typeof j.page === "number" && j.page !== page) setPage(j.page);
     }
     setLoading(false);
-  }, [tab, qd, page, date, size, sort]);
+  }, [tab, qd, page, date, size, sort, show]);
   useEffect(() => { load(); }, [load]);
   const liveTab = (tab === "wait" || tab === "vaccine") && (!date || date === today);
   const refreshBusy = useRef(false);
