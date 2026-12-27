@@ -121,7 +121,7 @@ export async function draftDrugLabel(icode: unknown, timeoutMs = LABEL_DRAFT_TIM
  * stock = วันหมดอายุของล็อตที่จ่ายตาม FEFO จากระบบจัดซื้อยา (ไม่มี = null)
  * status "drafting" = ยาที่ยังไม่มีข้อมูลฉลาก (info = null): หน้าต่างฉลากเรียก POST action "draft" ทีละยาเอง ไม่รอ AI ในนี้
  */
-export interface LabelItem { med: LabelMed; info: DrugLabelInfo | null; status: "ready" | "drafting"; date: string; stock: DrugExpiry | null }
+export interface LabelItem { med: LabelMed; info: DrugLabelInfo | null; status: "ready" | "drafting"; date: string; stock: DrugExpiry | null; relabel?: boolean }
 export interface LabelSheet { header: Omit<LabelHeader, "date">; lang: LabelLang; items: LabelItem[] }
 
 /**
@@ -146,7 +146,7 @@ export async function labelSheet(rawHn: unknown, opts: { vn?: unknown; ids?: unk
   if (!rows.length) throw new LabelError("ยังไม่มียาที่บันทึกว่าจ่ายจริง จึงพิมพ์ฉลากไม่ได้", 404);
   const vns = [...new Set(rows.map((r) => r.vn).filter(isId))];
   const icodes = [...new Set(rows.map((r) => r.icode))];
-  const [{ data: lines }, { data: visits }, { data: labels }, settings, clinic, lang, stock] = await Promise.all([
+  const [{ data: lines }, { data: visits }, { data: labels }, settings, clinic, lang, stock, { data: edits }] = await Promise.all([
     vns.length ? db().from("his_visit_drug_cache").select("vn, icode, qty, unit").in("vn", vns).in("icode", icodes) : Promise.resolve({ data: [] }),
     db().from("his_visit_cache").select("vn, patient_name, visit_date").in("hn", vars).order("visit_date", { ascending: false }).limit(20),
     db().from("hb_drug_labels").select(LABEL_COLS).in("icode", icodes),
@@ -154,7 +154,10 @@ export async function labelSheet(rawHn: unknown, opts: { vn?: unknown; ids?: unk
     labelClinic(),
     defaultLang(vars),
     drugExpiries(icodes),
+    // จำนวนที่เจ้าหน้าที่แก้ + ฉลากที่ต้องพิมพ์ใหม่ (ยังไม่ได้รัน migration 101 = error → ใช้จำนวนจาก iService)
+    db().from("hb_meds").select("id, qty, unit, relabel").in("id", rows.map((r) => r.id)),
   ]);
+  const editOf = new Map(((edits ?? []) as { id: string; qty: number | string | null; unit: string | null; relabel: boolean | null }[]).map((e) => [e.id, e]));
   const lineOf = new Map(((lines ?? []) as { vn: string; icode: string; qty: number | string | null; unit: string | null }[]).map((l) => [`${l.vn}:${l.icode}`, l]));
   const vRows = (visits ?? []) as { vn: string; patient_name: string | null; visit_date: string }[];
   const dateOf = new Map(vRows.map((v) => [v.vn, v.visit_date]));
@@ -165,15 +168,18 @@ export async function labelSheet(rawHn: unknown, opts: { vn?: unknown; ids?: unk
     lang,
     items: rows.map((r) => {
       const l = r.vn ? lineOf.get(`${r.vn}:${r.icode}`) : undefined;
+      const e = editOf.get(r.id);
+      const qty = e?.qty ?? l?.qty;
       return {
         med: {
           id: r.id, name: normalizeDrugName(r.name), icode: r.icode, vn: r.vn, dose: r.dose, method: r.method, meal: r.meal, times: r.times ?? [],
-          prn: r.prn, altDay: r.alt_day, note: r.note, qty: l?.qty == null ? null : Number(l.qty), unit: cleanHisText(l?.unit ?? "") || null,
+          prn: r.prn, altDay: r.alt_day, note: r.note, qty: qty == null ? null : Number(qty), unit: cleanHisText(l?.unit ?? e?.unit ?? "") || null,
         },
         info: have.get(r.icode) ?? null,
         status: have.has(r.icode) ? "ready" : "drafting",
         date: (r.vn && dateOf.get(r.vn)) || r.start_date,
         stock: stock.get(r.icode) ?? null,
+        ...(e?.relabel ? { relabel: true } : {}),
       };
     }),
   };
@@ -245,5 +251,7 @@ export async function logLabelPrint(staffId: string, rawHn: unknown, b: Record<s
     const vns = [...new Set(((data ?? []) as { vn: string | null }[]).map((m) => m.vn))];
     if (vns.length === 1 && vns[0]) vn = vns[0];
   }
+  const qtys = (b.qtys && typeof b.qtys === "object" ? b.qtys : {}) as Record<string, unknown>;
+  await Promise.all(ids.map((id) => db().from("hb_meds").update({ relabel: false, label_qty: typeof qtys[id] === "number" ? qtys[id] : null }).eq("id", id).eq("subject", subjectOfHn(hn))));
   await db().from("hb_label_prints").insert({ hn, vn, med_ids: ids, lang, printed_by: staffId, printed_at: now });
 }

@@ -48,7 +48,7 @@ export function RxLabel({ v }: { v: LabelView }) {
  * พิมพ์ฉลากยา (drawer ขวา): เลือกยา · ตรวจ/ยืนยันข้อมูลที่ AI ร่าง · ยาแบ่งบรรจุใส่ EXP · พรีวิวขนาดจริง · พิมพ์ 1 ยา = 1 ดวง
  * พิมพ์ได้เมื่อยาที่เลือกครบทุกข้อตามประกาศ สธ. 2565 และไม่มีข้อมูลที่ยังไม่บันทึก
  */
-export function LabelDrawer({ hn, source, onClose }: { hn: string; source: LabelSource; onClose: () => void }) {
+export function LabelDrawer({ hn, source, onClose, onPrinted }: { hn: string; source: LabelSource; onClose: () => void; onPrinted?: () => void }) {
   const [sheet, setSheet] = useState<LabelSheet | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [lang, setLang] = useState<LabelLang>("th");
@@ -81,9 +81,11 @@ export function LabelDrawer({ hn, source, onClose }: { hn: string; source: Label
         if (e) ex[it.med.icode] = e;
       }
       const wait = [...new Set(s.items.filter((it) => it.status === "drafting" && it.med.icode).map((it) => it.med.icode!))];
+      // แก้ยาหลังพิมพ์: เลือกไว้เฉพาะฉลากที่ต้องพิมพ์ใหม่ (ติ๊กตัวอื่นเพิ่มได้)
+      if ("vn" in source && s.items.some((it) => it.relabel)) setOff(new Set(s.items.filter((it) => !it.relabel).map((it) => it.med.id)));
       setSheet(s); setLang(s.lang); setInfos(inf); setExps(ex); setDrafting(new Set(wait));
       setDrafts(Object.fromEntries(Object.entries(inf).map(([k, v]) => [k, pickFields(v)])));
-      setOpenIc(s.items.find((it) => it.med.icode && !wait.includes(it.med.icode) && labelMissing(inf[it.med.icode], s.lang, ex[it.med.icode] ?? "").length)?.med.icode ?? null);
+      setOpenIc(s.items.find((it) => it.med.icode && (it.relabel || !s.items.some((x) => x.relabel)) && !wait.includes(it.med.icode) && labelMissing(inf[it.med.icode], s.lang, ex[it.med.icode] ?? "").length)?.med.icode ?? null);
       // ยาที่ยังไม่มีข้อมูลฉลาก: ร่างทีละยาพร้อมกัน เสร็จแถวไหนเติมแถวนั้น (ยังไม่ยืนยัน) · ยาอื่นยืนยันได้ระหว่างรอ
       for (const ic of wait) {
         fetch(`/api/health-book/staff/${encodeURIComponent(hn)}/labels`, {
@@ -100,6 +102,7 @@ export function LabelDrawer({ hn, source, onClose }: { hn: string; source: Label
       }
     }).catch(() => alive && setLoadErr("โหลดข้อมูลฉลากไม่สำเร็จ"));
     return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hn, query]);
 
   useEffect(() => {
@@ -153,10 +156,10 @@ export function LabelDrawer({ hn, source, onClose }: { hn: string; source: Label
       setPrinting(false);
       const exp: Record<string, string> = {};
       for (const it of chosen) if (infos[it.med.icode!]?.repack && validExp(exps[it.med.icode!])) exp[it.med.icode!] = exps[it.med.icode!]!;
-      fetch(`/api/health-book/staff/${encodeURIComponent(hn)}/labels`, {
+      void fetch(`/api/health-book/staff/${encodeURIComponent(hn)}/labels`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "printed", ids: chosen.map((it) => it.med.id), vn: "vn" in source ? source.vn : null, lang, exps: exp }),
-      }).catch(() => {});
+        body: JSON.stringify({ action: "printed", ids: chosen.map((it) => it.med.id), qtys: Object.fromEntries(chosen.map((it) => [it.med.id, it.med.qty])), vn: "vn" in source ? source.vn : null, lang, exps: exp }),
+      }).catch(() => {}).then(() => onPrinted?.());
     };
     // รอฟอนต์และ portal ฉลากพร้อมก่อนเปิดหน้าพิมพ์
     setTimeout(() => (document.fonts?.ready ?? Promise.resolve()).then(() => { window.print(); done(); }), 150);

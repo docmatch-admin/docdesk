@@ -310,12 +310,12 @@ export const clampHbPageSize = (v: unknown) => {
 export const rowsThatFit = (space: number, headH: number, rowH: number) => clampHbPageSize(rowH > 0 ? Math.floor((space - headH) / rowH) : 0);
 
 /** สถานะของ visit ในสมุด */
-export type VisitReview = { status: "recorded" | "none"; count: number; printed?: number } | null;
+export type VisitReview = { status: "recorded" | "none"; count: number; printed?: number; relabel?: number; ehp?: number } | null;
 /** รอบันทึก (ยังมียาที่ไม่มีวิธีใช้) → รอพิมพ์ฉลาก (ยาครบแล้ว) → พิมพ์แล้ว N ครั้ง */
-export const reviewLabel = (r: VisitReview) => (!r ? "รอบันทึก" : r.status === "none" ? "ไม่มียาที่ต้องบันทึก" : r.printed ? `พิมพ์แล้ว ${r.printed} ครั้ง` : "รอพิมพ์ฉลาก");
-export const reviewClass = (r: VisitReview) => (!r ? "wait" : r.status === "none" ? "" : r.printed ? "ok" : "wait");
+export const reviewLabel = (r: VisitReview) => (!r ? "รอบันทึก" : r.status === "none" ? "ไม่มียาที่ต้องบันทึก" : r.ehp ? "EHP เปลี่ยน ตรวจสอบ" : r.relabel ? `รอพิมพ์ใหม่ ${r.relabel} ฉลาก` : r.printed ? `พิมพ์แล้ว ${r.printed} ครั้ง` : "รอพิมพ์ฉลาก");
+export const reviewClass = (r: VisitReview) => (!r ? "wait" : r.status === "none" ? "" : r.ehp ? "bad" : r.printed && !r.relabel ? "ok" : "wait");
 /** ลำดับในรายการ: รอบันทึก → รอพิมพ์ฉลาก → พิมพ์แล้ว/ไม่มียา */
-export const reviewRank = (r: VisitReview) => (!r ? 0 : r.status === "recorded" && !r.printed ? 1 : 2);
+export const reviewRank = (r: VisitReview) => (!r || r.ehp ? 0 : r.status === "recorded" && (!r.printed || r.relabel) ? 1 : 2);
 
 /** visit ที่ยังรอบันทึกยาจะนับเป็น "รอ" แค่ช่วงนี้ (visit เก่ากว่านี้ก่อนเริ่มใช้สมุดไม่ค้างเป็นงาน) */
 export const PENDING_DAYS = 7;

@@ -1,6 +1,7 @@
 import { rxQuietToday, withRxUsage } from "./rx-capture";
 import { autoDays, nextDoseNo, reviewRank, rxPlan, vaxGivenOn, vaxVisitState, type VaxDose } from "./health-book-staff-rules";
 import { supabaseAdmin } from "./supabase/admin";
+import { ehpDiff, ehpPending, type HisBase, type HisLine, type MedChange } from "./visit-med-edit-rules";
 import { hnVariants, normalizeHn } from "./patient-link-store";
 import { bangkokClock, bangkokToday } from "./appointment-rules";
 import { bodyOf, thresholds } from "./health-book-store";
@@ -50,7 +51,7 @@ export async function staleDays(): Promise<number> {
   return normalizeStaleDays((data as { value?: unknown } | null)?.value);
 }
 /** วิธีใช้ตั้งต้นของยา (preset) · คนที่ไม่เคยได้ยานี้ใช้ค่านี้ */
-async function presetsOf(icodes: string[]): Promise<Record<string, Plan>> {
+export async function presetsOf(icodes: string[]): Promise<Record<string, Plan>> {
   const out: Record<string, Plan> = {};
   const ids = [...new Set(icodes)];
   if (!ids.length) return out;
@@ -217,7 +218,7 @@ async function visitsBetween(from: string, to: string): Promise<(VisitDbRow & { 
   return rows.flatMap((v) => { const hn = normalizeHn(v.hn); if (!hn || seen.has(v.vn)) return []; seen.add(v.vn); return [{ ...v, line: linked.has(hn) }]; });
 }
 
-async function drugLines(vns: string[], codes: VaccineCode[], visits?: VisitDbRow[]): Promise<Map<string, VisitDrugLine[]>> {
+export async function drugLines(vns: string[], codes: VaccineCode[], visits?: VisitDbRow[]): Promise<Map<string, VisitDrugLine[]>> {
   const out = new Map<string, VisitDrugLine[]>();
   if (!vns.length) return out;
   const data = await allRows<{ vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }>(vns, (part, a, b) =>
@@ -241,15 +242,40 @@ async function rangeData(from: string, to: string, codes: VaccineCode[]): Promis
 async function reviewsOf(vns: string[]): Promise<Map<string, VisitReview>> {
   const out = new Map<string, VisitReview>();
   if (!vns.length) return out;
-  const [data, pdata] = await Promise.all([
+  const [data, pdata, rdata] = await Promise.all([
     allRows<{ vn: string; status: "recorded" | "none"; med_count: number }>(vns, (part, a, b) => db().from("hb_visit_reviews").select("vn, status, med_count").in("vn", part).order("vn").range(a, b)),
     allRows<{ vn: string | null }>(vns, (part, a, b) => db().from("hb_label_prints").select("vn").in("vn", part).order("id").range(a, b)),
+    // ยังไม่ได้รัน migration 101 = error → ไม่มีฉลากที่ต้องพิมพ์ใหม่ (หน้าไม่พัง)
+    allRows<{ vn: string }>(vns, (part, a, b) => db().from("hb_meds").select("vn").eq("relabel", true).eq("active", true).in("vn", part).order("id").range(a, b)),
   ]);
+  const relabel = new Map<string, number>();
+  for (const m of rdata) relabel.set(m.vn, (relabel.get(m.vn) ?? 0) + 1);
   const prints = new Map<string, number>();
   for (const p of pdata) if (p.vn) prints.set(p.vn, (prints.get(p.vn) ?? 0) + 1);
-  for (const r of data) out.set(r.vn, { status: r.status, count: r.med_count, printed: prints.get(r.vn) ?? 0 });
+  for (const r of data) out.set(r.vn, { status: r.status, count: r.med_count, printed: prints.get(r.vn) ?? 0, ...(relabel.get(r.vn) ? { relabel: relabel.get(r.vn) } : {}) });
   return out;
 }
+
+interface EditedRow { id: string; vn: string; icode: string | null; active: boolean; dose: string | null; method: string | null; meal: Meal; times: string[] | null; prn: boolean | null; alt_day: boolean | null; qty: number | string | null; his_base: HisBase | null }
+export const hisLineOf = (l: VisitDrugLine): HisLine => ({ usage: l.usage, qty: l.qty, unit: l.unit });
+/** ยาที่เจ้าหน้าที่แก้ไว้ แล้ว EHP เปลี่ยนเป็นค่าอื่นทีหลัง: VN → รหัสแถวยา → ค่าใน EHP ตอนนี้ · pending = VN ที่ EHP ยังไม่แก้ตาม */
+export async function ehpDiffsOf(vns: string[], lines: Map<string, VisitDrugLine[]>, pending?: Set<string>) {
+  const out = new Map<string, Map<string, NonNullable<ReturnType<typeof ehpDiff>>>>();
+  if (!vns.length) return out;
+  const rows = await allRows<EditedRow>(vns, (part, a, b) => db().from("hb_meds").select("id, vn, icode, active, dose, method, meal, times, prn, alt_day, qty, his_base").not("his_base", "is", null).in("vn", part).order("id").range(a, b));
+  for (const m of rows) {
+    const ls = lines.get(m.vn);
+    // ยังไม่มีรายการยาจาก iService เลย = ข้อมูลยังไม่มา ไม่ใช่หมอลบ
+    if (!ls?.length) continue;
+    const l = ls.find((x) => x.icode === m.icode);
+    const med = { ...m, qty: m.qty == null ? null : Number(m.qty) }, now = l ? hisLineOf(l) : null;
+    if (ehpPending(med, m.his_base, now)) pending?.add(m.vn);
+    const d = ehpDiff(med, m.his_base, now, !!m.his_base?.swapOf && !ls.some((x) => x.icode === m.his_base!.swapOf));
+    if (d) (out.get(m.vn) ?? out.set(m.vn, new Map()).get(m.vn)!).set(m.id, d);
+  }
+  return out;
+}
+const withEhp = (r: VisitReview, n: number | undefined): VisitReview => (r && n ? { ...r, ehp: n } : r);
 
 /** วัคซีนของ visit ที่ลงสมุดแล้ว: VN → รหัสยา */
 async function vaxRecordedOf(vns: string[]): Promise<Map<string, Set<string>>> {
@@ -305,18 +331,28 @@ async function visitsOnDay(day: string, codes: VaccineCode[], to = day, withAsks
   const [firstReviews, stale] = await Promise.all([reviewsOf(mine.map((v) => v.vn)), staleDays()]);
   // ได้วิธีใช้จากหมอแล้ว แต่ยังไม่ได้ลงสมุด: ลงให้เองเลย (หน้ารายการรีเฟรชทุก 30 วินาที)
   // เฉพาะ visit ในช่วงที่ลงให้เอง และมียาที่ยังไม่ได้ลงจริง (ปกติลงตั้งแต่ตอนส่วนขยายส่งมาแล้ว) ไม่ทำซ้ำทุกรอบรีเฟรช
-  const rxVisits = mine.filter((v) => v.visit_date >= addDays(today, -(AUTO_DAYS - 1)) && !firstReviews.get(v.vn) && medLines(lines.get(v.vn)).some((l) => l.rx));
+  const rxVisits = mine.filter((v) => v.visit_date >= addDays(today, -(AUTO_DAYS - 1)) && firstReviews.get(v.vn)?.status !== "none" && medLines(lines.get(v.vn)).some((l) => l.rx));
   const inBook = new Set<string>(), active = new Set<string>();
   if (rxVisits.length) {
     const { data } = await db().from("hb_meds").select("vn, icode, active").in("vn", rxVisits.map((v) => v.vn)).eq("source", "clinic");
     for (const m of (data ?? []) as { vn: string; icode: string | null; active: boolean }[]) { inBook.add(`${m.vn}|${m.icode}`); if (m.active) active.add(`${m.vn}|${m.icode}`); }
   }
+  // พิมพ์ฉลากไปแล้วแต่ EHP เปลี่ยนจำนวน (ยังไม่ได้รัน migration 101 = ข้ามไป)
+  const printedVns = rxVisits.filter((v) => firstReviews.get(v.vn)?.printed).map((v) => v.vn);
+  const qtyChanged = new Set<string>();
+  if (printedVns.length) {
+    const { data } = await db().from("hb_meds").select("vn, icode, label_qty").in("vn", printedVns).eq("active", true).eq("relabel", false).is("qty", null).not("label_qty", "is", null);
+    for (const m of (data ?? []) as { vn: string; icode: string | null; label_qty: number | string }[]) {
+      const q = lines.get(m.vn)?.find((l) => l.icode === m.icode)?.qty;
+      if (q != null && q !== Number(m.label_qty)) qtyChanged.add(m.vn);
+    }
+  }
   const rxHns = [...new Set(rxVisits.filter((v) => {
     const ls = medLines(lines.get(v.vn)), key = (l: VisitDrugLine) => `${v.vn}|${l.icode}`;
-    return ls.some((l) => l.rx && !inBook.has(key(l))) || ls.every((l) => active.has(key(l)));
+    return qtyChanged.has(v.vn) || ls.some((l) => l.rx && !inBook.has(key(l))) || (!firstReviews.get(v.vn) && ls.every((l) => active.has(key(l))));
   }).map((v) => normalizeHn(v.hn)!))];
   const changed = rxHns.length ? (await Promise.all(rxHns.map((hn) => autoRecordVisits(hn).catch(() => 0)))).some((n) => n > 0) : false;
-  const reviews = changed ? await reviewsOf(mine.map((v) => v.vn)) : firstReviews;
+  const [reviews, ehp] = await Promise.all([changed ? reviewsOf(mine.map((v) => v.vn)) : firstReviews, ehpDiffsOf(mine.map((v) => v.vn), lines)]);
   // ยาหมดแล้ว/เก่าเกิน: คำนวณเฉพาะ visit ที่ยังไม่บันทึก
   const open = mine.filter((v) => !reviews.get(v.vn));
   const openIcodes = open.flatMap((v) => medLines(lines.get(v.vn)).map((l) => l.icode));
@@ -324,11 +360,11 @@ async function visitsOnDay(day: string, codes: VaccineCode[], to = day, withAsks
   return mine.flatMap((v) => {
     const meds = medLines(lines.get(v.vn));
     if (!meds.length) return [];
-    const review = reviews.get(v.vn) ?? null;
+    const review = withEhp(reviews.get(v.vn) ?? null, ehp.get(v.vn)?.size);
     return [{ vn: v.vn, hn: normalizeHn(v.hn)!, name: v.patient_name?.trim() || `HN ${shortHn(v.hn)}`, date: v.visit_date, time: v.visit_time, doctor: v.doctor_name, line: v.line, drugs: meds.map((l) => l.name), review, asked: asks.get(v.vn) ?? 0, skip: review || asks.get(v.vn) ? null : visitSkip(v.visit_date, meds, withPerson(presets, plansBy.get(subjectOfHn(normalizeHn(v.hn)!))), today, stale) }];
   }).sort((a, b) => b.asked - a.asked || (a.skip && !a.review ? 2 : reviewRank(a.review)) - (b.skip && !b.review ? 2 : reviewRank(b.review)) || (a.time ?? "").localeCompare(b.time ?? ""));
 }
-const medPending = (r: WaitRow) => (!r.review && !r.skip) || r.asked > 0;
+const medPending = (r: WaitRow) => (!r.review && !r.skip) || !!r.review?.ehp || r.asked > 0;
 
 export interface VaxWaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; line: boolean; vaccines: string[]; review: VaxReview }
 /** visit ของวันนั้นที่มีวัคซีนในใบสั่งยา (ทุกคน เหมือนหน้ายา) · ยังไม่บันทึกขึ้นก่อน */
@@ -692,13 +728,13 @@ export function clinicVitalsText(v: { bps?: number | null; bpd?: number | null; 
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : null;
 }
-export interface BookVisit { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; vitals: string | null; lines: VisitDrugLine[]; review: VisitReview; pending: boolean; skip: VisitSkip; vax: BookVisitVax[]; vaxReview: VaxReview; noRx: number }
+export interface BookVisit { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; vitals: string | null; lines: VisitDrugLine[]; review: VisitReview; pending: boolean; skip: VisitSkip; vax: BookVisitVax[]; vaxReview: VaxReview; noRx: number; printable: number; ehpWait: boolean; lastEdit: { changes: MedChange[]; at: string } | null }
 /** วัคซีนใน visit + ค่าที่เติมให้ในฟอร์ม (เจ้าหน้าที่แก้ได้ทุกช่องก่อนบันทึก) */
 export interface BookVisitVax { icode: string; drugName: string; name: string; recordedId: string | null; inAppt: boolean; doseNo: number; nextDue: string | null }
 export interface BookBody { heightCm: number | null; estimate: number | null }
 export interface BookLab { id: string; date: string | null; notifiedAt: string | null; viewedAt: string | null; hasPdf: boolean; values: "done" | "review" | "failed" | null }
 
-function hnOrThrow(raw: unknown): string {
+export function hnOrThrow(raw: unknown): string {
   const hn = typeof raw === "string" ? normalizeHn(raw) : null;
   if (!hn) throw new HbStaffError("HN ไม่ถูกต้อง", 404);
   return hn;
@@ -739,6 +775,13 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
     visitHistoryOfHn(hn, 100).catch((): VisitHistory => ({ hn, total: 0, visits: [] })),
     bodyOf(subject, hn),
   ]);
+  const vns = recent.map((v) => v.vn);
+  const ehpWait = new Set<string>();
+  const [ehp, bookedRows, edits] = await Promise.all([
+    ehpDiffsOf(vns, lines, ehpWait),
+    allRows<{ vn: string }>(vns, (part, a, b) => db().from("hb_meds").select("vn").eq("subject", subject).eq("source", "clinic").eq("active", true).not("icode", "is", null).in("vn", part).order("id").range(a, b)),
+    allRows<{ vn: string; changes: MedChange[]; created_at: string }>(vns, (part, a, b) => db().from("hb_visit_med_edits").select("vn, changes, created_at").in("vn", part).order("created_at", { ascending: false }).range(a, b)),
+  ]);
   const recordedIcodes = new Map<string, Set<string>>();
   for (const m of medRows) if (m.vn && m.icode) (recordedIcodes.get(m.vn) ?? recordedIcodes.set(m.vn, new Set()).get(m.vn)!).add(m.icode);
   const vaxDb = (vax ?? []) as { id: string; name: string; dose_no: number; given_on: string; vn: string | null; icode: string | null }[];
@@ -763,7 +806,8 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
   const bookVisits: BookVisit[] = recent.flatMap((v) => {
     const ls = (lines.get(v.vn) ?? []).map((l) => ({ ...l, recorded: !!recordedIcodes.get(v.vn)?.has(l.icode), asked: setupAsked.has(`${v.vn}:${l.icode}`), course: isCompleteCourse(l.name, course) }));
     if (!medLines(ls).length && !vaxLines(ls).length) return [];
-    const review = reviews.get(v.vn) ?? null;
+    const review = withEhp(reviews.get(v.vn) ?? null, ehp.get(v.vn)?.size);
+    const lastEdit = edits.find((e) => e.vn === v.vn);
     const vaxRec = new Set(vaxDb.flatMap((x) => (x.vn === v.vn && x.icode ? [x.icode] : [])));
     const { review: vaxReview, inAppt } = vaxVisitState(vaxLines(ls), vaxReviews.get(v.vn) ?? null, vaxRec, apptGiven.get(v.visit_date));
     const vaxOf = vaxLines(ls).map((l): BookVisitVax => {
@@ -773,7 +817,7 @@ export async function patientBook(rawHn: unknown, now = Date.now()) {
     });
     // คนไข้ขอวิธีกินยาจาก visit นี้ = ยังต้องบันทึกเสมอ
     const skip = review || ls.some((l) => l.asked) ? null : visitSkip(v.visit_date, medLines(ls), withPerson(presets, mine), today, stale);
-    return [{ vax: vaxOf, vaxReview, vn: v.vn, date: v.visit_date, time: v.visit_time, doctor: v.doctor_name, diagnosis: v.diagnosis ?? null, vitals: clinicVitalsText(v), lines: ls, review, skip, noRx: medRows.filter((m) => m.vn === v.vn && m.created_by === AUTO_MEMORY && !m.staff_id).length, pending: !review && !skip && medLines(ls).length > 0 && v.visit_date >= addDays(today, -(PENDING_DAYS - 1)) }];
+    return [{ ehpWait: ehpWait.has(v.vn), printable: bookedRows.filter((m) => m.vn === v.vn).length, lastEdit: lastEdit ? { changes: lastEdit.changes, at: lastEdit.created_at } : null, vax: vaxOf, vaxReview, vn: v.vn, date: v.visit_date, time: v.visit_time, doctor: v.doctor_name, diagnosis: v.diagnosis ?? null, vitals: clinicVitalsText(v), lines: ls, review, skip, noRx: medRows.filter((m) => m.vn === v.vn && m.created_by === AUTO_MEMORY && !m.staff_id).length, pending: !review && !skip && medLines(ls).length > 0 && v.visit_date >= addDays(today, -(PENDING_DAYS - 1)) }];
   });
   const latest = vRows[0];
   const bookVitals = ((vitals ?? []) as VitalDb[]).map((v) => viewVital(v, t));
@@ -820,7 +864,7 @@ async function accountsOf(links: LineLink[]) {
 // ---------------------------------------------------------------------------
 // บันทึกยา
 // ---------------------------------------------------------------------------
-const AUTO_RX = "auto:rx", AUTO_MEMORY = "auto:memory";
+export const AUTO_RX = "auto:rx", AUTO_MEMORY = "auto:memory";
 const AUTO_DAYS = 3;
 type AutoRow = { id: string; icode: string | null; created_by: string | null; staff_id: string | null; active: boolean; dose: string | null; method: string | null; meal: Meal; times: string[] | null; prn: boolean | null; alt_day: boolean | null; note: string | null; start_date: string; end_date: string | null };
 
@@ -852,6 +896,17 @@ export async function autoRecordVisits(rawHn: unknown, now = Date.now()): Promis
   const rows = (rdata ?? []) as (AutoRow & { vn: string })[];
   const asks = (adata ?? []) as { id: string; vn: string | null; icode: string | null }[];
   let changed = 0;
+  // หมอแก้หรือเพิ่มยาหลังพิมพ์ฉลากไปแล้ว: ฉลากตัวนั้นต้องพิมพ์ใหม่ (ยังไม่ได้รัน migration 101 = ข้ามไป)
+  const relabel = async (vn: string, icode: string) => { if (reviews.get(vn)?.printed) await db().from("hb_meds").update({ relabel: true }).eq("vn", vn).eq("icode", icode).eq("source", "clinic"); };
+  const printedVns = meds.map((x) => x.v.vn).filter((vn) => reviews.get(vn)?.printed);
+  const { data: ldata } = printedVns.length ? await db().from("hb_meds").select("id, vn, icode, qty, label_qty, relabel").in("vn", printedVns).eq("source", "clinic").eq("active", true) : { data: [] };
+  for (const m of (ldata ?? []) as { id: string; vn: string; icode: string | null; qty: number | string | null; label_qty: number | string | null; relabel: boolean | null }[]) {
+    const l = meds.find((x) => x.v.vn === m.vn)?.ls.find((x) => x.icode === m.icode);
+    // จำนวนบนฉลากไม่ตรงกับ EHP แล้ว (ยาที่เจ้าหน้าที่แก้จำนวนเองไม่นับ)
+    if (m.relabel || m.qty != null || m.label_qty == null || l?.qty == null || Number(m.label_qty) === l.qty) continue;
+    await db().from("hb_meds").update({ relabel: true }).eq("id", m.id);
+    changed++;
+  }
   for (const { v, ls } of meds) {
     const hasRx = ls.some((l) => l.rx);
     for (const l of ls) {
@@ -880,6 +935,7 @@ export async function autoRecordVisits(rawHn: unknown, now = Date.now()): Promis
         if (error) continue;
         if (asked.length) await db().from("hb_med_requests").update({ status: "done", done_at: at }).in("id", asked);
       }
+      await relabel(v.vn, l.icode);
       changed++;
     }
     // หมอลบยาออกจากใบสั่งใน EHP: เอายาที่ระบบลงให้เองออก
@@ -897,7 +953,7 @@ export async function autoRecordVisits(rawHn: unknown, now = Date.now()): Promis
   return changed;
 }
 
-async function visitOf(hn: string, vn: unknown): Promise<VisitDbRow> {
+export async function visitOf(hn: string, vn: unknown): Promise<VisitDbRow> {
   if (!isId(vn)) throw new HbStaffError("ไม่พบ visit นี้", 404);
   const { data } = await db().from("his_visit_cache").select("vn, hn, visit_date, visit_time, doctor_name").eq("vn", vn).maybeSingle();
   const v = data as VisitDbRow | null;
@@ -905,7 +961,7 @@ async function visitOf(hn: string, vn: unknown): Promise<VisitDbRow> {
   return v;
 }
 
-function planRow(p: Record<string, unknown>, start: string) {
+export function planRow(p: Record<string, unknown>, start: string) {
   const bad = checkPlan(p);
   if (bad) throw new HbStaffError(bad);
   const prn = p.prn === true;
@@ -925,7 +981,7 @@ async function rememberPreset(icode: string, name: string, row: ReturnType<typeo
   await db().from("hb_drug_presets").upsert([{ icode, name, plan, updated_by: staffId, updated_at: new Date().toISOString() }], { onConflict: "icode", ignoreDuplicates: true });
 }
 
-async function setReview(vn: string, hn: string, visitDate: string, staffId: string, status: "recorded" | "none") {
+export async function setReview(vn: string, hn: string, visitDate: string, staffId: string, status: "recorded" | "none") {
   const { count } = await db().from("hb_meds").select("id", { count: "exact", head: true }).eq("vn", vn).eq("source", "clinic").eq("active", true);
   const { error } = await db().from("hb_visit_reviews").upsert({ vn, hn, visit_date: visitDate, status, med_count: status === "none" ? 0 : count ?? 0, reviewed_by: staffId, reviewed_at: new Date().toISOString() }, { onConflict: "vn" });
   if (error) throw new HbStaffError("บันทึกไม่สำเร็จ", 500);
@@ -1000,6 +1056,11 @@ export async function updateStaffMed(staffId: string, rawHn: unknown, b: Record<
   const { data: out, error } = await db().from("hb_meds").update({ ...patch, staff_id: staffId, updated_at: now }).eq("id", m.id).select(MED_COLS).maybeSingle();
   if (error || !out) throw new HbStaffError("บันทึกไม่สำเร็จ", 500);
   await db().from("hb_med_requests").update({ status: "done", done_by: staffId, done_at: now }).eq("med_id", m.id).eq("status", "open");
+  // ยาจาก visit: จำค่าใน EHP ตอนที่แก้ไว้เทียบทีหลัง · พิมพ์ฉลากไปแล้ว = ต้องพิมพ์ใหม่ (ยังไม่ได้รัน migration 101 = ข้ามไป)
+  if (m.vn && m.icode) {
+    const [line, rv] = await Promise.all([drugLines([m.vn], []).then((x) => x.get(m.vn!)?.find((l) => l.icode === m.icode)), reviewsOf([m.vn])]);
+    await db().from("hb_meds").update({ his_base: { line: line ? hisLineOf(line) : null }, ...(b.stop !== true && rv.get(m.vn)?.printed ? { relabel: true } : {}) }).eq("id", m.id);
+  }
   if (m.vn && b.stop === true) {
     const { data: r } = await db().from("hb_visit_reviews").select("vn, visit_date, status").eq("vn", m.vn).maybeSingle();
     const rv = r as { vn: string; visit_date: string; status: "recorded" | "none" } | null;

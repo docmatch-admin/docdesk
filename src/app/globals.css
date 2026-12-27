@@ -3018,3 +3018,47 @@ body > .rl-print { display: none; }
 /* หัว visit: แพทย์/โรคย่อด้วย … สถานะ + ปุ่มแก้อยู่บรรทัดเดียวกันชิดขวาเสมอ */
 .hb-visit-head > .muted:not(.hb-visit-vitals) { flex: 1 1 0; }
 .hb-visit-state { display: inline-flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+
+/* ---------- แก้ยาที่จ่าย (หลังบันทึก/พิมพ์ฉลาก) ---------- */
+.hb-edits { border-top: 1px solid var(--line); padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.hb-edits > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hb-edits .lab-chip { width: 88px; flex: none; text-align: center; }
+.hb-edits .one, .med-edit .one { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hb-visit:has(.hb-edits) .hb-visit-head { border-bottom: 0; }
+.med-edit { --me-h: 32px; --me-mid: 64px; }
+.med-edit .drawer-head { gap: 12px; }
+.me-body { gap: 8px; }
+.me-item { flex: none; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.me-item.on, .me-item.ask { border-color: var(--warning-ink); }
+.me-item.gone { border-color: var(--danger-border); }
+.me-top { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.me-top b { flex: 1; font-size: 14px; font-weight: 600; }
+.me-top .cut { text-decoration: line-through; color: var(--muted); }
+.me-top .link-btn { min-height: 24px; font-size: 13px; }
+.me-ctl { display: flex; align-items: center; gap: 8px; }
+.me-ctl .link-btn { font-size: 13px; white-space: nowrap; height: var(--me-h); }
+.me-unit { flex: 1; }
+.link-btn.me-del { color: var(--danger-ink); }
+.me-step { flex: none; display: grid; grid-template-columns: var(--me-h) var(--me-mid) var(--me-h); height: var(--me-h); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.me-step button { border: 0; padding: 0; background: var(--bg); font-size: 18px; line-height: 1; cursor: pointer; }
+.me-step button:disabled { opacity: .4; cursor: default; }
+.me-step input { height: 100%; border: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line); border-radius: 0; padding: 0; text-align: center; font-weight: 600; }
+.me-ehp { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--warning-soft); color: var(--warning-ink); }
+.me-ehp .segmented { align-self: flex-start; }
+.me-plan { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; display: flex; flex-direction: column; gap: 12px; }
+.me-find { flex: none; border: 1px solid var(--blue); border-radius: 8px; overflow: hidden; }
+.me-find input { border: 0; border-radius: 0; }
+.me-find button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 40px; padding: 6px 10px; border: 0; border-top: 1px solid var(--line); background: none; font-size: 14px; text-align: left; cursor: pointer; }
+.me-find button:hover, .me-find button:focus-visible { background: var(--blue-soft); }
+.me-find > div { padding: 8px 10px; border-top: 1px solid var(--line); }
+.btn.me-add { flex: none; border-style: dashed; color: var(--blue); }
+.me-hist { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 4px; }
+.me-hist h3 { margin: 0; font-size: 14px; }
+.me-foot { border-top: 1px solid var(--line); padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+.me-foot p { margin: 0; }
+.me-warn { padding: 8px 12px; border-radius: 8px; background: var(--warning-soft); color: var(--warning-ink); font-size: 13px; }
+.me-btns { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.5fr); gap: 8px; }
+.me-btns .btn { padding-left: 8px; padding-right: 8px; white-space: nowrap; }
+.me-btns .btn:first-child { padding: 0 16px; }
+@supports (corner-shape: squircle) { .me-item { border-radius: 15px; corner-shape: squircle; } }
+@media (max-width: 640px) { .med-edit { --me-h: 40px; --me-mid: 38px; } .med-edit .drawer-body { scrollbar-gutter: auto; } .me-ctl { gap: 4px; } .me-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom)); } }

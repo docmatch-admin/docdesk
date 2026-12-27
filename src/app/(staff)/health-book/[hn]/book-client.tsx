@@ -7,17 +7,18 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "../../icons";
 import { levelArrow, levelTone, shortHn, splitLevelLabel, type Thresholds } from "@/lib/health-book-rules";
 import {
-  addDays, autoDays, daysNote, decodeUsageCode, endDateOf, guessPlan, joinMethod, nextDoseNo, rxPlan, vaccineGroupOf, type VaxDose, MEAL_OPTIONS, METHODS, reviewClass, reviewLabel, skipLabel, splitMethod, vaxReviewClass, vaxReviewLabel,
-  thDateFull, thDateShort, TIME_PRESETS, usageText, whenShort, type Plan as RxPlan,
+  addDays, autoDays, guessPlan, nextDoseNo, rxPlan, vaccineGroupOf, type VaxDose, reviewClass, reviewLabel, skipLabel, vaxReviewClass, vaxReviewLabel,
+  thDateFull, thDateShort, whenShort, type Plan as RxPlan,
 } from "@/lib/health-book-staff-rules";
 import { LabValuesModal } from "./lab-values-modal";
 import { PointsCard } from "./points-card";
 import { LabelDrawer, type LabelSource } from "./label-drawer";
+import { MedEditDrawer } from "./med-edit-drawer";
+import { planBody, PlanFields, type Plan } from "./plan-fields";
+import { changeLabel, changeText } from "@/lib/visit-med-edit-rules";
 import { VisitHistoryBlock } from "../../inbox/visit-history";
 import type { BookMed, BookVaccine, BookVisit, BookVisitVax, BookVital, PatientBook, VisitDrugLine } from "@/lib/health-book-staff";
 
-/** วิธีใช้ในฟอร์ม: + จำนวนวัน (ข้อความ) · auto = จำนวนวันคำนวณเอง · code = รหัสวิธีใช้ที่พิมพ์อยู่ · from = มาจากไหน */
-type Plan = RxPlan & { days: string; auto: boolean; code: string; from: "rx" | "person" | "preset" | null; on?: string; rx?: string; visit?: boolean };
 type Modal =
   | { kind: "visit"; visit: BookVisit; queue: VisitDrugLine[]; i: number; plan: Plan }
   | { kind: "med"; med: BookMed | null; name: string; start: string; plan: Plan }
@@ -35,6 +36,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
   const [labId, setLabId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [labels, setLabels] = useState<LabelSource | null>(null);
+  const [editVn, setEditVn] = useState<string | null>(null);
 
   const flash = (t: string) => { setToast(t); setTimeout(() => setToast(null), 3000); };
   const load = useCallback(async () => {
@@ -123,6 +125,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
                   onToggle={(ic) => toggle(v.vn, ic)} onStart={() => startVisit(v)}
                   onNone={() => post({ action: "noMeds", vn: v.vn }).then((ok) => ok && flash("บันทึกแล้ว: ไม่มียาที่ต้องบันทึก"))}
                   onReopen={() => post({ action: "reopen", vn: v.vn })}
+                  onEdit={() => setEditVn(v.vn)}
                   onVax={(x) => { setErr(null); setModal({ kind: "vaccine", v: null, from: { vn: v.vn, icode: x.icode, drugName: x.drugName }, name: x.name, doseNo: String(x.doseNo), doseAuto: true, doseTotal: "", givenOn: v.date, nextDue: x.nextDue ?? "" }); }}
                   onNoVax={() => post({ action: "noVaccines", vn: v.vn }).then((ok) => ok && flash("บันทึกแล้ว: ไม่ต้องบันทึกวัคซีน"))}
                   onReopenVax={() => post({ action: "reopenVaccines", vn: v.vn })}
@@ -176,7 +179,9 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
       </div>
 
       {labId && <LabValuesModal id={labId} onClose={() => { setLabId(null); load(); }} />}
-      {labels && <LabelDrawer hn={hn} source={labels} onClose={() => { setLabels(null); void load(); }} />}
+      {labels && <LabelDrawer hn={hn} source={labels} onPrinted={() => void load()} onClose={() => { setLabels(null); void load(); }} />}
+      {editVn && <MedEditDrawer hn={hn} vn={editVn} name={book.name} onClose={() => setEditVn(null)}
+        onSaved={(print) => { const vn = editVn; setEditVn(null); flash("บันทึกแล้ว"); void load(); window.dispatchEvent(new CustomEvent("docdesk:hb-changed")); if (print) setLabels({ vn }); }} />}
       {modal && (
         <div className="hb-modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setModal(null); }}>
           {modal.kind === "visit" && (
@@ -222,7 +227,6 @@ const bkkDay = (iso: string) => new Date(Date.parse(iso) + 7 * 3600_000).toISOSt
 const clockBkk = (iso: string) => new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(11, 16);
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400_000) + 1;
 const qtyText = (l: VisitDrugLine) => (l.qty != null ? `× ${Number.isInteger(l.qty) ? l.qty : l.qty.toFixed(1)}${l.unit ? ` ${l.unit}` : ""}` : "");
-const planBody = (p: Plan) => ({ dose: p.dose, method: p.method, meal: p.meal, times: p.prn ? [] : p.times, prn: p.prn, altDay: p.altDay, note: p.note, days: p.days === "" ? null : Number(p.days) });
 
 /** ค่าตั้งต้น: ที่หมอสั่งใน EHP CiS → วิธีใช้ที่คนนี้ได้ครั้งล่าสุด → preset ของยา → ว่าง · จำนวนวันคำนวณจากจำนวนที่จ่าย */
 function planFor(l: VisitDrugLine, mine?: RxPlan & { on: string }, preset?: RxPlan): Plan {
@@ -238,9 +242,9 @@ function planFor(l: VisitDrugLine, mine?: RxPlan & { on: string }, preset?: RxPl
 }
 
 // ---------------------------------------------------------------------------
-function VisitBox({ v, today, staleDays, focused, picked, busy, onToggle, onStart, onNone, onReopen, onVax, onNoVax, onReopenVax, onLabels }: {
+function VisitBox({ v, today, staleDays, focused, picked, busy, onToggle, onStart, onNone, onReopen, onEdit, onVax, onNoVax, onReopenVax, onLabels }: {
   v: BookVisit; today: string; staleDays: number; focused: boolean; picked: Set<string>; busy: boolean;
-  onToggle: (icode: string) => void; onStart: () => void; onNone: () => void; onReopen: () => void;
+  onToggle: (icode: string) => void; onStart: () => void; onNone: () => void; onReopen: () => void; onEdit: () => void;
   onVax: (x: BookVisitVax) => void; onNoVax: () => void; onReopenVax: () => void; onLabels: () => void;
 }) {
   void today;
@@ -250,7 +254,8 @@ function VisitBox({ v, today, staleDays, focused, picked, busy, onToggle, onStar
   const skipped = !v.review && !!v.skip && !force;
   const medsOpen = meds.length > 0 && !v.review && !skipped;
   // ฉลากยา: เฉพาะยาที่ติ๊กว่าจ่ายจริงแล้ว · ปุ่มอยู่ที่เดิมเสมอ จางเมื่อไม่มียาให้พิมพ์
-  const printable = meds.filter((l) => l.recorded).length;
+  // นับยาที่อยู่ในสมุดจริง (รวมยาที่เจ้าหน้าที่เปลี่ยน/เพิ่ม)
+  const printable = v.printable;
   // visit ที่มีหลายวัคซีน: ตัวที่ยังไม่บันทึกมีปุ่มเสมอ จนครบทุกตัว
   const vaxDone = v.vax.filter((x) => x.recordedId || x.inAppt).length;
   const head = (
@@ -259,7 +264,7 @@ function VisitBox({ v, today, staleDays, focused, picked, busy, onToggle, onStar
       <span className="muted small">{[v.doctor, v.diagnosis].filter(Boolean).join(" · ")}</span>
       {meds.length > 0 && <span className="hb-visit-state">
         <span className={`lab-chip ${skipped ? "" : reviewClass(v.review)}`}>{v.review ? reviewLabel(v.review) : skipped ? skipLabel(v.skip, staleDays) : v.pending ? "รอบันทึก" : "ยังไม่ได้บันทึก"}</span>
-        {v.review && <button type="button" className="link-btn small" disabled={busy} onClick={onReopen}>แก้</button>}
+        {v.review?.status === "none" && <button type="button" className="link-btn small" disabled={busy} onClick={onReopen}>แก้</button>}
         {skipped && <button type="button" className="link-btn small" disabled={busy} onClick={() => setForce(true)}>บันทึก</button>}
       </span>}
       {v.vitals ? <span className="muted small hb-visit-vitals">วัดที่คลินิก: {v.vitals}</span> : null}
@@ -283,10 +288,20 @@ function VisitBox({ v, today, staleDays, focused, picked, busy, onToggle, onStar
           </div>
         </>
       )}
+      {v.review?.status === "recorded" && v.lastEdit && (
+        <div className="hb-edits">
+          {v.lastEdit.changes.map((c, i) => (
+            <div key={i}><span className={`lab-chip ${c.kind === "remove" ? "bad" : "wait"}`}>{changeLabel(c)}</span><span className="one" title={changeText(c)}>{changeText(c)}</span></div>
+          ))}
+        </div>
+      )}
       {meds.length > 0 && v.review && (
         <div className="hb-visit-foot">
-          {v.noRx ? <span className="hb-code-hint warn hb-visit-warn">ไม่ได้รับวิธีใช้จาก EHP {v.noRx} รายการ · ใช้ตามครั้งก่อน ตรวจสอบกับ EHP</span> : null}
-          <button type="button" className="btn primary small" disabled={busy || !printable} onClick={onLabels}><Icon name="printer" />{v.review?.printed ? "พิมพ์อีกครั้ง" : "พิมพ์ฉลากยา"}{printable ? ` ${printable} รายการ` : ""}</button>
+          {v.review.ehp ? <span className="hb-code-hint warn hb-visit-warn">EHP เปลี่ยนหลังแก้ {v.review.ehp} รายการ · กดแก้ยาเพื่อเลือก</span>
+            : v.ehpWait ? <span className="hb-code-hint warn hb-visit-warn">EHP ยังไม่แก้ตาม</span>
+            : v.noRx ? <span className="hb-code-hint warn hb-visit-warn">ไม่ได้รับวิธีใช้จาก EHP {v.noRx} รายการ · ใช้ตามครั้งก่อน ตรวจสอบกับ EHP</span> : null}
+          {v.review.status === "recorded" && <button type="button" className="btn ghost small" disabled={busy} onClick={onEdit}><Icon name="pencil" />แก้ยา</button>}
+          <button type="button" className="btn primary small" disabled={busy || !printable} onClick={onLabels}><Icon name="printer" />{v.review.relabel ? `พิมพ์ใหม่ ${v.review.relabel} รายการ` : `${v.review.printed ? "พิมพ์อีกครั้ง" : "พิมพ์ฉลากยา"}${printable ? ` ${printable} รายการ` : ""}`}</button>
         </div>
       )}
       {v.vax.length > 0 && (
@@ -353,77 +368,6 @@ function MedsCard({ meds, today, onAdd, onEdit, onLabel, onCloseAsk }: { meds: B
 }
 
 // ---------------------------------------------------------------------------
-function PlanFields({ plan, onPlan, qty, unit, start }: { plan: Plan; onPlan: (p: Plan) => void; qty: number | null; unit: string | null; start: string }) {
-  // จำนวนวันคำนวณเองจากจำนวนที่จ่าย จนกว่าเจ้าหน้าที่จะพิมพ์เอง
-  const recalc = (p: Plan): Plan => {
-    if (!p.auto) return p;
-    const d = autoDays(qty, unit, p.dose, p.times.length, p);
-    return { ...p, days: d ? String(d) : "" };
-  };
-  const set = (patch: Partial<Plan>) => onPlan(recalc({ ...plan, ...patch }));
-  const { method, side } = splitMethod(plan.method);
-  const m = METHODS.find((x) => x.key === method) ?? METHODS[0];
-  const decoded = plan.code.trim() ? decodeUsageCode(plan.code, unit) : null;
-  const typeCode = (code: string) => {
-    const d = decodeUsageCode(code, unit);
-    onPlan(d ? recalc({ ...plan, ...d, dose: d.dose || plan.dose, note: d.note || plan.note, code }) : { ...plan, code });
-  };
-  const setTime = (t: string) => set({ prn: false, times: plan.times.includes(t) ? plan.times.filter((x) => x !== t) : [...plan.times, t].sort() });
-  const days = plan.days === "" ? null : Number(plan.days);
-  const end = endDateOf(start, days);
-  return (
-    <>
-      <label className="hb-field">รหัสวิธีใช้
-        <input className="hb-code" value={plan.code} placeholder="เช่น 13pt · 1/2 1a · edb4 · ap2 · mdi2x2 · 1prn" maxLength={20} autoComplete="off" spellCheck={false}
-          onChange={(e) => typeCode(e.target.value)} />
-        {/* ยาจาก visit: วิธีใช้ของหมอ (EHP) เติมให้เลยไม่ต้องขึ้นอะไร · ดึงจาก EHP ไม่ได้ = เตือนให้ตรวจกับ EHP */}
-        <span className={`hb-code-hint ${plan.code.trim() && !decoded ? "bad" : !plan.code.trim() && plan.visit && plan.from !== "rx" ? "warn" : ""}`}>
-          {!plan.code.trim() ? (plan.from === "rx" ? "" : plan.visit ? `ไม่ได้รับวิธีใช้จาก EHP ตรวจสอบกับ EHP อีกครั้ง${plan.from === "person" ? ` · เติมจากที่คนนี้ใช้ครั้งก่อน${plan.on ? ` (${thDateFull(plan.on)})` : ""}` : plan.from === "preset" ? " · เติมจากวิธีใช้ตั้งต้นของยานี้" : ""}` : plan.from === "person" ? `เติมจากที่คนนี้ใช้ครั้งก่อน${plan.on ? ` (${thDateFull(plan.on)})` : ""} ตรวจแล้วแก้ได้` : plan.from === "preset" ? "เติมจากวิธีใช้ตั้งต้นของยานี้ ตรวจแล้วแก้ได้" : "พิมพ์รหัสแล้วระบบเติมให้ หรือเลือกเองด้านล่าง")
-            : decoded ? usageText(decoded) : "ไม่รู้จักรหัสนี้"}
-        </span>
-      </label>
-      <div className="hb-three">
-        <label className="hb-field">วิธีใช้
-          <select value={m.key} onChange={(e) => { const k = e.target.value; const nm = METHODS.find((x) => x.key === k)!; set({ method: joinMethod(k, nm.sides?.[0] ?? ""), meal: nm.oral ? plan.meal ?? "after" : null }); }}>
-            {METHODS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
-          </select>
-        </label>
-        {m.sides ? (
-          <label className="hb-field">ข้าง
-            <select value={side || m.sides[0]} onChange={(e) => set({ method: joinMethod(m.key, e.target.value) })}>
-              {m.sides.map((x) => <option key={x} value={x}>{x}</option>)}
-            </select>
-          </label>
-        ) : (
-          <label className="hb-field">การรับประทาน
-            <select value={m.oral ? plan.meal ?? "" : ""} disabled={!m.oral} onChange={(e) => set({ meal: (e.target.value || null) as RxPlan["meal"] })}>
-              {m.oral ? MEAL_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>) : <option value="">ไม่ต้องระบุ</option>}
-            </select>
-          </label>
-        )}
-        <label className="hb-field">ขนาดยา<input value={plan.dose} placeholder={m.oral ? "1 เม็ด" : "เช่น 1-2 หยด"} maxLength={40} onChange={(e) => set({ dose: e.target.value })} /></label>
-      </div>
-      <div className="hb-field">เวลาใช้ยา
-        <div className="hb-times">
-          {TIME_PRESETS.map((p) => (
-            <button key={p.time} type="button" className={!plan.prn && plan.times.includes(p.time) ? "on" : ""} aria-pressed={!plan.prn && plan.times.includes(p.time)} onClick={() => setTime(p.time)}>{p.label}<br />{p.time}</button>
-          ))}
-        </div>
-        <div className="hb-flags">
-          <button type="button" className={plan.prn ? "on" : ""} aria-pressed={plan.prn} onClick={() => set({ prn: !plan.prn, altDay: false })}>เมื่อมีอาการ</button>
-          <button type="button" className={plan.altDay ? "on" : ""} aria-pressed={plan.altDay} disabled={plan.prn} onClick={() => set({ altDay: !plan.altDay })}>วันเว้นวัน</button>
-        </div>
-      </div>
-      <div className="hb-two">
-        <label className="hb-field">จำนวนวัน<input inputMode="numeric" value={plan.days} placeholder={plan.prn ? "ไม่กำหนด" : "ใช้ต่อเนื่อง"} onChange={(e) => onPlan({ ...plan, days: e.target.value.replace(/\D/g, "").slice(0, 3), auto: false })} /></label>
-        <div className="hb-field">ใช้ถึง<div className="hb-readonly">{end ? thDateFull(end) : plan.prn ? "ไม่กำหนด" : "ใช้ต่อเนื่อง"}</div></div>
-      </div>
-      <label className="hb-field">คำแนะนำเพิ่มเติม<input value={plan.note} placeholder="เช่น รับประทานจนหมด · เขย่าขวดก่อนใช้" maxLength={200} onChange={(e) => onPlan({ ...plan, note: e.target.value })} /></label>
-      <div className="hb-note">{plan.prn || plan.times.length ? daysNote({ qty, unit, dose: plan.dose, times: plan.times.length, days, start, auto: plan.auto, altDay: plan.altDay, prn: plan.prn }) : "เลือกเวลาใช้ยาอย่างน้อย 1 เวลา หรือเลือก เมื่อมีอาการ"}</div>
-    </>
-  );
-}
-
 function VisitMedForm({ m, busy, err, onPlan, onClose, onSave }: { m: Extract<Modal, { kind: "visit" }>; busy: boolean; err: string | null; onPlan: (p: Plan) => void; onClose: () => void; onSave: () => void }) {
   const l = m.queue[m.i];
   const last = m.i === m.queue.length - 1;
