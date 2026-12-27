@@ -355,6 +355,34 @@ test("รอบันทึก: เลือกวันได้ (เฉพา�
   assert.equal(r.summary.waitVax, 2, "การ์ดยังนับ 30 วัน");
 });
 
+test("visit มีหลายวัคซีน: บันทึกตัวแรกแล้วตัวที่เหลือยังบันทึกได้ · ปิดงานเมื่อครบทุกตัว · ไม่ต้องบันทึกที่เหลือได้", async () => {
+  state.tables.his_visit_drug_cache.push({ vn: "V1", icode: "TT", drug_name: "TETANUS TOXOID 0.5 ML", qty: 1, unit: "amp", usage_text: null });
+  const row = async () => (await S.listBook({ tab: "vaccine" }, NOW)).rows.find((x) => x.vn === "V1").review;
+  const visit = async () => (await S.patientBook("5077", NOW)).visits.find((v) => v.vn === "V1");
+  const rec = (icode, name) => S.saveStaffVaccine(STAFF, "5077", { vn: "V1", icode, name, doseNo: 1, givenOn: "2026-12-17" });
+  await rec("VX", "พิษสุนัขบ้า");
+  assert.equal(await row(), null, "เหลืออีกตัว = ยังรอบันทึก");
+  let v = await visit();
+  assert.equal(v.vaxReview, null);
+  assert.deepEqual(v.vax.map((x) => [x.icode, !!x.recordedId]).sort(), [["TT", false], ["VX", true]]);
+  await S.markNoVaccines(STAFF, "5077", "V1");
+  assert.equal(R.vaxReviewLabel(await row()), "บันทึกแล้ว 1 เข็ม", "ไม่บันทึกที่เหลือ = ปิดงาน เข็มแรกยังอยู่");
+  await S.reopenVaccines("5077", "V1");
+  assert.equal(await row(), null);
+  await rec("TT", "บาดทะยัก");
+  assert.deepEqual(await row(), { status: "recorded", count: 2 });
+  v = await visit();
+  assert.deepEqual(v.vaxReview, { status: "recorded", count: 2 });
+});
+
+test("visit มีหลายวัคซีน: นัดชุดปิดให้เฉพาะวัคซีนกลุ่มเดียวกัน", () => {
+  const lines = [{ icode: "A", name: "PCEC RABIES VACCINE(IM) 1ML 1 ML" }, { icode: "B", name: "TETANUS TOXOID 0.5 ML" }];
+  const given = R.vaxGivenOn([{ name: "พิษสุนัขบ้า", givenOn: "2026-12-27" }]).get("2026-12-27");
+  const a = R.vaxVisitState(lines, null, new Set(), given);
+  assert.deepEqual([a.review, [...a.inAppt]], [null, ["A"]]);
+  assert.deepEqual(R.vaxVisitState(lines, null, new Set(["B"]), given).review, { status: "recorded", count: 1 });
+});
+
 test("วัคซีนเชื่อมกับนัดชุดวัคซีน: เข็มที่ฉีดแล้ว + นัดเข็มถัดไปขึ้นในสมุดเอง · งานรอบันทึกปิดเองเมื่อมีในนัด", async () => {
   state.tables.appointment_series = [{ id: "s1", hn: "000005077", title: "วัคซีนพิษสุนัขบ้า IPC" }];
   state.tables.appointment_series_templates = [{ name: "วัคซีนพิษสุนัขบ้า IPC", vaccine: "พิษสุนัขบ้า", code: "IPC" }];

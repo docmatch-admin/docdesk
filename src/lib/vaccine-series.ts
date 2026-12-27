@@ -85,17 +85,6 @@ export function mergeVaccines<T extends { name: string; givenOn: string; nextDue
   return out;
 }
 
-/** วันที่ HN มีเข็มจากนัดชุดวัคซีนที่ฉีดแล้ว (ใช้ปิดงาน "รอบันทึกวัคซีน" อัตโนมัติ) */
-export async function givenDoseDays(hns: string[]): Promise<Map<string, Set<string>>> {
-  const out = new Map<string, Set<string>>();
-  for (const [hn, list] of await vaccineSeriesOf(hns)) {
-    const s = new Set<string>();
-    for (const x of list) for (const d of x.doses) if (d.given) s.add(d.date);
-    out.set(hn, s);
-  }
-  return out;
-}
-
 // ---------------------------------------------------------------------------
 // วัคซีนจากประวัติการจ่ายยาใน iService (ทุก visit ที่ DocDesk เก็บไว้) · ใช้ให้ประวัติวัคซีนครบแม้ไม่ได้ทำนัดชุด
 // ---------------------------------------------------------------------------

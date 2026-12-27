@@ -399,8 +399,26 @@ export function nextDoseNo(history: VaxDose[], name: string, on: string): number
 }
 
 export type VaxReview = { status: "recorded" | "none"; count: number; auto?: boolean } | null;
-export const vaxReviewLabel = (r: VaxReview) => (!r ? "รอบันทึกวัคซีน" : r.status === "none" ? "ไม่บันทึกวัคซีน" : r.auto ? "มีในนัดวัคซีนแล้ว" : `บันทึกแล้ว ${r.count} เข็ม`);
-export const vaxReviewClass = (r: VaxReview) => (!r ? "wait" : r.status === "none" ? "" : "ok");
+export const vaxReviewLabel = (r: VaxReview) => (!r ? "รอบันทึกวัคซีน" : r.status === "none" && !r.count ? "ไม่บันทึกวัคซีน" : r.auto ? "มีในนัดวัคซีนแล้ว" : `บันทึกแล้ว ${r.count} เข็ม`);
+export const vaxReviewClass = (r: VaxReview) => (!r ? "wait" : r.status === "none" && !r.count ? "" : "ok");
+const vaxKey = (drugName: string, name: string) => vaccineGroupOf(drugName, name).trim().toLowerCase();
+/** นัดชุดวัคซีนที่ฉีดแล้ว: วันที่ → กลุ่มวัคซีนที่ได้วันนั้น */
+export function vaxGivenOn(rows: { name: string; givenOn: string }[]): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const r of rows) (out.get(r.givenOn) ?? out.set(r.givenOn, new Set()).get(r.givenOn)!).add(vaxKey(r.name, r.name));
+  return out;
+}
+/**
+ * งานวัคซีนของ visit: ปิดเมื่อทุกตัวลงสมุดแล้วหรือมีในนัดชุดวัคซีน (หรือเจ้าหน้าที่กดไม่ต้องบันทึก) · ค้างแม้ตัวเดียว = null (ยังรอบันทึก)
+ * visit ที่มีวัคซีนตัวเดียว: มีนัดที่ฉีดแล้ววันนั้น = ตัวนั้น · หลายตัว: ต้องเป็นวัคซีนกลุ่มเดียวกับนัด
+ */
+export function vaxVisitState(lines: { icode: string; name: string; vaxName?: string }[], stored: VaxReview, recorded: Set<string>, given?: Set<string>): { review: VaxReview; inAppt: Set<string> } {
+  const inAppt = new Set(lines.filter((l) => !recorded.has(l.icode) && !!given && (lines.length === 1 || given.has(vaxKey(l.name, l.vaxName ?? l.name)))).map((l) => l.icode));
+  if (stored?.status === "none") return { review: stored, inAppt };
+  if (!lines.length || lines.some((l) => !recorded.has(l.icode) && !inAppt.has(l.icode))) return { review: null, inAppt };
+  const count = lines.filter((l) => recorded.has(l.icode)).length;
+  return { review: count ? { status: "recorded", count } : { status: "recorded", count: lines.length, auto: true }, inAppt };
+}
 
 // ---------------------------------------------------------------------------
 // ยาที่ต้องรับประทานจนหมด (ยาฆ่าเชื้อ ฯลฯ): คำแนะนำตั้งต้น · คนไข้แก้วิธีกินไม่ได้

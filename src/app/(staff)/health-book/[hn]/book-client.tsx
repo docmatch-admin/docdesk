@@ -251,6 +251,8 @@ function VisitBox({ v, today, staleDays, focused, picked, busy, onToggle, onStar
   const medsOpen = meds.length > 0 && !v.review && !skipped;
   // ฉลากยา: เฉพาะยาที่ติ๊กว่าจ่ายจริงแล้ว · ปุ่มอยู่ที่เดิมเสมอ จางเมื่อไม่มียาให้พิมพ์
   const printable = meds.filter((l) => l.recorded).length;
+  // visit ที่มีหลายวัคซีน: ตัวที่ยังไม่บันทึกมีปุ่มเสมอ จนครบทุกตัว
+  const vaxDone = v.vax.filter((x) => x.recordedId || x.inAppt).length;
   const head = (
     <div className="hb-visit-head">
       <b>{thDateFull(v.date)}</b>
@@ -291,20 +293,20 @@ function VisitBox({ v, today, staleDays, focused, picked, busy, onToggle, onStar
         <div className="hb-vax">
           <div className="hb-vax-head">
             <span className="small"><b>วัคซีน</b></span>
-            <span className={`lab-chip ${vaxReviewClass(v.vaxReview)}`}>{vaxReviewLabel(v.vaxReview)}</span>
-            {v.vaxReview && !v.vaxReview.auto && <button type="button" className="link-btn small" disabled={busy} onClick={onReopenVax}>แก้</button>}
+            <span className={`lab-chip ${vaxReviewClass(v.vaxReview)}`}>{!v.vaxReview && vaxDone ? `บันทึกแล้ว ${vaxDone} จาก ${v.vax.length} เข็ม` : vaxReviewLabel(v.vaxReview)}</span>
+            {v.vaxReview?.status === "none" && <button type="button" className="link-btn small" disabled={busy} onClick={onReopenVax}>แก้</button>}
           </div>
-          {v.vaxReview?.status !== "none" && v.vax.map((x) => (
+          {v.vax.filter((x) => v.vaxReview?.status !== "none" || x.recordedId || x.inAppt).map((x) => (
             <div key={x.icode} className="hb-drug hb-vax-row">
               <span className="one" title={x.drugName}>{x.drugName}</span>
-              {x.recordedId || v.vaxReview?.auto
+              {x.recordedId || x.inAppt
                 ? <span className="muted small">{x.recordedId ? "บันทึกแล้ว" : "มีในนัดวัคซีน"}</span>
-                : !v.vaxReview && <button type="button" className="btn primary small" disabled={busy} onClick={() => onVax(x)}>บันทึกวัคซีน</button>}
+                : <button type="button" className="btn primary small" disabled={busy} onClick={() => onVax(x)}>บันทึกวัคซีน</button>}
             </div>
           ))}
           {!v.vaxReview && (
             <div className="hb-visit-foot">
-              <button type="button" className="btn ghost small" disabled={busy} onClick={onNoVax}>ไม่ต้องบันทึกวัคซีน</button>
+              <button type="button" className="btn ghost small" disabled={busy} onClick={onNoVax}>{vaxDone ? "ไม่ต้องบันทึกที่เหลือ" : "ไม่ต้องบันทึกวัคซีน"}</button>
             </div>
           )}
         </div>
