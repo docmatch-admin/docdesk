@@ -3,7 +3,8 @@
 import { DateInput } from "@/components/date-input";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { everyVisible } from "@/lib/visible-poll";
 import { Icon } from "../../icons";
 import { levelArrow, levelTone, shortHn, splitLevelLabel, type Thresholds } from "@/lib/health-book-rules";
 import {
@@ -51,8 +52,26 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
     fetch("/api/health-book/staff/refresh", { method: "POST" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (!off && j && !j.skipped) load(); }).catch(() => {});
     return () => { off = true; };
   }, [load]);
+  // หมอเพิ่งสั่ง/แก้ยา: หน้าอัปเดตเองทุก 15 วินาที · กำลังแก้หรือพิมพ์อยู่ = ไม่โหลดทับ
+  const editing = !!(modal || labels || editVn || labId || busy);
+  const editingRef = useRef(editing);
+  useEffect(() => { editingRef.current = editing; }, [editing]);
   useEffect(() => {
-    if (!book || !focusVn) return;
+    let off = false;
+    const typing = () => !!document.activeElement?.closest("input, textarea, select");
+    const stop = everyVisible(async () => {
+      if (editingRef.current || typing()) return;
+      const res = await fetch(`/api/health-book/staff/${encodeURIComponent(hn)}`).catch(() => null);
+      const j = res?.ok ? await res.json().catch(() => null) : null;
+      if (j && !off && !editingRef.current && !typing()) setBook(j);
+    }, 15_000);
+    return () => { off = true; stop(); };
+  }, [hn]);
+  // เลื่อนไปที่ visit ที่กดมาครั้งเดียว (อัปเดตเองแล้วไม่ดึงจอกลับ)
+  const scrolledTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (!book || !focusVn || scrolledTo.current === focusVn) return;
+    scrolledTo.current = focusVn;
     document.getElementById(`visit-${focusVn}`)?.scrollIntoView({ block: "center" });
   }, [book, focusVn]);
 

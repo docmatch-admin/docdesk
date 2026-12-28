@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../icons";
+import { everyVisible } from "@/lib/visible-poll";
 import { AvatarImg } from "../avatar-img";
 import { RELATION_OF, SelfDrawer } from "./self-drawer";
 import { LabPager } from "../lab-results/lab-results-client";
@@ -129,12 +130,15 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
     setSummary(j.summary ?? null);
     if (j.fetchedAt !== undefined) setFetchedAt(j.fetchedAt ?? null);
   }, []);
-  const load = useCallback(async () => {
-    if (size === null) return;
+  const loadBusy = useRef(false);
+  /** quiet = โหลดตามรอบ: ไม่ทำให้ตารางจาง ไม่แย่งรอบที่คนกดเอง ล้มแล้วคงของเดิมไว้ */
+  const load = useCallback(async (quiet = false) => {
+    if (size === null || (quiet && loadBusy.current)) return;
     abort.current?.abort();
     const ctrl = new AbortController();
     abort.current = ctrl;
-    setLoading(true);
+    loadBusy.current = true;
+    if (!quiet) setLoading(true);
     const p = new URLSearchParams({ tab, q: qd, page: String(page), size: String(size) });
     if (HB_TAB_SORTS[tab].includes(sort.by)) { p.set("sort", sort.by); p.set("dir", sort.dir); }
     if ((tab === "wait" || tab === "vaccine") && date) p.set("date", date);
@@ -146,6 +150,8 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
     if (ctrl.signal.aborted) return;
     const j = res?.ok ? await res.json().catch(() => null) : null;
     if (ctrl.signal.aborted) return;
+    loadBusy.current = false;
+    if (quiet && !j) return;
     setFailed(!j);
     if (j) {
       saveSnapshot(key, j);
@@ -156,6 +162,9 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
   }, [tab, qd, page, date, size, sort, show]);
   useEffect(() => { load(); }, [load]);
   const liveTab = (tab === "wait" || tab === "vaccine") && (!date || date === today);
+  // ตัวตั้งเวลาเรียก load ตัวล่าสุดเสมอ (หน้า/ตัวกรอง/ขนาดตารางเปลี่ยนแล้วต้องใช้ค่าใหม่)
+  const loadRef = useRef(load);
+  useEffect(() => { loadRef.current = load; }, [load]);
   const refreshBusy = useRef(false);
   const refresh = useCallback(async () => {
     if (refreshBusy.current) return;
@@ -163,15 +172,17 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
     const r = await fetch("/api/health-book/staff/refresh", { method: "POST" }).catch(() => null);
     const j = r?.ok ? await r.json().catch(() => null) : null;
     refreshBusy.current = false; setRefreshing(false);
-    if (j && !j.skipped) { if (j.fetchedAt) setFetchedAt(j.fetchedAt); load(); }
-  }, [load]);
+    if (j?.fetchedAt) setFetchedAt(j.fetchedAt);
+    if (j) void loadRef.current(true);
+  }, []);
   useEffect(() => {
     if (!liveTab) return;
     refresh();
-    const t = window.setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 30_000);
-    return () => window.clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveTab]);
+    // คนใหม่ / วิธีใช้จากหมอ / เครื่องอื่นพิมพ์แล้ว: รายการขึ้นเองทุก 15 วินาที · ดึงยาจาก iService ทุก 30 วินาที
+    const stopList = everyVisible(() => void loadRef.current(true), 15_000);
+    const stopHis = everyVisible(refresh, 30_000);
+    return () => { stopList(); stopHis(); };
+  }, [liveTab, refresh]);
 
   const pick = (t: HbStaffTab) => {
     if (t !== tab) { const by = HB_TAB_SORTS[t][0] ?? "active"; setSort({ by, dir: HB_SORT_DEFAULT_DIR[by] }); }
