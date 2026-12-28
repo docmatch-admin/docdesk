@@ -6,18 +6,13 @@ import { thaiShortDate } from "@/lib/appointment-rules";
 import { bangkokClock } from "@/lib/time-format";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { Icon } from "../icons";
-import { AppointmentForm, deliveryText, EMPTY_DRAFT, type AppointmentDraft } from "./appointment-form";
+import { deliveryText, EMPTY_DRAFT, maskPhone, shortHn, type AppointmentDraft } from "./appointment-draft";
+import { AppointmentForm } from "./appointment-form";
 
 interface Visit { hn: string; name: string; doctor: string; time: string; phone: string; seq?: number }
 interface Patient { hn: string; name: string; phone: string; lineLinked?: boolean; lastAppointment?: string | null }
 
 /** 0812345678 → 081-XXX-5678 (ปิดกลางในรายการ ค่าเต็มใช้เติมฟอร์ม) */
-export const maskPhone = (p: string) => {
-  const d = p.replace(/\D/g, "");
-  if (d.length === 10) return `${d.slice(0, 3)}-XXX-${d.slice(6)}`;
-  if (d.length === 9) return `${d.slice(0, 2)}-XXX-${d.slice(5)}`;
-  return d ? "XXX" : "";
-};
 /** หน้านัดหมายทำนัดได้เฉพาะคนไข้ที่มี HN คนไข้ใหม่ทำนัดจากแชท */
 type Source = "today" | "search";
 
@@ -26,7 +21,6 @@ const SOURCES: [Source, string][] = [["today", "คนไข้วันนี�
 /** เวลาจาก iService อาจเป็น "13:45:00" หรือ ISO ตัดให้เหลือ HH:MM */
 const clock = (t: string) => t.match(/(\d{1,2}):(\d{2})/)?.slice(1, 3).map((x, i) => (i === 0 ? x.padStart(2, "0") : x)).join(":") ?? t;
 /** HN 000004714 → 4714 อ่านง่ายกว่า (ค่าที่บันทึกยังเป็น HN เต็ม) */
-export const shortHn = (hn: string) => hn.replace(/^0+(?=\d)/, "");
 /** ชื่อหมอจาก HIS มักมีช่องว่างซ้อน */
 const tidy = (s: string) => s.replace(/\s+/g, " ").trim();
 

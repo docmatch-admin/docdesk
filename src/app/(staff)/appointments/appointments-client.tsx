@@ -14,7 +14,7 @@ import type { ChannelType } from "@/lib/types";
 import { Icon } from "../icons";
 import { AppointmentDrawer } from "./appointment-drawer";
 import { channelName } from "./appointment-form";
-import { shortHn } from "./new-appointment";
+import { shortHn } from "./appointment-draft";
 import { NewAppointment } from "./new-appointment";
 import { AppointmentsMobile } from "./appointments-mobile";
 import { AttendancePanel } from "./attendance-panel";

@@ -5,10 +5,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { useLiveChannel } from "@/lib/use-live-channel";
 import { chatBundle } from "@/lib/chat-bundle";
-import { AppointmentDrawer } from "../appointments/appointment-drawer";
-import { AppointmentForm, deliveryText, EMPTY_DRAFT, type SaveResult } from "../appointments/appointment-form";
+import { deliveryText, EMPTY_DRAFT, maskPhone, shortHn, type SaveResult } from "../appointments/appointment-draft";
+import { AppointmentDrawer, AppointmentForm } from "../appointments/appointment-lazy";
 import type { LinkedAccountRow } from "../appointments/linked-accounts";
-import { maskPhone, shortHn } from "../appointments/new-appointment";
 import { AppointmentsSideView, LinkManager, type SideGroup } from "./appointments-side-view";
 import { summarize, type ApptSummary } from "./mobile-chat";
 

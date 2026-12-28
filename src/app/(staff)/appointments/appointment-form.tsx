@@ -9,38 +9,9 @@ import {
   type Appointment, type ClinicSchedule, type DateUnit, type SeriesFrom, type TimeMode,
 } from "@/lib/appointment-rules";
 import type { ChannelType } from "@/lib/types";
+import { channelName, type AppointmentDraft, type SaveResult } from "./appointment-draft";
 import { MonthCalendar, type DayCounts } from "./month-calendar";
 import { TelemedPicker, type OnlineChoice } from "./telemed-picker";
-
-export interface AppointmentDraft {
-  hn: string;
-  patient_name: string;
-  phone: string;
-  appoint_date: string;
-  time_mode: TimeMode;
-  slot_id: string;
-  time_start: string;
-  purpose_id: string;
-  purpose_text: string;
-  instructions: string;
-  provider: string;
-  note: string;
-}
-
-export const EMPTY_DRAFT: AppointmentDraft = {
-  hn: "", patient_name: "", phone: "", appoint_date: "", time_mode: "slot", slot_id: DEFAULT_SLOT_ID, time_start: "",
-  purpose_id: "", purpose_text: "", instructions: "", provider: "", note: "",
-};
-
-export const draftOf = (a: Appointment): AppointmentDraft => ({
-  hn: a.hn ?? "", patient_name: a.patient_name, phone: a.phone ?? "", appoint_date: a.appoint_date,
-  time_mode: a.time_mode, slot_id: a.slot_id ?? DEFAULT_SLOT_ID, time_start: a.time_start.slice(0, 5),
-  purpose_id: a.purpose_id ?? "", purpose_text: a.purpose_text ?? "", instructions: a.instructions ?? "",
-  provider: a.provider ?? "", note: a.note ?? "",
-});
-
-export interface DeliveryResult { sent: boolean; via?: ChannelType; error?: string }
-export interface SaveResult { appointment: Appointment; delivery: DeliveryResult | null; moved?: boolean; shifted?: number }
 
 export interface PurposePreset { id: string; name: string; default_days: number | null; reminder_extra_text: string | null }
 export interface SeriesTemplate {
@@ -49,6 +20,8 @@ export interface SeriesTemplate {
   vaccine?: string | null; code?: string | null; note?: string | null;
   items: { label: string; offset_value: number; offset_unit: DateUnit; from: SeriesFrom }[];
 }
+
+export { channelName, deliveryText, draftOf, EMPTY_DRAFT, type AppointmentDraft, type DeliveryResult, type SaveResult } from "./appointment-draft";
 
 interface FormData {
   /** เชื่อมเทเลเมดแล้ว: ทำนัดออนไลน์ได้ */
@@ -68,16 +41,6 @@ const sameHnKey = (a: string, b: string) => {
   return !!a.trim() && n(a) === n(b);
 };
 export const PHONE_SOURCE_TEXT = { iservice: "ดึงจาก iService", patients: "จากนัดครั้งก่อน", none: "ไม่พบเบอร์ — กรุณากรอก" } as const;
-
-const CHANNEL_NAME: Record<string, string> = { line: "LINE", facebook: "Facebook", instagram: "Instagram", web: "แชทหน้าเว็บ" };
-export const channelName = (c: string | null | undefined) => (c ? CHANNEL_NAME[c] ?? c : "");
-
-/** ข้อความผลการส่งหลังบันทึก */
-export function deliveryText(d: DeliveryResult | null | undefined): string {
-  if (!d) return "";
-  if (d.sent) return `ส่งข้อความนัดทาง ${channelName(d.via)} แล้ว`;
-  return d.error ?? "ส่งข้อความไม่สำเร็จ";
-}
 
 export const OTHER_PURPOSE = "อื่นๆ";
 const monthOf = (date: string) => date.slice(0, 7);
@@ -716,7 +679,7 @@ export function AppointmentForm({ initial, hisName, lockHn = false, conversation
           <span className="appt-field-label">ผู้นัด</span>
           <ProviderSelect value={form.provider} options={data?.providers ?? []} onChange={(v) => set({ provider: v })} />
         </div>}
-        <label className="span2">หมายเหตุ (ภายใน/บนใบนัด)
+        <label className={online || onlineBooked ? "span4" : "span2"}>หมายเหตุ (ภายใน/บนใบนัด)
           <input value={form.note} onChange={(e) => set({ note: e.target.value })} autoComplete="off" />
         </label>
       </div>

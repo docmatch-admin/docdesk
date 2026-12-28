@@ -5,7 +5,7 @@ import { dmy } from "@/lib/date-format";
 import { useEffect, useState } from "react";
 import type { AttendanceRange, AttendanceSummary } from "@/lib/attendance-rules";
 import { thaiShortDate } from "@/lib/appointment-rules";
-import { shortHn } from "./new-appointment";
+import { shortHn } from "./appointment-draft";
 
 const RANGES: [AttendanceRange, string][] = [["7", "7 วัน"], ["30", "30 วัน"], ["month", "เดือนนี้"]];
 const PREV_LABEL: Record<AttendanceRange, string> = { "7": "7 วันก่อน", "30": "30 วันก่อน", month: "เดือนก่อน" };

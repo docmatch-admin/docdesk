@@ -1,7 +1,8 @@
 "use client";
 
 import { saveSnapshot, snapshotOf } from "@/lib/snapshot";
-import { DepositDrawer, type DepositDefaults } from "../deposits/deposit-drawer";
+import dynamic from "next/dynamic";
+import type { DepositDefaults } from "../deposits/deposit-drawer";
 import { DepositsBlock } from "./deposits-block";
 import { thaiDateTime } from "@/lib/time-format";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -43,6 +44,9 @@ import {
   type AiMode, type Conversation, type Message, type SuggestionOption, type SuggestionResult,
 } from "@/lib/types";
 
+/** โหลดโค้ดตอนกดออกใบมัดจำ (ไม่ถ่วงตอนเปิดแอป) */
+const DepositDrawer = dynamic(() => import("../deposits/deposit-drawer").then((m) => m.DepositDrawer), { ssr: false });
+
 /** ยังไม่ได้รัน migration 063: realtime เปลี่ยนติดกันหลายครั้ง → ถามรายการหน้าแรกใหม่ครั้งเดียว */
 const WORK_DEBOUNCE_MS = 2_000;
 /** แถวต่อหน้า (เลื่อนลงสุด = โหลดหน้าถัดไป) */
@@ -52,6 +56,10 @@ const FULL_RELOAD_MS = 55_000;
 /** ฟิลด์ที่ทำให้แชทย้ายช่วง หรือมีงานค้างเปลี่ยน */
 const QUEUE_FIELDS = ["status", "last_direction", "booking_pending", "open_tasks", "ai_review_at", "archived"] as const;
 type ConvPatch = Partial<QueueRow> & { ai_review_at?: string | null };
+
+/** รายการหน้าแรกที่ server ส่งมากับหน้า: ใช้ครั้งเดียว · Next เก็บหน้าเดิมไว้ตอนกดย้อนกลับ ห้ามเอารายการเก่ามาแสดงว่าเป็นของใหม่ */
+const usedFirst = new Set<string>();
+export interface FirstList { key: string; list: InboxListResult | null }
 
 /** รวมแถวใหม่เข้ารายการ (id ซ้ำ = แทนที่) */
 const mergeRows = (prev: QueueRow[], rows: QueueRow[]) => {
@@ -85,10 +93,13 @@ const SENSITIVE_IDLE_MS = 60_000;
 /** รูปเข้าที่ยังโหลดไม่เสร็จนานเกินนี้ถือว่าล้มเหลว (เช่น function ถูกตัดก่อนโหลดเสร็จ) */
 const IMAGE_LOADING_MAX_MS = 2 * 60 * 1000;
 
-export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent"; displayName: string; canViewSensitive: boolean; sensitiveAcked: boolean } }) {
+export function InboxClient({ first, me }: { first?: Promise<FirstList>; me: { id: string; role: "admin" | "agent"; displayName: string; canViewSensitive: boolean; sensitiveAcked: boolean } }) {
   const isAdmin = me.role === "admin";
   const sb = useMemo(() => supabaseBrowser(), []);
   const [convs, setConvs] = useState<QueueRow[]>([]);
+  // ยังไม่ได้รายการครั้งแรก: แสดงโครง ไม่บอกว่า "ตอบครบแล้ว" ทั้งที่ยังไม่รู้
+  const [listReady, setListReady] = useState(false);
+  const firstRef = useRef(first);
   // รายการเดียวแบบคิวงาน 3 ช่วง (รอตอบ / งานค้าง / ล่าสุด) · ปุ่มกรอง ทั้งหมด / รอตอบ / งานค้าง / ของฉัน
   const [qfilter, setQfilter] = useState<InboxFilter>("all");
   // ตัวเลขปุ่มกรอง (ทั้งหมดใน server ไม่ใช่แค่ที่โหลดมา) · หน้าถัดไป · โหมดของ server (queue = migration 063)
@@ -243,13 +254,24 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
     const plain = !searchRef.current.trim() && !tagFilterRef.current.length;
     const key = `inbox:${me.id}:${qfilterRef.current}`;
     const snap = plain && !convsRef.current.length ? snapshotOf<InboxListResult>(key) : null;
-    if (snap) { applyCounts(snap); setConvs(snap.rows); setNextCursor(snap.next); }
-    const j = await fetchList({ limit: String(limit) });
+    if (snap) { applyCounts(snap); setConvs(snap.rows); setNextCursor(snap.next); setListReady(true); }
+    // เปิดหน้า: รายการมากับหน้าแล้ว ไม่ต้องขออีกรอบ · ไม่ได้มา/เคยใช้แล้ว/กรองอยู่ = ขอเอง
+    const sent = firstRef.current;
+    firstRef.current = undefined;
+    let j: InboxListResult | null = null;
+    if (sent && plain && qfilterRef.current === "all") {
+      // await ตรงๆ เท่านั้น: promise ที่ React ส่งมากับหน้า .catch()/.then() ต่อไม่ได้ (คืน undefined)
+      let f: FirstList | null = null;
+      try { f = await sent; } catch { /* หน้าเว็บขอเองด้านล่าง */ }
+      if (f?.list && !usedFirst.has(f.key)) { usedFirst.add(f.key); j = f.list; }
+    }
+    j ??= await fetchList({ limit: String(limit) });
     if (!j || seq !== loadSeq.current) return; // ผลของการค้นหาเก่าที่ตอบช้าต้องไม่ทับผลล่าสุด
     if (plain) saveSnapshot(key, j);
     applyCounts(j);
     setConvs(j.rows);
     setNextCursor(j.next);
+    setListReady(true);
     const open = selectedRef.current;
     if (open && !j.rows.some((c) => c.id === open)) {
       const one = await fetchList({ id: open });
@@ -1038,7 +1060,7 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
           const more = sec === "recent" && !!nextCursor ? "+" : "";
           return (
             <section key={sec} className={`q-section ${sec}`} aria-label={title}>
-              <h3 className="q-head">{title} <span className="q-count">{n}{more}</span></h3>
+              <h3 className="q-head">{title} {listReady && <span className="q-count">{n}{more}</span>}</h3>
               {masked.map((m) => (
                 <div key={m.key} className="conv q-row masked" aria-label="แชทลับรอตอบ">
                   <span className="conv-avatar"><div className="avatar"><Icon name="lock" /></div></span>
@@ -1048,7 +1070,13 @@ export function InboxClient({ me }: { me: { id: string; role: "admin" | "agent";
                   </div>
                 </div>
               ))}
-              {n === 0 && (
+              {!listReady && rows.length === 0 && Array.from({ length: sec === "recent" ? 5 : 1 }, (_, i) => (
+                <div key={i} className="sk-row" aria-hidden="true">
+                  <span className="sk sk-avatar" />
+                  <span className="sk-text"><span className="sk sk-line" /><span className="sk sk-line short" /></span>
+                </div>
+              ))}
+              {listReady && n === 0 && (
                 <div className="q-empty">{sec === "waiting" ? "🎉 ตอบครบแล้ว" : sec === "work" ? "ไม่มีงานค้าง" : search.trim() || tagFilter.length ? "ไม่พบแชทที่ตรงกับการค้นหา" : "ยังไม่มีแชท"}</div>
               )}
               {rows.map((c) => {

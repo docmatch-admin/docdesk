@@ -7,7 +7,8 @@ import { thaiFullDate, type Appointment } from "@/lib/appointment-rules";
 import { repeatReason } from "@/lib/appointment-repeat";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { Icon } from "./icons";
-import { AppointmentForm, deliveryText, draftOf, type AppointmentDraft } from "./appointments/appointment-form";
+import { deliveryText, draftOf, type AppointmentDraft } from "./appointments/appointment-draft";
+import { AppointmentForm } from "./appointments/appointment-lazy";
 
 interface Candidate { appointment: Appointment; days: number; date: string }
 

@@ -10,7 +10,7 @@ import {
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { useLiveChannel } from "@/lib/use-live-channel";
 import { Icon } from "../icons";
-import { shortHn } from "./new-appointment";
+import { shortHn } from "./appointment-draft";
 
 type Row = Appointment & { came_on?: string | null; came_dx?: string | null; series_total: number | null; reschedule_request?: { date: string; time_start: string; time_end: string } | null };
 type Counts = { mustCall: number; reschedule: number; total: number };

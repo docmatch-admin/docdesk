@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { bangkokToday } from "@/lib/appointment-rules";
 import { thaiDate, thaiTime, thaiWeekday } from "@/lib/booking-rules";
-import { AppointmentForm, deliveryText, EMPTY_DRAFT } from "../appointments/appointment-form";
+import { deliveryText, EMPTY_DRAFT } from "../appointments/appointment-draft";
+import { AppointmentForm } from "../appointments/appointment-lazy";
 import { Icon } from "../icons";
 
 export interface BookingCardRow {

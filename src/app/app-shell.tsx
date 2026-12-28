@@ -16,7 +16,6 @@ export const SHELL_TARGET = { signedIn: "/inbox", signedOut: "/login" } as const
 export function AppShell() {
   const router = useRouter();
   useEffect(() => {
-    router.prefetch(SHELL_TARGET.signedIn);
     let gone = false;
     supabaseBrowser().auth.getSession()
       .then(({ data }) => {

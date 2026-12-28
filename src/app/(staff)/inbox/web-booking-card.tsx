@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { bangkokToday, thaiShortDate } from "@/lib/appointment-rules";
 import { parseWebBookingRequest, type WebBookingRequest } from "@/lib/web-booking";
 import type { Message } from "@/lib/types";
-import { AppointmentForm, deliveryText, EMPTY_DRAFT } from "../appointments/appointment-form";
+import { deliveryText, EMPTY_DRAFT } from "../appointments/appointment-draft";
+import { AppointmentForm } from "../appointments/appointment-lazy";
 import { Icon } from "../icons";
 
 /**

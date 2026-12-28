@@ -2145,6 +2145,9 @@ button.lab-card { cursor: pointer; }
 .sk-line.short { width: 40%; margin-top: 8px; }
 .sk-search { height: 36px; margin: 12px; }
 .sk-row { display: flex; align-items: center; gap: 10px; padding: 12px; border-bottom: 1px solid var(--line); }
+/* รายการแชทระหว่างรอ: สูงเท่าแถวจริง หน้าจอไม่ขยับตอนข้อมูลมา */
+.q-section .sk-row { height: 72px; box-sizing: border-box; }
+.q-section .sk-avatar { width: 44px; height: 44px; }
 .sk-avatar { width: 40px; height: 40px; border-radius: 50%; flex: none; }
 .sk-text { flex: 1; min-width: 0; }
 .sk-empty { flex: 1; display: flex; align-items: center; justify-content: center; }
