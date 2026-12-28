@@ -2099,3 +2099,10 @@ test("เหตุผลนัดจากคำขอจอง/พิมพ์�
   assert.equal(rules.instructionsForPurpose("ทำแผล", presets), "");
   assert.equal(rules.instructionsForPurpose("", presets), "");
 });
+
+test("ทำนัดใหม่: คนไข้วันนี้คนละ 1 แถว แม้ iService ส่งซ้ำ", async () => {
+  const { onePerPatient } = await import("../src/lib/appointment-rules.ts");
+  const v = (hn, time, doctor) => ({ hn, time, doctor });
+  const out = onePerPatient([v("000000913", "16:02", ""), v("5100", "15:56", "พญ. ข"), v("913", "16:02", "พญ. ก"), v("000005100", "09:00", "นพ. ค")]);
+  assert.deepEqual(out.map((x) => [x.hn, x.time, x.doctor]), [["000000913", "16:02", "พญ. ก"], ["5100", "15:56", "พญ. ข"]]);
+});

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { thaiShortDate } from "@/lib/appointment-rules";
+import { thaiShortDate, onePerPatient } from "@/lib/appointment-rules";
 import { bangkokClock } from "@/lib/time-format";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { Icon } from "../icons";
@@ -85,7 +85,7 @@ export function NewAppointment({ onClose }: { onClose: () => void }) {
     if (source !== "today" || visits) return;
     setLoading(true);
     call<{ visits: Visit[]; cached?: boolean; cachedAt?: string | null }>({ action: "visits" }).then((d) => {
-      setVisits(d?.visits ?? []);
+      setVisits(onePerPatient(d?.visits ?? []));
       setCachedAt(d?.cached ? d.cachedAt ?? "" : null);
     }).finally(() => setLoading(false));
   }, [source]);

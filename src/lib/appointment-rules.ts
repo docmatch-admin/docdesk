@@ -1161,3 +1161,17 @@ export function instructionsForPurpose(text: string, presets: { name: string; re
     .sort((a, b) => norm(b.name).length - norm(a.name).length)[0];
   return best?.reminder_extra_text?.trim() ?? "";
 }
+
+/**
+ * คนไข้วันนี้ในหน้าทำนัด: คนละ 1 แถว · iService ส่ง visit เดียวกันซ้ำได้ หรือคนเดียวเปิดหลาย visit ในวันเดียว
+ * รายการเรียงใหม่ก่อนอยู่แล้ว → เก็บแถวแรก (ล่าสุด) ถ้าแถวนั้นยังไม่มีชื่อหมอ ใช้ชื่อหมอจากแถวที่มี · HN มีเลข 0 นำหน้าหรือไม่ ถือเป็นคนเดียวกัน
+ */
+export function onePerPatient<T extends { hn: string; doctor: string }>(visits: T[]): T[] {
+  const out = new Map<string, T>();
+  for (const v of visits) {
+    const k = v.hn.trim().replace(/^0+/, ""), had = out.get(k);
+    if (!had) out.set(k, v);
+    else if (!had.doctor.trim() && v.doctor.trim()) out.set(k, { ...had, doctor: v.doctor });
+  }
+  return [...out.values()];
+}
