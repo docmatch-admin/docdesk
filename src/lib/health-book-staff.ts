@@ -464,7 +464,7 @@ export async function hbWaitCount(now = Date.now()) {
   return m.filter(medPending).length + v.filter((r) => !r.review).length;
 }
 
-export async function listBook(o: { tab: HbStaffTab; date?: string | null; q?: string; page?: number; size?: number; sort?: unknown; dir?: unknown }, now = Date.now()) {
+export async function listBook(o: { tab: HbStaffTab; date?: string | null; q?: string; page?: number; size?: number; sort?: unknown; dir?: unknown; nolink?: boolean }, now = Date.now()) {
   const today = bangkokToday(now);
   const size = clampHbPageSize(o.size);
   const pageOf = <T,>(rows: T[], page: number) => pageOfSize(rows, page, size);
@@ -493,29 +493,7 @@ export async function listBook(o: { tab: HbStaffTab; date?: string | null; q?: s
       .sort((a, b) => (dir === "asc" ? 1 : -1) * cmp[sort](a, b) || when(b).localeCompare(when(a)));
     return { tab: o.tab, sort, dir, from, date: day, summary: sum, fetchedAt, ...pageOf(rows, page) };
   }
-  if (o.tab === "users") return { tab: o.tab, ...(await bookUsers(q, page, size, o.sort, o.dir)), summary: await summary(today, codes) };
-  if (o.tab === "self") {
-    const { data } = await db().from("hb_people").select("id, line_user_id, name, relation, created_at").order("created_at", { ascending: false });
-    const all = (data ?? []) as { id: string; line_user_id: string; name: string; relation: string; created_at: string }[];
-    // ค้นได้ทั้งชื่อในสมุดและชื่อ LINE (ชื่อ LINE จาก DocDesk ก่อน · ไม่ถาม LINE ทุกแถวตอนค้น)
-    const known = q ? await lineIdentities([...new Set(all.map((p) => p.line_user_id))], false) : new Map<string, LineIdentity>();
-    const people = all.filter((p) => matchQ(q, p.name, known.get(p.line_user_id)?.name));
-    const paged = pageOf(people, page);
-    const ids = await lineIdentities([...new Set(paged.rows.map((p) => p.line_user_id))], true);
-    const subjects = paged.rows.map((p) => `p:${p.id}`);
-    const [{ data: meds }, activity] = subjects.length
-      ? await Promise.all([db().from("hb_meds").select("subject").in("subject", subjects).eq("active", true), lastActivity(subjects)])
-      : [{ data: [] }, new Map<string, string>()];
-    const medCount = new Map<string, number>();
-    for (const m of (meds ?? []) as { subject: string }[]) medCount.set(m.subject, (medCount.get(m.subject) ?? 0) + 1);
-    return {
-      tab: o.tab, summary: await summary(today, codes), ...paged,
-      rows: paged.rows.map((p) => {
-        const id = ids.get(p.line_user_id);
-        return { id: p.id, name: p.name, relation: p.relation, owner: id?.name ?? null, avatar: id?.avatar ?? null, inChat: !!id?.conversationId, createdAt: p.created_at, meds: medCount.get(`p:${p.id}`) ?? 0, lastUsed: activity.get(`p:${p.id}`) ?? null };
-      }),
-    };
-  }
+  if (o.tab === "users") return { tab: o.tab, ...(await bookUsers(q, page, size, o.sort, o.dir, o.nolink === true)), summary: await summary(today, codes) };
   // คนไข้ทั้งหมด: HN ที่ผูกกับแชท LINE · เรียงตามหัวคอลัมน์ (ค่าเริ่มต้น: ใช้สมุดล่าสุดก่อน)
   const links = await lineLinks();
   const byHn = new Map<string, { hn: string; name: string | null; linkedAt: string; accounts: Set<string> }>();
@@ -558,7 +536,7 @@ export async function listBook(o: { tab: HbStaffTab; date?: string | null; q?: s
 // คนที่ใช้สมุด: บัญชี LINE ที่เปิดสมุดแล้ว (hb_prefs) · สมุดของใครบ้าง · ใช้ล่าสุด
 // ---------------------------------------------------------------------------
 export interface BookUserRow { uid: string; name: string | null; avatar: string | null; books: { label: string; hn: string | null; personId: string | null }[]; usedAt: string }
-async function bookUsers(q: string, page: number, size: number, rawSort: unknown, rawDir: unknown) {
+async function bookUsers(q: string, page: number, size: number, rawSort: unknown, rawDir: unknown, nolink: boolean) {
   const prefs = [...(await bookUserIds()).entries()].map(([line_user_id, updated_at]) => ({ line_user_id, updated_at }));
   const uids = prefs.map((p) => p.line_user_id);
   const { data: chs } = await db().from("channels").select("id").eq("type", "line");
@@ -584,7 +562,7 @@ async function bookUsers(q: string, page: number, size: number, rawSort: unknown
   let rows = prefs.map((p) => {
     const used = [p.updated_at, ...subjectsOf(p.line_user_id).map((x) => activity.get(x) ?? "")].sort().at(-1)!;
     return { uid: p.line_user_id, name: null as string | null, avatar: null as string | null, books: books.get(p.line_user_id) ?? [], usedAt: used };
-  }).filter((r) => matchQ(q, known.get(r.uid)?.name, ...r.books.map((b) => b.label), ...r.books.map((b) => b.hn)));
+  }).filter((r) => !nolink || !r.books.some((b) => b.hn)).filter((r) => matchQ(q, known.get(r.uid)?.name, ...r.books.map((b) => b.label), ...r.books.map((b) => b.hn)));
   const sort = parseHbSort(rawSort, "users");
   const dir = rawDir === "asc" || rawDir === "desc" ? rawDir : HB_SORT_DEFAULT_DIR[sort];
   if (sort === "name") {
@@ -674,16 +652,18 @@ export type SelfPersonDetail = Awaited<ReturnType<typeof selfPersonDetail>>;
 /** ชื่อสำหรับเรียง: ไม่นับคำนำหน้า */
 const sortName = (n: string) => n.replace(/^\s*(นางสาว|นาง|นาย|น\.ส\.|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง|mrs\.?|mr\.?|ms\.?|miss)\s*/i, "").trim();
 
-/** บัญชี LINE ที่ใช้สมุด (เคยเปิด หรือเคยตั้งค่า) → เวลาล่าสุด */
+/** บัญชี LINE ที่ใช้สมุด (เคยเปิด เคยตั้งค่า หรือเคยเพิ่มสมุดเอง) → เวลาล่าสุด */
 async function bookUserIds(): Promise<Map<string, string>> {
-  const [{ data: pr }, { data: op }] = await Promise.all([
+  const [{ data: pr }, { data: op }, { data: pe }] = await Promise.all([
     db().from("hb_prefs").select("line_user_id, updated_at"),
     db().from("hb_opens").select("line_user_id, opened_at"),
+    db().from("hb_people").select("line_user_id, created_at"),
   ]);
   const out = new Map<string, string>();
   const bump = (u: string, at: string) => { if (!out.has(u) || out.get(u)! < at) out.set(u, at); };
   for (const p of (pr ?? []) as { line_user_id: string; updated_at: string }[]) bump(p.line_user_id, p.updated_at);
   for (const o of (op ?? []) as { line_user_id: string; opened_at: string }[]) bump(o.line_user_id, o.opened_at);
+  for (const p of (pe ?? []) as { line_user_id: string; created_at: string }[]) bump(p.line_user_id, p.created_at);
   return out;
 }
 

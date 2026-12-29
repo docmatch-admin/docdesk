@@ -275,11 +275,11 @@ test("บันทึกเอง: ชื่อ LINE จากแชท · แ�
   state.tables.hb_people.push({ id: "p9", line_user_id: "U9", name: "yam", relation: "self", created_at: "2026-12-10T00:00:00Z" }, { id: "p10", line_user_id: "U9", name: "ใบเตย", relation: "child", created_at: "2026-12-11T00:00:00Z" });
   state.tables.hb_meds.push({ id: "sm", subject: "p:p9", name: "VITAMIN C", dose: "1 เม็ด", times: ["08:00"], meal: "after", start_date: "2026-12-10", end_date: null, source: "self", remind: false, active: true, created_at: "1", updated_at: "2026-12-10T00:00:00Z" });
   state.tables.hb_vitals.push({ id: "sv", subject: "p:p9", kind: "bp", sys: 130, dia: 80, measured_at: "2026-12-16T00:00:00Z", created_at: "2026-12-16T00:00:00Z", source: "self" });
-  state.tables.hb_prefs.push({ line_user_id: "U9", active_subject: "p:p9" });
-  const list = await S.listBook({ tab: "self" }, NOW);
-  const row = list.rows.find((r) => r.id === "p9");
-  assert.equal(row.owner, "Yam Jaidee");
-  assert.equal(row.inChat, true);
+  state.tables.hb_prefs.push({ line_user_id: "U9", active_subject: "p:p9", updated_at: "2026-12-16T00:00:00Z" });
+  const list = await S.listBook({ tab: "users", nolink: true }, NOW);
+  const row = list.rows.find((r) => r.uid === "U9");
+  assert.equal(row.name, "Yam Jaidee");
+  assert.deepEqual(row.books.map((b) => b.personId), ["p9", "p10"], "เปิดได้ทุกสมุดในบัญชี");
   const d = await S.selfPersonDetail("p9", NOW);
   assert.equal(d.line.conversationId, "conv9");
   assert.equal(d.people.length, 2);
@@ -337,6 +337,13 @@ test("คนที่ใช้สมุด: บัญชี LINE ที่เป
   assert.equal(u1.name, "Somjai");
   assert.deepEqual(u1.books.map((b) => b.label).sort(), ["ตัวเอง: สมใจ รักดี", "พ่อแม่: แม่"].sort());
   assert.equal(r.summary.users, 2);
+  // ตัดแท็บ "บันทึกเอง": คนที่เพิ่มสมุดเองแต่ไม่มีประวัติเปิด ต้องยังอยู่ในรายการ · กรองเฉพาะยังไม่ผูก HN
+  state.tables.hb_people.push({ id: "p7", line_user_id: "U7", name: "ใหม่", relation: "self", created_at: "2026-12-05T00:00:00Z" });
+  const n = await S.listBook({ tab: "users", nolink: true }, NOW);
+  assert.deepEqual(n.rows.map((x) => x.uid), ["U9", "U7"]);
+  assert.equal(n.total, 2);
+  assert.equal(R.parseHbTab("self"), "users");
+  assert.ok(!R.HB_STAFF_TABS.some((t) => t.key === "self"));
 });
 
 test("รอบันทึก: เลือกวันได้ (เฉพาะวันนั้น) · ไม่เลือก = 30 วัน", async () => {

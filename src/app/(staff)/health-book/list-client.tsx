@@ -9,7 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Icon } from "../icons";
 import { everyVisible } from "@/lib/visible-poll";
 import { AvatarImg } from "../avatar-img";
-import { RELATION_OF, SelfDrawer } from "./self-drawer";
+import { SelfDrawer } from "./self-drawer";
 import { LabPager } from "../lab-results/lab-results-client";
 import { bangkokToday } from "@/lib/appointment-rules";
 import { HB_PAGE_SIZE, HB_SORT_DEFAULT_DIR, HB_STAFF_TABS, HB_TAB_SORTS, parseHbSort, rowsThatFit, type HbSort, parseHbTab, reviewClass, reviewLabel, thDateShort, vaxReviewClass, vaxReviewLabel, type VaxReview, whenShort, type HbStaffTab, type VisitReview } from "@/lib/health-book-staff-rules";
@@ -22,6 +22,8 @@ const LabelDrawer = dynamic(() => import("./[hn]/label-drawer").then((m) => m.La
 const RX_QUIET = "วันนี้ยังไม่ได้รับวิธีใช้ยาจาก EHP · ตรวจว่าเครื่องหมอเปิดส่วนขยาย DocDesk ไว้";
 interface Summary { waitMeds: number; waitVax: number; users: number; rxQuiet?: boolean }
 interface UserRow { uid: string; name: string | null; avatar: string | null; books: { label: string; hn: string | null; personId: string | null }[]; usedAt: string }
+/** บัญชีนี้ยังไม่ผูก HN ของใครเลย */
+const noHn = (u: UserRow) => !u.books.some((b) => b.hn);
 interface WaitRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; line?: boolean; drugs: string[]; review: VisitReview; asked?: number; skip?: "finished" | "stale" | null }
 /** ปุ่มของ visit: บันทึกยา → พิมพ์ฉลาก → พิมพ์อีกครั้ง */
 const waitAction = (w: WaitRow) => (w.asked || !w.review ? "บันทึกยา" : w.review.status === "none" ? "แก้" : w.review.ehp ? "ตรวจสอบ" : w.review.relabel ? "พิมพ์ใหม่" : w.review.printed ? "พิมพ์อีกครั้ง" : "พิมพ์ฉลาก");
@@ -29,9 +31,8 @@ const waitAction = (w: WaitRow) => (w.asked || !w.review ? "บันทึก�
 const canPrintHere = (w: WaitRow) => !w.asked && w.review?.status === "recorded" && !w.review.ehp;
 interface ListData { rows?: Row[]; tab: string; total?: number; summary?: Summary | null; fetchedAt?: string | null }
 interface VaxRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; line?: boolean; vaccines: string[]; review: VaxReview }
-interface SelfRow { id: string; name: string; relation: string; owner: string | null; avatar: string | null; inChat: boolean; createdAt: string; meds: number; lastUsed: string | null }
 interface AllRow { hn: string; name: string; accounts: number; linkedAt: string; usedAt: string | null; meds: number }
-type Row = WaitRow | VaxRow | SelfRow | AllRow | UserRow;
+type Row = WaitRow | VaxRow | AllRow | UserRow;
 
 /** ความสูงหัวตาราง / แถวปกติ (ปุ่มเล็ก 32px + ขอบ) ใช้คำนวณจำนวนแถวที่ใส่ได้ */
 const HEAD_H = 31, ROW_H = 37;
@@ -43,16 +44,15 @@ const COL_WIDTHS: Record<HbStaffTab, (number | string)[]> = {
   wait: [3, "auto", 10, 13, 24, 11, "120px"],
   vaccine: [3, "auto", 10, 13, 24, 11, "120px"],
   users: [4, 26, 48, 14, 8],
-  self: [4, 24, 16, 14, 17, 13, 12],
   all: [4, 22, 10, 22, 10, 14, 10, 8],
 };
-export interface ListInitial { page?: string; q?: string; sort?: string; dir?: string; date?: string }
+export interface ListInitial { page?: string; q?: string; sort?: string; dir?: string; date?: string; nolink?: string }
 
 /** สถานะรายการตอนเปิด: ใช้ URL จริงในเบราว์เซอร์ก่อน (กดกลับแล้ว Next ส่ง props เก่าจาก cache มา ซึ่งไม่มี page/ค้นหาที่เพิ่ง replaceState) ไม่มี window = ใช้ props จากเซิร์ฟเวอร์ */
 function listStateFromUrl(tab: string | null, initial: ListInitial): { tab: string | null; initial: ListInitial } {
   if (typeof window === "undefined") return { tab, initial };
   const u = new URLSearchParams(window.location.search);
-  return { tab: u.get("tab") ?? tab, initial: { page: u.get("page") ?? undefined, q: u.get("q") ?? undefined, sort: u.get("sort") ?? undefined, dir: u.get("dir") ?? undefined, date: u.get("date") ?? undefined } };
+  return { tab: u.get("tab") ?? tab, initial: { page: u.get("page") ?? undefined, q: u.get("q") ?? undefined, sort: u.get("sort") ?? undefined, dir: u.get("dir") ?? undefined, date: u.get("date") ?? undefined, nolink: u.get("nolink") ?? undefined } };
 }
 
 export function HealthBookListClient({ initialTab: tabProp, initial: initialProp = {}, canChat = true }: { initialTab: string | null; initial?: ListInitial; canChat?: boolean }) {
@@ -65,6 +65,8 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
   const [qd, setQd] = useState(initial.q ?? "");
   // เลือกวัน (ไม่บังคับ): ว่าง = ทุก visit 30 วัน
   const [date, setDate] = useState(/^\d{4}-\d{2}-\d{2}$/.test(initial.date ?? "") && (initial.date as string) <= today ? (initial.date as string) : "");
+  // แท็บคนที่ใช้สมุด: ดูเฉพาะบัญชีที่ยังไม่ผูก HN
+  const [nolink, setNolink] = useState(initial.nolink === "1");
   const [page, setPage] = useState(1);
   const restorePage = useRef<number | null>(Number.isInteger(Number(initial.page)) && Number(initial.page) > 1 ? Number(initial.page) : null);
   const [rows, setRows] = useState<Row[]>([]);
@@ -109,7 +111,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
     // เปิดจาก URL ที่มี page: คืนหน้านั้นครั้งเดียวหลังวัดจำนวนแถวเสร็จ ที่เหลือเปลี่ยนตัวกรอง/ขนาด = กลับหน้า 1
     if (restorePage.current !== null) { if (size !== null) { setPage(restorePage.current); restorePage.current = null; } return; }
     setPage(1);
-  }, [tab, qd, date, size, sort]);
+  }, [tab, qd, date, size, sort, nolink]);
   useEffect(() => {
     if (restorePage.current !== null) return;
     const url = new URL(window.location.href);
@@ -119,8 +121,9 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
     set("sort", def && sort.by !== def ? sort.by : null);
     set("dir", def && sort.dir !== HB_SORT_DEFAULT_DIR[sort.by] ? sort.dir : null);
     set("date", (tab === "wait" || tab === "vaccine") && date ? date : null);
+    set("nolink", tab === "users" && nolink ? "1" : null);
     if (url.href !== window.location.href) window.history.replaceState(null, "", url);
-  }, [tab, page, qd, sort, date]);
+  }, [tab, page, qd, sort, date, nolink]);
 
   const shownKey = useRef("");
   const show = useCallback((j: ListData) => {
@@ -142,6 +145,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
     const p = new URLSearchParams({ tab, q: qd, page: String(page), size: String(size) });
     if (HB_TAB_SORTS[tab].includes(sort.by)) { p.set("sort", sort.by); p.set("dir", sort.dir); }
     if ((tab === "wait" || tab === "vaccine") && date) p.set("date", date);
+    if (tab === "users" && nolink) p.set("nolink", "1");
     const key = `hb?${p}`;
     const snap = shownKey.current !== key ? snapshotOf<ListData>(key) : null;
     shownKey.current = key;
@@ -159,7 +163,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
       if (typeof j.page === "number" && j.page !== page) setPage(j.page);
     }
     setLoading(false);
-  }, [tab, qd, page, date, size, sort, show]);
+  }, [tab, qd, page, date, size, sort, nolink, show]);
   useEffect(() => { load(); }, [load]);
   const liveTab = (tab === "wait" || tab === "vaccine") && (!date || date === today);
   // ตัวตั้งเวลาเรียก load ตัวล่าสุดเสมอ (หน้า/ตัวกรอง/ขนาดตารางเปลี่ยนแล้วต้องใช้ค่าใหม่)
@@ -199,7 +203,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
   const pageSize = size ?? HB_PAGE_SIZE;
   const startNo = (page - 1) * pageSize;
   const empty = !loading && !rows.length;
-  const emptyText = failed ? "โหลดไม่สำเร็จ ลองใหม่อีกครั้ง" : rowsTab === "wait" ? (date ? "ไม่มี visit ที่มียาในวันที่เลือก" : "ไม่มี visit ที่มียาใน 30 วันที่ผ่านมา") : rowsTab === "vaccine" ? (date ? "ไม่มี visit ที่มีวัคซีนในวันที่เลือก" : "ไม่มี visit ที่มีวัคซีนใน 30 วันที่ผ่านมา") : rowsTab === "users" ? "ยังไม่มีคนเปิดสมุด" : "ไม่มีรายการ";
+  const emptyText = failed ? "โหลดไม่สำเร็จ ลองใหม่อีกครั้ง" : rowsTab === "wait" ? (date ? "ไม่มี visit ที่มียาในวันที่เลือก" : "ไม่มี visit ที่มียาใน 30 วันที่ผ่านมา") : rowsTab === "vaccine" ? (date ? "ไม่มี visit ที่มีวัคซีนในวันที่เลือก" : "ไม่มี visit ที่มีวัคซีนใน 30 วันที่ผ่านมา") : rowsTab === "users" ? (nolink ? "ทุกบัญชีผูก HN แล้ว" : "ยังไม่มีคนเปิดสมุด") : "ไม่มีรายการ";
 
   return (
     <div className="page lab-page hb-list">
@@ -218,10 +222,11 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
         </div>
         <div className="m-page-body">
           {tab === "wait" && summary?.rxQuiet && <p className="small status-hint" style={{ margin: 0 }}>{RX_QUIET}</p>}
+          {tab === "users" && <div><button type="button" aria-pressed={nolink} className={`btn small ${nolink ? "primary" : "ghost"}`} onClick={() => setNolink(!nolink)}>เฉพาะยังไม่ผูก HN</button></div>}
           <section className="m-card lab-m-list">
             {loading && !rows.length && <div className="muted small">กำลังโหลด…</div>}
             {empty && <div className="muted small">{emptyText}</div>}
-            {rows.map((r, i) => <MobileItem key={"vn" in r ? r.vn : "id" in r ? r.id : "uid" in r ? r.uid : r.hn} r={r} tab={rowsTab} no={startNo + i + 1} today={today} onOpen={open} onSelf={setSelfOpen} onPrint={(hn, vn) => setPrintFor({ hn, vn })} />)}
+            {rows.map((r, i) => <MobileItem key={"vn" in r ? r.vn : "uid" in r ? r.uid : r.hn} r={r} tab={rowsTab} no={startNo + i + 1} today={today} onOpen={open} onSelf={setSelfOpen} onPrint={(hn, vn) => setPrintFor({ hn, vn })} />)}
           </section>
           <LabPager page={page} total={total} size={pageSize} loading={loading} onPage={setPage} label="แบ่งหน้าสมุดสุขภาพ" />
         </div>
@@ -256,6 +261,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
         </div>
         <div className="lab-filters">
           <label className="search-box lab-search"><Icon name="search" size={16} /><input type="search" aria-label="ค้นชื่อ / HN" placeholder="ค้นชื่อ / HN" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+          {tab === "users" && <button type="button" aria-pressed={nolink} className={`btn small ${nolink ? "primary" : "ghost"}`} onClick={() => setNolink(!nolink)}>เฉพาะยังไม่ผูก HN</button>}
           {(tab === "wait" || tab === "vaccine") && <label className="lab-date">วันที่<DateInput value={date} max={today} onChange={setDate} /></label>}
           {(tab === "wait" || tab === "vaccine") && date && <button type="button" className="link-btn small" onClick={() => setDate("")}>ดูทั้งหมด 30 วัน</button>}
         </div>
@@ -268,7 +274,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
             <table className="report-table lab-table hb-fixed">
               <colgroup>{COL_WIDTHS[rowsTab].map((w, i) => <col key={i} style={{ width: typeof w === "number" ? `${w}%` : w }} />)}</colgroup>
               <thead><Head tab={rowsTab} sort={sort} onSort={pickSort} /></thead>
-              <tbody>{rows.map((r, i) => <DeskRow key={"vn" in r ? r.vn : "id" in r ? r.id : "uid" in r ? r.uid : r.hn} r={r} tab={rowsTab} no={startNo + i + 1} today={today} onOpen={open} onSelf={setSelfOpen} onPrint={(hn, vn) => setPrintFor({ hn, vn })} />)}</tbody>
+              <tbody>{rows.map((r, i) => <DeskRow key={"vn" in r ? r.vn : "uid" in r ? r.uid : r.hn} r={r} tab={rowsTab} no={startNo + i + 1} today={today} onOpen={open} onSelf={setSelfOpen} onPrint={(hn, vn) => setPrintFor({ hn, vn })} />)}</tbody>
             </table>
           </div>
         )}
@@ -296,7 +302,6 @@ function Head({ tab, sort, onSort }: { tab: HbStaffTab; sort: { by: HbSort; dir:
     wait: [["คนไข้", "name"], ["มาตรวจ", "date"], "แพทย์", "ยาใน iService", ["สมุด", "status"]],
     vaccine: [["คนไข้", "name"], ["มาตรวจ", "date"], "แพทย์", "วัคซีนใน iService", ["สมุด", "status"]],
     users: [["บัญชี LINE", "name"], "สมุดของ", ["ใช้ล่าสุด", "used"]],
-    self: ["บัญชี LINE", "สมุดของ", "ยาในสมุด", "ใช้สมุดล่าสุด", "เริ่มใช้"],
     all: [["คนไข้", "name"], ["HN", "hn"], "บัญชี LINE", "ยาในสมุด", ["ใช้สมุดล่าสุด", "active"], ["ผูก LINE", "linked"]],
   };
   return (
@@ -366,7 +371,7 @@ function DeskRow({ r, tab, no, today, onOpen, onSelf, onPrint }: { r: Row; tab: 
     return (
       <tr className={first ? "lab-click" : undefined} onClick={go}>
         <td className="lab-no-col lab-no">{no}</td>
-        <td className="lab-who"><span className="hb-who"><AvatarImg url={u.avatar} name={u.name ?? "?"} className="hb-line-av" size={28} span /><b>{u.name ?? "ไม่ทราบชื่อ LINE"}</b></span></td>
+        <td className="lab-who"><span className="hb-who"><AvatarImg url={u.avatar} name={u.name ?? "?"} className="hb-line-av" size={28} span /><b>{u.name ?? "ไม่ทราบชื่อ LINE"}</b>{noHn(u) && <span className="lab-chip">ยังไม่ผูก HN</span>}</span></td>
         <td data-label="สมุดของ" onClick={(e) => e.stopPropagation()}>
           <span className="hb-books">{u.books.length ? u.books.map((b) => (
             <button key={b.hn ?? b.personId} type="button" className="link-btn" onClick={() => (b.hn ? onOpen(b.hn) : b.personId && onSelf(b.personId))}>{b.label}</button>
@@ -374,24 +379,6 @@ function DeskRow({ r, tab, no, today, onOpen, onSelf, onPrint }: { r: Row; tab: 
         </td>
         <td data-label="ใช้ล่าสุด" className="nowrap">{whenShort(u.usedAt, today)}</td>
         <td className="lab-pdf-col" onClick={(e) => e.stopPropagation()}>{first && <button type="button" className="btn ghost small" onClick={go}>เปิดสมุด</button>}</td>
-      </tr>
-    );
-  }
-  if (tab === "self") {
-    const s = r as SelfRow;
-    return (
-      <tr className="lab-click" onClick={() => onSelf(s.id)}>
-        <td className="lab-no-col lab-no">{no}</td>
-        <td className="lab-who">
-          <span className="hb-who"><AvatarImg url={s.avatar} name={s.owner ?? s.name} className="hb-line-av" size={28} span />
-            <button type="button" className="lab-open" onClick={(e) => { e.stopPropagation(); onSelf(s.id); }}>{s.owner ?? "ไม่ทราบชื่อ LINE"}</button>
-            {!s.inChat && <span className="lab-chip">ยังไม่ทักแชท</span>}</span>
-        </td>
-        <td data-label="สมุดของ">{RELATION_OF[s.relation] ?? "ครอบครัว"}: {s.name}</td>
-        <td data-label="ยาในสมุด">{s.meds ? `${s.meds} รายการ` : <span className="muted">–</span>}</td>
-        <td data-label="ใช้สมุดล่าสุด" className="nowrap">{s.lastUsed ? whenShort(s.lastUsed, today) : <span className="muted">–</span>}</td>
-        <td data-label="เริ่มใช้" className="nowrap">{thDateShort(s.createdAt.slice(0, 10), today)}</td>
-        <td className="lab-pdf-col" onClick={(e) => e.stopPropagation()}><button type="button" className="btn ghost small" onClick={() => onSelf(s.id)}>ดูข้อมูล</button></td>
       </tr>
     );
   }
@@ -417,16 +404,10 @@ function MobileItem({ r, tab, no, today, onOpen, onSelf, onPrint }: { r: Row; ta
     return (
       <div className="lab-m-item" onClick={() => { if (first?.hn) onOpen(first.hn); else if (first?.personId) onSelf(first.personId); }}>
         <div className="lab-m-top"><span className="lab-m-name"><span className="lab-no">{no}.</span> {u.name ?? "ไม่ทราบชื่อ LINE"}</span><span className="lab-m-date">{whenShort(u.usedAt, today)}</span></div>
-        <div className="lab-m-meta"><span className="muted hb-one">{u.books.length ? u.books.map((b) => b.label).join(", ") : "ยังไม่มีสมุด"}</span></div>
-      </div>
-    );
-  }
-  if (tab === "self") {
-    const s = r as SelfRow;
-    return (
-      <div className="lab-m-item" onClick={() => onSelf(s.id)}>
-        <div className="lab-m-top"><span className="lab-m-name"><span className="lab-no">{no}.</span> {s.owner ?? "ไม่ทราบชื่อ LINE"}</span><span className="lab-m-date">{s.lastUsed ? whenShort(s.lastUsed, today) : ""}</span></div>
-        <div className="lab-m-meta"><span className="muted">{RELATION_OF[s.relation] ?? "ครอบครัว"}: {s.name}{s.meds ? ` · ยา ${s.meds} รายการ` : ""}</span></div>
+        {(noHn(u) || u.books.length < 2) && <div className="lab-m-meta">{noHn(u) && <span className="lab-chip">ยังไม่ผูก HN</span>}{u.books.length < 2 && <span className="muted hb-one">{first?.label ?? "ยังไม่มีสมุด"}</span>}</div>}
+        {u.books.length > 1 && u.books.map((b) => (
+          <button key={b.hn ?? b.personId} type="button" className="lab-m-btn" onClick={(e) => { e.stopPropagation(); if (b.hn) onOpen(b.hn); else if (b.personId) onSelf(b.personId); }}><span className="hb-one">{b.label}</span></button>
+        ))}
       </div>
     );
   }
