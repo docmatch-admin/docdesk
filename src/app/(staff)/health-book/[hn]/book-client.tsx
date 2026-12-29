@@ -38,6 +38,8 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
   const [toast, setToast] = useState<string | null>(null);
   const [labels, setLabels] = useState<LabelSource | null>(null);
   const [editVn, setEditVn] = useState<string | null>(null);
+  const [oldLab, setOldLab] = useState<string | null>(null);
+  const [oldLabNote, setOldLabNote] = useState<{ tone: "ok" | "wait" | "bad"; text: string } | null>(null);
 
   const flash = (t: string) => { setToast(t); setTimeout(() => setToast(null), 3000); };
   const load = useCallback(async () => {
@@ -84,6 +86,43 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
     setBook(j);
     window.dispatchEvent(new CustomEvent("docdesk:hb-changed"));
     return true;
+  };
+
+  // ผลก่อนเริ่มระบบ: ไล่หาในระบบแล็บเฉพาะคนนี้ → เก็บไฟล์ → อ่านค่า → ขึ้นสมุด (ไม่ส่ง LINE)
+  const pullOldLabs = async () => {
+    const call = async (body: Record<string, unknown>) => {
+      const r = await fetch("/api/lab-results/old", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hn, ...body }) }).catch(() => null);
+      const j = r ? await r.json().catch(() => null) : null;
+      if (!r?.ok || !j) throw new Error(j?.error ?? "ดึงผลไม่สำเร็จ ลองใหม่อีกครั้ง");
+      return j;
+    };
+    setOldLabNote(null); setOldLab("กำลังค้นหา…");
+    const ids = new Set<string>(), diff = new Set<string>();
+    let already = 0, hold = 0, check = 0, added = 0, from = "";
+    try {
+      let cursor: unknown = null;
+      for (let i = 0; i < 40; i++) {
+        const j = await call({ action: "scan", cursor });
+        (j.ids as string[]).forEach((x) => ids.add(x)); (j.nameDiff as string[]).forEach((x) => diff.add(x));
+        already += j.already; from = j.from; cursor = j.next;
+        if (!cursor) break;
+        if (j.reached) setOldLab(`ค้นถึง ${thDateFull(j.reached)}…`);
+      }
+      if (cursor) throw new Error("ค้นหาไม่ครบ กดอีกครั้ง");
+      for (const id of ids) {
+        setOldLab(`กำลังอ่านผล ${added + 1}/${ids.size}…`);
+        const j = await call({ action: "finish", id });
+        added++; if (j.hold) hold++; else if (j.values !== "done") check++;
+      }
+      const text = [
+        added ? `ดึงผลเก่าเข้าสมุดแล้ว ${added} ฉบับ (ไม่ได้ส่ง LINE)` : already ? "ผลเก่าอยู่ในสมุดครบแล้ว" : `ไม่พบผลเก่าในระบบแล็บ (ค้นย้อนถึง ${from ? thDateFull(from) : "–"})`,
+        hold ? `พบโรค ${hold} ฉบับ รอแพทย์แจ้งผล` : null, check ? `ต้องตรวจค่า ${check} ฉบับ กด "ค่าผล"` : null,
+        diff.size ? `มีผลที่ HN ตรงแต่ชื่อไม่ตรง ${diff.size} ฉบับ ไม่ได้ดึงเข้า ตรวจกับแล็บ` : null,
+      ].filter(Boolean).join(" · ");
+      setOldLabNote({ tone: hold || diff.size ? "bad" : added && !check || already ? "ok" : "wait", text });
+    } catch (e) { setOldLabNote({ tone: "bad", text: e instanceof Error ? e.message : "ดึงผลไม่สำเร็จ" }); }
+    setOldLab(null);
+    void load();
   };
 
   if (!book) {
@@ -178,7 +217,8 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
               )}
             </section>
             <section className="card hb-card">
-              <header><h3>ผลแล็บ</h3><span className="muted small">คนไข้เห็นในสมุดทุกรายการ</span></header>
+              <header><h3>ผลแล็บ</h3><button type="button" className="link-btn" disabled={!!oldLab} title="ผลที่ตรวจก่อน 17/11/69 ระบบไม่ได้ดึงมาให้เอง" onClick={() => void pullOldLabs()}>{oldLab ?? "ดึงผลเก่า"}</button></header>
+              {oldLabNote && <div className={`lab-note ${oldLabNote.tone}`} role="status">{oldLabNote.text}</div>}
               {!book.labs.length ? <div className="muted small hb-empty">ยังไม่มีผลแล็บ</div> : (
                 <div className="hb-rows">
                   {book.labs.map((l) => (

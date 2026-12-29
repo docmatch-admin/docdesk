@@ -443,3 +443,27 @@ export function labSummary(rows: Pick<LabResult, "created_at" | "notify_status" 
     unviewed: rows.filter((r) => r.notify_status === "sent" && !r.first_viewed_at).length,
   };
 }
+
+// ---------------------------------------------------------------------------
+// ดึงผลเก่ารายคน (ผลก่อนเริ่มระบบ) เจ้าหน้าที่กดจากสมุดสุขภาพ
+// ---------------------------------------------------------------------------
+/** วันที่สั่งตรวจตามเวลาไทย */
+export const labDay = (v: string | null | undefined): string | null => {
+  const t = Date.parse(bmlTime(v) ?? "");
+  return Number.isFinite(t) ? new Date(t + 7 * 3600_000).toISOString().slice(0, 10) : null;
+};
+
+/**
+ * ผลเก่าฉบับนี้เป็นของคนไข้คนนี้ไหม
+ * - แล็บอ่าน HN ได้: HN ต้องตรง และชื่อต้องไม่ต่าง ("name_diff" = HN ตรงแต่ชื่อต่าง ไม่ดึง ให้เจ้าหน้าที่ตรวจ)
+ * - แล็บอ่าน HN ไม่ได้: ชื่อ-สกุลต้องตรง และสั่งตรวจวันที่คนไข้มาคลินิก (หรือวันถัดไป)
+ */
+export function oldLabMatch(item: { location_hn?: string | null; location_hn_extraction_status?: string | null; order_datetime?: string | null }, hn: string, name: "same" | "diff" | "unknown", visitDays: string[]): "hn" | "name" | "name_diff" | null {
+  const got = labHn(item.location_hn, item.location_hn_extraction_status);
+  if (got) return got !== hn ? null : name === "diff" ? "name_diff" : "hn";
+  if (name !== "same") return null;
+  const day = labDay(item.order_datetime);
+  if (!day) return null;
+  const before = new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  return visitDays.includes(day) || visitDays.includes(before) ? "name" : null;
+}

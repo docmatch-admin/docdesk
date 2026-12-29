@@ -2810,6 +2810,7 @@ button.lab-card { cursor: pointer; }
 .lab-vals-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
 .lab-vals-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .lab-note { padding: 8px 12px; border-radius: 8px; font-size: 13px; }
+.lab-note.ok { background: var(--success-soft); color: var(--success-ink); }
 .lab-note.wait { background: var(--warning-soft); color: var(--warning-ink); }
 .lab-note.bad { background: var(--danger-soft); color: var(--danger-ink); }
 @media (max-width: 640px) {

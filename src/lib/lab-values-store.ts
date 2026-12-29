@@ -120,6 +120,18 @@ export async function extractLabValues(resultId: string, deps: ExtractDeps = {})
   }
 }
 
+/** จับคู่คนไข้หลังอ่านค่าแล้ว (ผลเก่าที่ดึงรายคน): ตัดสินใหม่ว่าค่าขึ้นสมุดได้เลยหรือรอตรวจ · ไม่อ่านไฟล์ซ้ำ */
+export async function recheckLabVerdict(resultId: string): Promise<"done" | "review" | "failed" | null> {
+  const db = supabaseAdmin();
+  const { data } = await db.from("lab_results").select("patient_id, location_hn, hn_extraction_status, patient_name, values_status").eq("id", resultId).maybeSingle();
+  const r = data as (Pick<ResultRow, "patient_id" | "location_hn" | "hn_extraction_status" | "patient_name"> & { values_status: "done" | "review" | "failed" | null }) | null;
+  if (!r || r.values_status == null || r.values_status === "failed") return r?.values_status ?? null;
+  const verdict = autoApprove({ patientId: r.patient_id, locationHn: r.location_hn, hnStatus: r.hn_extraction_status, labName: r.patient_name, ourName: r.patient_id ? await ourName(r.patient_id) : null });
+  const status = verdict.ok ? "done" : "review";
+  await db.from("lab_results").update({ values_status: status, values_error: verdict.reason }).eq("id", resultId);
+  return status;
+}
+
 /** เปิดอ่านค่าอัตโนมัติใน cron หรือยัง: settings key lab_values_auto = true · ปิดไว้เป็นค่าเริ่มต้นจนกว่าเจ้าของระบบยืนยันความแม่นยำ (อ่านเองรายผลจากหน้าเจ้าหน้าที่ได้เสมอ) */
 export async function labValuesAutoOn(): Promise<boolean> {
   const { data } = await supabaseAdmin().from("settings").select("value").eq("key", "lab_values_auto").maybeSingle();
