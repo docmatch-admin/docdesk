@@ -224,7 +224,7 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 .btn.done:disabled { opacity: .55; cursor: not-allowed; }
 @media (max-width: 1279px) {
   .chat-area { flex-direction: column; overflow-y: auto; scrollbar-gutter: stable; }
-  .chat-area > .chat { flex: none; height: 100vh; }
+  .chat-area > .chat { flex: none; height: 100%; }
   .team-panel { width: auto; border-left: 0; border-top: 1px solid var(--line); overflow: visible; }
 }
 .chat-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line); gap: 12px; }
@@ -279,7 +279,7 @@ html[data-nav="collapsed"] .brand-short { display: inline; }
 .raw { flex-direction: row; align-items: center; gap: 6px; font-weight: 400; display: inline-flex; margin-left: 10px; }
 .raw input { width: auto; }
 
-.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--solid-dark); color: var(--on-accent); padding: 10px 18px; border-radius: 10px; z-index: 50; }
+.toast { position: fixed; pointer-events: none; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--solid-dark); color: var(--on-accent); padding: 10px 18px; border-radius: 10px; z-index: 50; }
 
 /* ---------- pages ---------- */
 .page { padding: 24px; max-width: 1200px; }
@@ -1690,7 +1690,6 @@ html[data-nav="collapsed"] .nav-foot > .install-app .install-btn { justify-conte
   /* ในห้องแชทซ่อนแถบล่าง ให้ช่องพิมพ์ติดขอบล่าง (กลับออกด้วยปุ่ม ← ที่หัวแชท) */
   .staff-root:has(.inbox.has-chat) .mobile-tabbar { display: none; }
   .staff-root:has(.inbox.has-chat) .main { padding-bottom: env(safe-area-inset-bottom); }
-  .chat-area > .chat { height: 100dvh; }
 
   @keyframes mnav-up { from { transform: translateY(24px); opacity: .6; } to { transform: none; opacity: 1; } }
 
@@ -1928,7 +1927,6 @@ html[data-nav="collapsed"] .nav-foot > .install-app .install-btn { justify-conte
 @media (max-width: 899px) {
   html[data-typing], html[data-typing] body { overflow: hidden; overscroll-behavior: none; }
   html[data-typing] .staff-root { position: fixed; left: 0; right: 0; top: var(--vv-top, 0); height: var(--app-h, 100dvh); }
-  html[data-typing] .chat-area > .chat { height: var(--app-h, 100dvh); }
   /* คำตอบแนะนำ AI ไม่ซ่อนตอนพิมพ์: ต้องเห็นเหนือกล่องพิมพ์ตลอด (พนักงานพับเองได้ด้วยปุ่มเดิม) */
   html[data-typing] .mtabs, html[data-typing] .next-appt, html[data-typing] .chat > .banner,
   html[data-typing] .health-banner, html[data-typing] .quota-banner, html[data-typing] .install-banner { display: none; }
@@ -2352,7 +2350,9 @@ button.lab-card { cursor: pointer; }
   .staff-root:has(.inbox.has-chat) .main { padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
   /* ตอนพิมพ์แถบล่างถูกซ่อน: ไม่เว้นที่ให้แถบ (เดิมเหลือพื้นว่าง ~100px ใต้กล่องพิมพ์ และดันหัวแชทหลุดจอ) */
   html[data-typing] .staff-root:has(.inbox.has-chat) .main { padding-bottom: 0; overflow: hidden; }
-  .chat-area > .chat { height: calc(100dvh - 68px - env(safe-area-inset-bottom)); background: var(--bg); }
+  /* สูงเท่าพื้นที่ที่เหลือจริงหลังหักแถบเตือนด้านบนและแถบล่าง (ไม่ผูกกับความสูงแถบ) ช่องพิมพ์จึงไม่ถูกบัง */
+  .chat-area { min-height: 0; }
+  .chat-area > .chat { flex: 1 1 auto; min-height: 0; height: auto; background: var(--bg); }
   .chat > .messages { flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; }
   .chat > .chat-head, .chat > .suggest, .chat > .composer { flex: none; }
 

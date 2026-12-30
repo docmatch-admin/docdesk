@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { LineQuotaError } from "@/lib/channels/line-log";
-import { denyArchivedChat, denySensitiveChat, requireStaff } from "@/lib/auth";
+import { denyChatSend, requireStaff } from "@/lib/auth";
 import { isStillBookable } from "@/lib/booking-rules";
 import { cancelBooking, loadBusinessHours } from "@/lib/booking-store";
-import { sendReply } from "@/lib/pipeline";
+import { isUuid } from "@/lib/outbox";
+import { loadSendTarget, sendReply } from "@/lib/pipeline";
 import { failedOf } from "@/lib/send-log";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import type { SuggestionOption } from "@/lib/types";
@@ -12,17 +13,28 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { user, canViewSensitive, error } = await requireStaff();
-  if (error) return error;
+  const t0 = Date.now();
   const { id } = await params;
-  const denied = await denySensitiveChat(id, canViewSensitive);
-  if (denied) return denied;
-  const archived = await denyArchivedChat(id);
-  if (archived) return archived;
-  const body = (await req.json().catch(() => ({}))) as {
-    text?: string; suggestionId?: string | null; chosenIndex?: number | null; skipTranslate?: boolean; cancelBookingId?: string | null;
+  const body = ((await req.json().catch(() => null)) ?? {}) as {
+    messageId?: unknown; text?: string; suggestionId?: string | null; chosenIndex?: number | null; skipTranslate?: boolean; cancelBookingId?: string | null;
   };
-  if (!body.text?.trim()) return NextResponse.json({ error: "ข้อความว่าง" }, { status: 400 });
+  const messageId = isUuid(body.messageId) ? body.messageId : undefined;
+  // ถามพร้อมกัน แต่ใช้ผลหลังผ่านสิทธิ์ครบเท่านั้น (ล็อกอิน → แชทลับ → แชทนำเข้า)
+  const [staff, target, saved] = await Promise.all([
+    requireStaff(),
+    loadSendTarget(id).catch((e) => { console.error("send target failed", e); return undefined; }),
+    messageId ? supabaseAdmin().from("messages").select("id").eq("id", messageId).maybeSingle() : null,
+  ]);
+  if (staff.error) return staff.error;
+  if (target === undefined) return NextResponse.json({ error: "โหลดแชทไม่สำเร็จ ยังไม่ได้ส่ง ลองใหม่อีกครั้ง" }, { status: 503 });
+  if (!target) return NextResponse.json({ error: "ไม่พบแชทนี้" }, { status: 404 });
+  const denied = denyChatSend(target, staff.canViewSensitive);
+  if (denied) return denied;
+  const authMs = Date.now() - t0;
+  if (body.messageId != null && !messageId) return NextResponse.json({ error: "รหัสข้อความไม่ถูกต้อง" }, { status: 400 });
+  // คำขอเดิมมาซ้ำ (เบราว์เซอร์ส่งใหม่เอง): ลูกค้าได้รับแล้ว ไม่ส่งอีก
+  if (saved?.data) return NextResponse.json({ error: "ข้อความนี้ส่งไปแล้ว", code: "duplicate" }, { status: 409 });
+  if (typeof body.text !== "string" || !body.text.trim()) return NextResponse.json({ error: "ข้อความว่าง" }, { status: 400 });
 
   // คำแนะนำอาจค้างไว้นาน เวลานัดในนั้นอาจผ่านไปแล้วตอนกดส่ง
   if (body.suggestionId && body.chosenIndex != null) {
@@ -38,15 +50,23 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       conversationId: id,
       textTh: body.text.trim(),
       senderType: "staff",
-      senderId: user.id,
+      senderId: staff.user.id,
+      messageId,
+      target,
+      authMs,
       suggestionId: body.suggestionId ?? null,
       chosenIndex: body.chosenIndex ?? null,
       skipTranslate: !!body.skipTranslate,
       skipLearn: !!body.cancelBookingId,
     });
     // ลูกค้าได้ข้อความขอเลื่อนแล้วจึงยกเลิกนัด
-    if (body.cancelBookingId) await cancelBooking(body.cancelBookingId, id);
-    return NextResponse.json(res);
+    let warning: string | undefined;
+    if (body.cancelBookingId) {
+      // ข้อความถึงลูกค้าแล้ว: ห้ามตอบว่าส่งไม่สำเร็จ ไม่งั้นจะถูกส่งซ้ำ
+      try { await cancelBooking(body.cancelBookingId, id); }
+      catch (e) { console.error("cancel booking after send failed", e); warning = "ส่งข้อความแล้ว แต่ยกเลิกนัดไม่สำเร็จ กรุณายกเลิกนัดเอง"; }
+    }
+    return NextResponse.json({ ...res, warning });
   } catch (e) {
     // failed = ข้อความที่บันทึกไว้ (แสดงป้ายแดง + ปุ่มส่งอีกครั้ง) · null = ยังไม่ได้รัน migration 077
     const failed = failedOf(e);

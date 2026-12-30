@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import type { DepositDefaults } from "../deposits/deposit-drawer";
 import { DepositsBlock } from "./deposits-block";
 import { thaiDateTime } from "@/lib/time-format";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { FailedSend } from "@/lib/send-log";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { useLiveChannel } from "@/lib/use-live-channel";
@@ -22,6 +22,8 @@ import { MAX_UPLOAD_BYTES, uploadStaffImage } from "@/lib/upload-client";
 import { TagChip } from "../tag-chip";
 import { publishChatCounts, useChatCountsOwner, type ChatCounts } from "../chat-badge";
 import { chatBundle, forgetChatBundle } from "@/lib/chat-bundle";
+import { mergeFailed, outboxOf, pendingOf, UNSURE_TEXT, type OutItem } from "@/lib/outbox";
+import { setOpenChatChannel } from "@/lib/open-chat";
 import { ArchiveMergeBar } from "./archive-merge-bar";
 import { AssigneeControl } from "./assignee-control";
 import { contactLabel, contactName, staffMayRename } from "@/lib/patient-name";
@@ -160,19 +162,30 @@ export function InboxClient({ first, me }: { first?: Promise<FirstList>; me: { i
     if (suggestOpen && longDraft) return setPeekSuggest((v) => !v);
     setSuggestOpen((v) => { try { localStorage.setItem("docdesk:suggest-open", v ? "0" : "1"); } catch {} return !v; });
   };
+  // กำลังส่งรูป/ไฟล์ (ข้อความไม่ใช้: บับเบิลขึ้นทันที ช่องพิมพ์ว่างให้พิมพ์ต่อได้)
   const [sending, setSending] = useState(false);
+  const outbox = outboxOf(me.id);
+  const outItems = useSyncExternalStore(outbox.subscribe, outbox.items, outbox.items);
+  const pending = useMemo(() => pendingOf(outItems, selectedId, messages), [outItems, selectedId, messages]);
+  // ค่าล่าสุดของช่องพิมพ์ ล้างทันทีที่กดส่ง: กดรัวก่อนหน้าจอวาดใหม่ไม่ส่งซ้ำ
+  const draftRef = useRef(text);
+  draftRef.current = text;
   // ส่งไม่ออก (เช่น โควตา LINE หมด): แสดงค้างไว้ ไม่หายเงียบ
   const [sendError, setSendError] = useState("");
+  // ข้อความที่ส่งไม่ได้และคืนลงช่องพิมพ์ไม่ได้ (มีข้อความใหม่อยู่): แสดงไว้ให้คัดลอก
+  const [unsentText, setUnsentText] = useState("");
   // ข้อความที่ส่งไม่สำเร็จ (send_log) แสดงป้ายแดง + ปุ่มส่งอีกครั้ง
   const [failed, setFailed] = useState<FailedSend[]>([]);
   const [retrying, setRetrying] = useState<string | null>(null);
-  useEffect(() => { setSendError(""); }, [selectedId]);
+  useEffect(() => { setSendError(""); setUnsentText(""); }, [selectedId]);
   const [globalMode, setGlobalMode] = useState<AiMode>("assist");
   const [toast, setToast] = useState("");
   const [, setTick] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selectedId;
+  // ออกจากหน้าแชทระหว่างส่ง: ผลไม่เขียนลงหน้าที่ปิดไปแล้ว ข้อความที่ส่งไม่ได้รอคืนตอนเปิดแชทเดิม
+  useEffect(() => () => { selectedRef.current = null; }, []);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // ช่องพิมพ์ขยายตามข้อความ (ทุกเบราว์เซอร์ รวม Safari) ถึงความสูงสูงสุดใน CSS แล้วค่อยมีแถบเลื่อน
@@ -588,6 +601,8 @@ export function InboxClient({ first, me }: { first?: Promise<FirstList>; me: { i
     setMessages([]);
     setFailed([]);
     setText(""); setChosen(null); setSuggestion(null); setRawMode(false); setAttachment(null); setCaption("");
+    draftRef.current = "";
+    restoreUnsent(selectedId);
     if (draftTimer.current) clearTimeout(draftTimer.current);
     let stale = false;
     (async () => {
@@ -603,10 +618,10 @@ export function InboxClient({ first, me }: { first?: Promise<FirstList>; me: { i
         if (stale || !res.ok) return;
         const j = (await res.json()) as { messages: Message[]; failedSends?: FailedSend[] };
         setMessages(j.messages);
-        setFailed(j.failedSends ?? []);
+        setFailed((prev) => mergeFailed(j.failedSends ?? [], prev));
       } else if (b?.messages) {
         setMessages(b.messages as Message[]);
-        setFailed((b.failedSends ?? []) as FailedSend[]);
+        setFailed((prev) => mergeFailed((b.failedSends ?? []) as FailedSend[], prev));
       } else {
         // เอาล่าสุด 300 ข้อความ ประวัติที่นำเข้าต้องไม่ดันข้อความใหม่ตกหล่น
         const { data } = await sb.from("messages").select("*").eq("conversation_id", selectedId).order("created_at", { ascending: false }).limit(300);
@@ -650,7 +665,7 @@ export function InboxClient({ first, me }: { first?: Promise<FirstList>; me: { i
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, [messages]);
+  }, [messages, pending.tail.length]);
 
   const assignedTo = selected?.assigned_to ?? null;
   const prevHistKey = useRef("");
@@ -705,42 +720,54 @@ export function InboxClient({ first, me }: { first?: Promise<FirstList>; me: { i
     setChosen(i);
   }
 
+  /** ข้อความที่ส่งไม่ได้ กลับลงช่องพิมพ์ของแชทเดิม (เฉพาะช่องยังว่าง ไม่ทับที่พิมพ์ใหม่) */
+  function restoreUnsent(id: string) {
+    const back = outbox.takeReturned(id);
+    if (!back.length) return;
+    const last = back[back.length - 1];
+    const all = back.map((r) => r.draft.text).join("\n");
+    const msg = last.error;
+    if (draftRef.current.trim()) setUnsentText(all);
+    else {
+      draftRef.current = all;
+      setText(all);
+      setUnsentText("");
+      if (back.length === 1) { setChosen(last.draft.chosenIndex); setCancelBookingId(last.draft.cancelBookingId); setRawMode(last.draft.skipTranslate); }
+    }
+    setSendError(msg);
+  }
+
   async function send() {
-    if (!selectedId || !text.trim() || sending) return;
-    setSending(true);
-    let res: Response;
-    try {
-      res = await fetch(`/api/conversations/${selectedId}/send`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, suggestionId: suggestion?.id ?? null, chosenIndex: chosen, skipTranslate: rawMode, cancelBookingId }),
-      });
-    } catch {
-      // เน็ตหลุด / คำขอถูกตัด: ปุ่มส่งต้องกลับมากดได้ ไม่ค้าง
-      const msg = "เชื่อมต่อไม่ได้ ไม่แน่ใจว่าส่งถึงหรือยัง โปรดตรวจในแชทก่อนส่งซ้ำ";
-      setSendError(msg);
-      return flash(msg);
-    } finally {
-      setSending(false);
-    }
-    if (!res.ok) {
-      const j = (await res.json().catch(() => ({}))) as { error?: string; failed?: FailedSend | null };
-      const msg = j.error ?? "ส่งไม่สำเร็จ";
-      if (j.failed) {
-        // บันทึกไว้แล้ว: ข้อความย้ายไปเป็นบับเบิลแดงในแชท กดส่งอีกครั้งจากตรงนั้น
-        const f = j.failed;
-        setFailed((prev) => [...prev, f]);
-        setSendError("");
-        setText(""); setChosen(null);
-        return flash(`ส่งไม่สำเร็จ: ${failReason(msg)}`);
-      }
-      setSendError(msg);
-      return flash(msg);
-    }
-    setSendError("");
-    patchLocal(selectedId, { last_direction: "out", waiting_since: null, last_message_at: new Date().toISOString() });
+    const id = selectedId;
+    const body = draftRef.current;
+    if (!id || !body.trim() || sending) return;
+    // ล้างก่อนรอผล: กดรัวครั้งถัดไปไม่มีอะไรให้ส่ง
+    draftRef.current = "";
+    const used = suggestion;
+    const sent = outbox.send(id, { text: body, suggestionId: used?.id ?? null, chosenIndex: chosen, skipTranslate: rawMode, cancelBookingId });
     setText(""); setChosen(null); setSuggestion(null); setCancelBookingId(null);
-    if (cancelBookingId) loadBookings(selectedId);
+    setSendError(""); setUnsentText("");
+    const r = await sent;
+    // ผลเป็นของแชทที่กดส่ง ไม่ใช่แชทที่เปิดอยู่ตอนนี้
+    const here = selectedRef.current === id;
+    const where = here ? "" : "แชทก่อนหน้า: ";
+    forgetChatBundle(id);
+    if (r.kind === "sent") {
+      patchLocal(id, { last_direction: "out", waiting_since: null, last_message_at: new Date().toISOString() });
+      if (r.warning) flash(where + r.warning);
+      if (r.item.cancelBookingId && here) loadBookings(id);
+      return;
+    }
+    if (r.kind === "unsure") return flash(`${where}เชื่อมต่อไม่ได้ ${UNSURE_TEXT} โปรดตรวจในแชทก่อนส่งซ้ำ`);
+    // ยังไม่ถึงลูกค้า: คำแนะนำเดิมยังใช้ได้
+    if (here) setSuggestion((cur) => cur ?? used);
+    if (r.kind === "failed") {
+      // บันทึกไว้แล้ว: เป็นบับเบิลแดงในแชท กดส่งอีกครั้งจากตรงนั้น
+      if (here) setFailed((prev) => mergeFailed(prev, [r.failed]));
+      return flash(`${where}ส่งไม่สำเร็จ: ${failReason(r.error)}`);
+    }
+    if (here) restoreUnsent(id);
+    flash(where + r.error);
   }
 
   async function retryFailed(f: FailedSend) {
@@ -874,24 +901,27 @@ export function InboxClient({ first, me }: { first?: Promise<FirstList>; me: { i
 
   async function sendAttachment() {
     if (!selectedId || !attachment || sending) return;
+    const id = selectedId;
     setSending(true);
     try {
       const uploadPath = attachment.file ? await uploadStaffImage(attachment.file) : undefined;
-      const res = await fetch(`/api/conversations/${selectedId}/send-media`, {
+      // ต่อจากข้อความที่กำลังส่งอยู่ ลำดับในแชทตรงกับที่กด
+      const res = await outbox.inOrder(id, () => fetch(`/api/conversations/${id}/send-media`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           uploadPath, quickMediaId: attachment.quick?.id, caption, skipTranslate: rawMode,
           fileName: attachment.kind === "file" ? attachment.name : undefined,
         }),
-      });
+      }));
       if (!res.ok) {
         const msg = (await res.json().catch(() => ({}))).error ?? "ส่งไม่สำเร็จ";
-        setSendError(msg);
+        if (selectedRef.current === id) setSendError(msg);
         return flash(msg);
       }
-      setSendError("");
-      patchLocal(selectedId, { last_direction: "out", waiting_since: null, last_message_at: new Date().toISOString() });
+      patchLocal(id, { last_direction: "out", waiting_since: null, last_message_at: new Date().toISOString() });
+      if (selectedRef.current !== id) return;
+      setSendError(""); setUnsentText("");
       setAttachment(null); setCaption(""); setSuggestion(null); setChosen(null);
     } catch (e) {
       flash(e instanceof Error ? e.message : "ส่งไม่สำเร็จ");
@@ -993,6 +1023,18 @@ export function InboxClient({ first, me }: { first?: Promise<FirstList>; me: { i
       </div>
     </div>
   );
+  const renderPending = (p: OutItem) => (
+    <div key={p.id} className="msg out staff" data-send={p.state}>
+      <div className="bubble">
+        <div>{p.text}</div>
+        {p.state === "sent" && p.body && p.body !== p.text && <div className="orig">ส่งจริง: {p.body}</div>}
+      </div>
+      <div className="meta">
+        <span>{staffName.get(me.id) || me.displayName} · {timeTh(p.created_at)}</span>
+        <span role={p.state === "unsure" ? "alert" : "status"}>{p.state === "sending" ? "กำลังส่ง…" : p.state === "sent" ? "✓ ส่งแล้ว" : `⚠ ${UNSURE_TEXT}`}</span>
+      </div>
+    </div>
+  );
   // เจ้าหน้าที่ตอบแล้วถือว่ายืนยันว่าเป็นคนเดียวกัน ไม่ต้องมีปุ่มแยกอีก ข้อความ AI ไม่นับเป็นการยืนยัน
   const canSplitImported = messages.some((m) => m.imported)
     && !messages.some((m) => m.direction === "out" && m.sender_type === "staff" && !m.imported);
@@ -1007,6 +1049,9 @@ export function InboxClient({ first, me }: { first?: Promise<FirstList>; me: { i
   const metaWindow = !isMeta || inboundAgeH == null ? null
     : inboundAgeH <= 24 ? null
     : inboundAgeH <= 24 * 7 ? "human" : "closed";
+  // แถบโควตา LINE (layout) ซ่อนเมื่อเปิดแชทช่องทางอื่น
+  const openChannel = selected?.channels?.type ?? null;
+  useEffect(() => { setOpenChatChannel(openChannel); return () => setOpenChatChannel(null); }, [openChannel]);
   // LINE: ส่งครั้งนี้จะเป็น reply (ฟรี) หรือ push (นับโควตา)
   const suggestedTags = (suggestion?.suggested_tags ?? []).filter((t) => !selected?.tags.includes(t));
   const edited = chosen != null && suggestion?.options[chosen] && suggestion.options[chosen].text !== text;
@@ -1254,6 +1299,7 @@ export function InboxClient({ first, me }: { first?: Promise<FirstList>; me: { i
                 {doneHint && selected.status === "open" && <span id="done-hint" className="status-hint">{doneHint}</span>}
               </div>
               {failedBefore(failed, messages[0]?.created_at).map(renderFailed)}
+              {failedBefore(pending.unsure, messages[0]?.created_at).map(renderPending)}
               {messages.map((m, i) => (
                 <Fragment key={m.id}>
                 <div className={`msg ${m.direction} ${m.sender_type} ${m.imported ? "imported" : ""}`}>
@@ -1279,8 +1325,10 @@ export function InboxClient({ first, me }: { first?: Promise<FirstList>; me: { i
                   </div>
                 </div>
                 {failedBetween(failed, m.created_at, messages[i + 1]?.created_at).map(renderFailed)}
+                {failedBetween(pending.unsure, m.created_at, messages[i + 1]?.created_at).map(renderPending)}
                 </Fragment>
               ))}
+              {pending.tail.map(renderPending)}
             </div>
 
             {selected.archived ? (
@@ -1388,12 +1436,12 @@ export function InboxClient({ first, me }: { first?: Promise<FirstList>; me: { i
                 </button>
               ) : (
                 <button className="btn primary foot-send" onClick={send} disabled={sending || !text.trim() || metaWindow === "closed"}>
-                  {sending ? "กำลังส่ง…" : customerLang !== "th" && !rawMode ? `แปล & ส่ง` : "ส่ง"}
+                  {customerLang !== "th" && !rawMode ? `แปล & ส่ง` : "ส่ง"}
                 </button>
               )}
               </div>
               {sendError && (
-                <div className="send-error" role="alert">⛔ {sendError} — ข้อความยังอยู่ในช่องพิมพ์ ยังไม่ถึงลูกค้า{/โควตา LINE/.test(sendError) ? " (ตอบได้อีกครั้งเมื่อลูกค้าทักมาใหม่ หรือโทรหาลูกค้า)" : ""}</div>
+                <div className="send-error" role="alert">⛔ {sendError} — {unsentText ? <>ข้อความนี้ยังไม่ถึงลูกค้า: “{unsentText}”</> : "ข้อความยังอยู่ในช่องพิมพ์ ยังไม่ถึงลูกค้า"}{/โควตา LINE/.test(sendError) ? " (ตอบได้อีกครั้งเมื่อลูกค้าทักมาใหม่ หรือโทรหาลูกค้า)" : ""}</div>
               )}
               <div className="composer-foot">
                 <div className="muted small">
@@ -1574,10 +1622,10 @@ function WaitChip({ since }: { since: string | null }) {
 }
 
 /** ข้อความที่ส่งไม่สำเร็จ เรียงแทรกตามเวลา: ก่อนข้อความแรก / ระหว่างข้อความ m กับข้อความถัดไป */
-function failedBefore(list: FailedSend[], first: string | undefined) {
+function failedBefore<T extends { created_at: string }>(list: T[], first: string | undefined) {
   return first ? list.filter((f) => f.created_at < first) : list;
 }
-function failedBetween(list: FailedSend[], from: string, to: string | undefined) {
+function failedBetween<T extends { created_at: string }>(list: T[], from: string, to: string | undefined) {
   return list.filter((f) => f.created_at >= from && (to === undefined || f.created_at < to));
 }
 /** สาเหตุแบบสั้นที่เจ้าหน้าที่อ่านเข้าใจ (ข้อความเต็มอยู่ใน title และ send_log) */

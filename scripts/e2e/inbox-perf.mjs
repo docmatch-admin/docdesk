@@ -7,7 +7,7 @@ import { bundle, chromeAvailable, openPage } from "./browser.mjs";
 export const LATENCY = 120;
 const QUIET = 3000;
 
-const css = readFileSync(new URL("../../src/app/globals.css", import.meta.url), "utf8");
+export const css = readFileSync(new URL("../../src/app/globals.css", import.meta.url), "utf8");
 
 // ---------- Supabase จำลอง: นับทุก query / rpc / storage และ realtime ที่สั่งยิงได้ ----------
 const SUPABASE_STUB = `
@@ -68,7 +68,7 @@ const client = {
 };
 exports.supabaseBrowser = () => client;`;
 
-const STUBS = {
+export const STUBS = {
   "@/lib/supabase/browser": SUPABASE_STUB,
   "next/navigation": `exports.useRouter = () => ({ push() {}, replace() {}, refresh() {} }); exports.usePathname = () => "/inbox"; exports.useSearchParams = () => new URLSearchParams();`,
   "next/link": `const { jsx } = require("react/jsx-runtime"); exports.default = function Link(p) { return jsx("a", { ...p, href: p.href }); }; exports.__esModule = true;`,
@@ -90,7 +90,7 @@ createRoot(document.getElementById("root")!).render(<>
 `;
 
 // ---------- ข้อมูลตัวอย่าง: 30 แชท (10 รอตอบ · 10 ตอบแล้ว · 10 เสร็จ) ----------
-const DATA = `
+export const DATA = `
 const now = Date.now();
 const iso = (m) => new Date(now - m * 60000).toISOString();
 const conv = (i, status, dir) => ({

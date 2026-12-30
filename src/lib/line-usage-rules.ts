@@ -1,3 +1,5 @@
+import type { ChannelType } from "./types";
+
 /** สรุปการใช้ LINE (ใช้ได้ทั้ง server และหน้าเว็บ) */
 export type LineSendKind = "chat" | "appointment" | "reminder" | "broadcast" | "lab";
 
@@ -66,11 +68,14 @@ export function quotaLevel(limit: number | null, used: number, exhausted = false
 
 export interface QuotaState { type: string; limit: number | null; used: number; remaining: number | null; level: QuotaLevel; checkedAt: string | null }
 
+/** เปิดแชทที่ไม่ใช้โควตา LINE อยู่: ไม่ต้องแสดงแถบ */
+export const quotaBannerHidden = (openChat: ChannelType | null) => openChat !== null && openChat !== "line";
+
 /** ข้อความแถบบนทุกหน้า (ไม่มีแถบเมื่อ ok) */
 export function quotaBanner(s: Pick<QuotaState, "level" | "remaining">): { tone: "warn" | "out"; text: string } | null {
   if (s.level === "out") return { tone: "out", text: "โควตา LINE เดือนนี้หมดแล้ว — ข้อความนัด/เตือนที่ส่งไม่ออกเข้ารายการ \"ต้องโทร\" พนักงานตอบได้เฉพาะตอนลูกค้าเพิ่งทักมา" };
   if (s.level === "warn" || s.level === "low") {
-    return { tone: "warn", text: `โควตา LINE เหลือ ${(s.remaining ?? 0).toLocaleString("th-TH")} ข้อความ — นัดอาจส่งไม่ได้${s.level === "low" ? " (งดส่งข้อความลงนัด/เปลี่ยนนัดแบบ push เก็บไว้ใช้เตือนก่อนวันนัด)" : ""}` };
+    return { tone: "warn", text: `โควตา LINE เดือนนี้เหลือ ${(s.remaining ?? 0).toLocaleString("th-TH")} ข้อความ${s.level === "low" ? " — นัดอาจส่งไม่ได้ (งดส่งข้อความลงนัด/เปลี่ยนนัดแบบ push เก็บไว้ใช้เตือนก่อนวันนัด)" : ""}` };
   }
   return null;
 }

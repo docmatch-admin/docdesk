@@ -239,7 +239,7 @@ test("ระดับโควตา: ≥80% เหลือง <10% เหล�
   assert.equal(quotaLevel(300, 10, true), "out", "เจอ 429 แล้ว");
   assert.equal(quotaLevel(null, 99999), "ok");
   assert.deepEqual(quotaBanner({ level: "ok", remaining: 200 }), null);
-  assert.match(quotaBanner({ level: "warn", remaining: 60 }).text, /^โควตา LINE เหลือ 60 ข้อความ — นัดอาจส่งไม่ได้/);
+  assert.match(quotaBanner({ level: "warn", remaining: 60 }).text, /^โควตา LINE เดือนนี้เหลือ 60 ข้อความ$/);
   assert.equal(quotaBanner({ level: "out", remaining: 0 }).tone, "out");
 });
 

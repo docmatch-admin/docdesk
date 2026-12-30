@@ -484,6 +484,23 @@ export interface ReplyInput {
   replyToken?: string;
   skipTranslate?: boolean;      // เจ้าหน้าที่พิมพ์เป็นภาษาลูกค้าเองแล้ว
   skipLearn?: boolean;          // ข้อความเฉพาะนัดนี้ ไม่นำไปเป็นตัวอย่างคำตอบ
+  messageId?: string;           // id ที่หน้าแชทสร้างไว้ให้บับเบิลชั่วคราว (route ตรวจรูปแบบแล้ว)
+  target?: SendTarget;          // โหลดและตรวจสิทธิ์มาแล้ว ไม่ต้องโหลดซ้ำ
+  authMs?: number;              // เวลาเช็กสิทธิ์ + โหลดแชทใน route (ลง log send timing)
+}
+
+export interface SendTarget { sensitive: boolean; archived: boolean; contact: { external_id: string; language: string }; channel: { type: ChannelType } }
+
+/** แชทปลายทาง + ธงที่ใช้ตรวจสิทธิ์ ใน query เดียว · null = ไม่มีแชทนี้ · โหลดไม่ได้ = throw (ห้ามส่งทั้งที่ยังไม่ได้ตรวจ) */
+export async function loadSendTarget(conversationId: string): Promise<SendTarget | null> {
+  const { data, error } = await supabaseAdmin().from("conversations")
+    .select("id, sensitive, archived, contacts(external_id, language), channels(type)")
+    .eq("id", conversationId).maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  const contact = (Array.isArray(data.contacts) ? data.contacts[0] : data.contacts) as SendTarget["contact"];
+  const channel = (Array.isArray(data.channels) ? data.channels[0] : data.channels) as SendTarget["channel"];
+  return { sensitive: !!data.sensitive, archived: !!data.archived, contact, channel };
 }
 
 /** ยังไม่ได้ตั้ง token ของช่องทาง (เช่น Vercel preview): หยุดก่อนแตะฐานข้อมูล ไม่ใช้ reply token ไม่บันทึกข้อความ ไม่เรียก AI แปล */
@@ -501,14 +518,9 @@ export async function sendReply(input: ReplyInput) {
   const t0 = Date.now();
   const steps: Record<string, number> = {};
   const db = supabaseAdmin();
-  const { data: conv, error } = await db
-    .from("conversations")
-    .select("id, contacts(external_id, language), channels(type)")
-    .eq("id", input.conversationId).single();
-  if (error || !conv) throw error ?? new Error("conversation not found");
-
-  const contact = (Array.isArray(conv.contacts) ? conv.contacts[0] : conv.contacts) as { external_id: string; language: string };
-  const channel = (Array.isArray(conv.channels) ? conv.channels[0] : conv.channels) as { type: ChannelType };
+  const target = input.target ?? await loadSendTarget(input.conversationId);
+  if (!target) throw new Error("conversation not found");
+  const { contact, channel } = target;
   assertChannelConfigured(channel.type);
 
   const language = input.skipTranslate ? "th" : contact.language || "th";
@@ -563,6 +575,7 @@ export async function sendReply(input: ReplyInput) {
   steps.send = Date.now() - started;
 
   const { data: msg, error: msgError } = await db.from("messages").insert({
+    ...(input.messageId ? { id: input.messageId } : {}),
     conversation_id: input.conversationId,
     direction: "out",
     sender_type: input.senderType,
@@ -575,10 +588,12 @@ export async function sendReply(input: ReplyInput) {
   }).select("id, created_at").single();
   // ลูกค้าได้รับแล้วแต่บันทึกในแชทไม่สำเร็จ: ต้องรู้ ไม่งั้นจะดูเหมือนไม่ได้ส่ง
   if (msgError) console.error("sent but message not saved", msgError.code ?? msgError.message);
-  await logSend({
-    ...logBase, status: "sent", duration_ms: Date.now() - t0, message_id: msg?.id ?? null,
+  const sentLog = {
+    ...logBase, status: "sent" as const, duration_ms: Date.now() - t0, message_id: msg?.id ?? null,
     error: msgError ? `ส่งถึงลูกค้าแล้ว แต่บันทึกในแชทไม่สำเร็จ: ${msgError.message}` : null,
-  });
+  };
+  // ปกติบันทึกหลังตอบเจ้าหน้าที่ · ข้อความไม่เข้าแชท = แถวนี้เป็นหลักฐานเดียว ต้องเสร็จก่อน
+  if (msgError) await logSend(sentLog); else await inBackground(() => logSend(sentLog));
 
   await db.from("conversations").update({
     unread_count: 0,
@@ -595,7 +610,8 @@ export async function sendReply(input: ReplyInput) {
 
   if (input.senderType === "staff") {
     if (input.senderId) {
-      await claimIfUnassigned(input.conversationId, input.senderId);
+      const claimer = input.senderId;
+      await inBackground(() => claimIfUnassigned(input.conversationId, claimer).catch((e) => console.error("auto assign failed", e)));
       // คะแนนการตอบ (อ่านข้อความย้อนหลัง 50 รายการ) ทำหลังตอบเจ้าหน้าที่แล้ว ปุ่มส่งไม่ต้องรอ
       const staffId = input.senderId;
       await inBackground(() => recordStaffResponse({
@@ -615,7 +631,7 @@ export async function sendReply(input: ReplyInput) {
   // เวลาแต่ละขั้น (ดูใน log ของ Vercel) · ช้ากว่า 5 วินาทีขึ้นเป็นคำเตือน
   steps.total = Date.now() - t0;
   steps.after = steps.total - (steps.load + steps.translate + steps.prepare + steps.send);
-  (steps.total > 5000 ? console.warn : console.info)("send timing", JSON.stringify({ channel: channel.type, lang: language, ...steps }));
+  (steps.total > 5000 ? console.warn : console.info)("send timing", JSON.stringify({ channel: channel.type, lang: language, ...(input.authMs != null ? { auth: input.authMs } : {}), ...steps }));
   return { messageId: msg?.id ?? null, body };
 }
 

@@ -78,6 +78,12 @@ export async function denySensitiveChat(conversationId: string, canViewSensitive
 
 export const ARCHIVED_CHAT_NOTICE = "แชทนำเข้าจาก LINE OA ส่งข้อความไม่ได้ รอลูกค้าทักมาใหม่";
 
+/** เหมือน denySensitiveChat + denyArchivedChat แต่ใช้แชทที่โหลดมาแล้ว (ไม่ถามฐานข้อมูลซ้ำ) */
+export function denyChatSend(chat: { sensitive: boolean; archived: boolean }, canViewSensitive: boolean) {
+  if (chat.sensitive && !canViewSensitive) return NextResponse.json({ error: "sensitive_forbidden" }, { status: 403 });
+  return chat.archived ? NextResponse.json({ error: ARCHIVED_CHAT_NOTICE }, { status: 409 }) : null;
+}
+
 /** แชทเก่าไม่มี userId จริงของ LINE จึงส่งไม่ได้ */
 export async function denyArchivedChat(conversationId: string) {
   const { data } = await supabaseAdmin().from("conversations").select("archived").eq("id", conversationId).maybeSingle();
