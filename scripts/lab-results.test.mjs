@@ -259,6 +259,23 @@ test("ไม่ได้ผูก LINE: ไม่ส่งแจ้งใด ๆ
   assert.equal(await store.staffPdfUrl(row("401").id), "https://storage.test/signed/lab-results/401/v1.pdf");
 });
 
+test("แล็บส่งมาผิด: เอาออกแล้วลบผลกับไฟล์ รอบดึงถัดไปไม่กลับมา · ผลที่ผูกคนไข้แล้วเอาออกไม่ได้", async () => {
+  const next = await initialize(Date.now());
+  labs = [item("601", { location_hn: null, location_hn_extraction_status: "not_found" }), item("602")];
+  await store.runLabSync(next);
+  assert.ok(state.files["lab-results"].has("601/v1.pdf"));
+  assert.deepEqual(await store.dismissLabResult(row("601").id, "agent"), { dismissed: true });
+  assert.equal(row("601"), undefined);
+  assert.equal(state.files["lab-results"].has("601/v1.pdf"), false);
+  assert.ok(!("patient_name" in state.tables.lab_dismissed[0]), "ไม่เก็บชื่อ");
+  labs = labs.map((l) => ({ ...l, current_version_number: 2 }));
+  await store.runLabSync(next + 60 * MIN);
+  assert.equal(row("601"), undefined);
+  assert.equal(row("602").version_number, 2);
+  await assert.rejects(() => store.dismissLabResult(row("602").id, "agent"), /ผูกกับคนไข้แล้ว/);
+  assert.ok(row("602"));
+});
+
 test("HN อ่านไม่ได้ → ยังไม่จับคู่ · เจ้าหน้าที่จับคู่เองแล้วแจ้งคนไข้ · รอบ sync ถัดไปไม่ทับการจับคู่เอง", async () => {
   const next = await initialize(Date.now());
   labs = [item("501", { location_hn: null, location_hn_extraction_status: "not_found" })];

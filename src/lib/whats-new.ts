@@ -11,6 +11,10 @@ export interface WhatsNewEntry { id: number; date: string; title: string; items:
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 35, date: "2026-12-30", title: "เอาผลแล็บที่ส่งมาผิดออกได้", roles: ["admin", "agent"],
+    items: ["ผลที่ขึ้น \"ไม่พบ HN\" และไม่ใช่คนไข้ของคลินิก กดที่ชื่อ แล้วกด \"แล็บส่งมาผิด ไม่ใช่คนไข้คลินิก\" · ผลถูกลบและไม่กลับมาอีก"],
+  },
+  {
     id: 34, date: "2026-12-30", title: "แนบผล EKG ได้แล้ว", roles: ["admin", "agent"],
     items: [
       "เปิดสมุดของคนไข้ กด \"+ แนบ EKG\" หรือหน้าผลแล็บ แท็บ EKG · ถ่ายรูปหลายหน้าหรือเลือก PDF แล้วติ๊กยืนยันชื่อคนไข้",

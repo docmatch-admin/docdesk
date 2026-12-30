@@ -35,14 +35,14 @@ interface AllRow { hn: string; name: string; accounts: number; linkedAt: string;
 type Row = WaitRow | VaxRow | AllRow | UserRow;
 
 /** ความสูงหัวตาราง / แถวปกติ (ปุ่มเล็ก 32px + ขอบ) ใช้คำนวณจำนวนแถวที่ใส่ได้ */
-const HEAD_H = 31, ROW_H = 37;
+const HEAD_H = 34, ROW_H = 37;
 const hhmm = (t: string | null) => (t ?? "").slice(0, 5);
 
 /** สัดส่วนความกว้างคอลัมน์ต่อแท็บ (table-layout: fixed) ให้ช่องไม่ขยับเมื่อเปลี่ยนหน้า · #, ...คอลัมน์, ปุ่มทำรายการ */
 const COL_WIDTHS: Record<HbStaffTab, (number | string)[]> = {
   // ช่องปุ่มกว้างคงที่ ปุ่มจึงไม่ล้นขอบตารางไม่ว่าจอกว้างแค่ไหน · ชื่อคนไข้กินที่เหลือ
-  wait: [3, "auto", 10, 13, 24, 11, "120px"],
-  vaccine: [3, "auto", 10, 13, 24, 11, "120px"],
+  wait: ["40px", "auto", "128px", 13, 22, "152px", "120px"],
+  vaccine: ["40px", "auto", "128px", 13, 22, "152px", "120px"],
   users: [4, 26, 48, 14, 8],
   all: [4, 22, 10, 22, 10, 14, 10, 8],
 };

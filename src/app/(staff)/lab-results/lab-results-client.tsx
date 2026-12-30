@@ -30,7 +30,7 @@ export interface HearingRequestView { id: string; conversation_id: string; date:
 const shortReq = (q: HearingRequestView) => shortTh(`${q.date}T${q.time}:00+07:00`);
 const hnOf = (r: LabResult) => (r.patient_id ? r.patient_id.replace(/^0+/, "") : r.location_hn?.trim() || null);
 /** ความกว้างคอลัมน์คงที่ ช่องไม่ขยับเมื่อเปลี่ยนหน้า · ชื่อคนไข้กินที่เหลือ */
-const COLS = ["40px", "auto", "116px", "184px", "16%", "164px", "120px"];
+const COLS = ["c-no", "", "c-date", "c-notify", "c-view", "c-appt", "c-act"];
 export const NOTIFY_CLASS: Record<LabResult["notify_status"], string> = {
   pending: "lab-chip wait", sent: "lab-chip ok", unreachable: "lab-chip", failed: "lab-chip bad", skipped: "lab-chip",
 };
@@ -284,7 +284,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
         {rows.length > 0 && (
           <div className="report-table-wrap">
             <table className="report-table lab-table hb-fixed">
-              <colgroup>{COLS.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
+              <colgroup>{COLS.map((c, i) => <col key={i} className={c} />)}</colgroup>
               <thead>
                 <tr><th scope="col" className="lab-no-col">#</th><th scope="col">คนไข้</th><th scope="col">สั่งตรวจ</th><th scope="col">แจ้งคนไข้</th><th scope="col">คนไข้เปิดดู</th><th scope="col">นัดฟังผล</th><th scope="col" className="lab-pdf-col"><span className="sr-only">ไฟล์ผล</span></th></tr>
               </thead>
@@ -309,11 +309,11 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
                           : r.notify_status === "unreachable" && r.patient_id && lineReady[r.patient_id]
                           ? <span className="lab-chip wait">ผูก LINE แล้ว · รอส่ง</span>
                           : <span className={NOTIFY_CLASS[r.notify_status]}>{NOTIFY_LABEL[r.notify_status]}</span>}
-                        {r.notified_at && r.notify_status === "sent" && !(r.doctor_hold && !r.doctor_released_at) && <span className="muted small"> {shortTh(r.notified_at)}</span>}
+                        {r.notified_at && r.notify_status === "sent" && !(r.doctor_hold && !r.doctor_released_at) && <span className="muted small lab-more"> {shortTh(r.notified_at)}</span>}
                       </td>
                       <td data-label="คนไข้เปิดดู" title={r.first_viewed_at ? `${shortTh(r.first_viewed_at)} · ${r.view_count} ครั้ง${r.viewed_in_book_at ? " · ในสมุดสุขภาพ" : ""}` : undefined}>
                         {r.first_viewed_at
-                          ? <span className="lab-viewed">{shortTh(r.first_viewed_at)}{r.view_count > 1 && <span className="muted small"> · {r.view_count} ครั้ง</span>}{r.viewed_in_book_at && <span className="muted small"> · ในสมุด</span>}</span>
+                          ? <span className="lab-viewed">{shortTh(r.first_viewed_at)}{r.view_count > 1 && <span className="muted small lab-more"> · {r.view_count} ครั้ง</span>}</span>
                           : <span className="muted">{r.notify_status === "sent" ? "ยังไม่เปิด" : "–"}</span>}
                       </td>
                       <td data-label="นัดฟังผล">{r.patient_id && appts[r.patient_id]

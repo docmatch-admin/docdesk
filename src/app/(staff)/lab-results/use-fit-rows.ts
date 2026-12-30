@@ -5,7 +5,7 @@ import { rowsThatFit } from "@/lib/health-book-staff-rules";
 import { LAB_PAGE_SIZE } from "@/lib/lab-results-rules";
 
 /** ความสูงหัวตาราง / แถวปกติ เท่ากับหน้าสมุดสุขภาพ */
-const HEAD_H = 31, ROW_H = 37;
+const HEAD_H = 34, ROW_H = 37;
 
 /** คอม: จำนวนแถวที่ใส่ในกล่องตารางได้พอดี แล้วยืดแถวให้เต็มกล่อง (เหมือนหน้าสมุดสุขภาพ) · มือถือ 12 · null = ยังไม่ได้วัด */
 export function useFitRows(ref: RefObject<HTMLElement | null>, on = true): number | null {

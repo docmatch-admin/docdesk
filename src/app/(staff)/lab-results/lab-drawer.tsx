@@ -120,6 +120,10 @@ export function LabDrawer({ r, lineReady, appt, request, busy, onClose, onPatch,
                 : "เปลี่ยน HN แล้ว ถ้าคนไข้คนใหม่ผูก LINE ไว้ ระบบจะส่งแจ้งผลให้คนใหม่ทันที"}</p>
             </form>
           </section>
+          {unmatched && (
+            <button type="button" className="btn danger lab-dismiss" disabled={busy}
+              onClick={() => { if (confirm(`เอาผลของ ${r.patient_name || "รายการนี้"} ออก? ผลและไฟล์จะถูกลบถาวร และระบบจะไม่ดึงกลับมาอีก`)) void onPatch(r.id, { action: "dismiss" }, () => "เอาผลออกแล้ว"); }}>แล็บส่งมาผิด ไม่ใช่คนไข้คลินิก</button>
+          )}
         </div>
       </aside>
     </div>

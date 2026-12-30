@@ -168,6 +168,9 @@ export async function runLabSync(now = Date.now()): Promise<LabSyncSummary> {
     }
     const uniqueItems = [...byId.values()];
 
+    // แล็บส่งมาผิดคลินิก (เจ้าหน้าที่เอาออกแล้ว): ไม่ดึงกลับ แม้แล็บแก้ผล · ยังไม่ได้รัน migration 104 = ไม่มีรายการ
+    const { data: gone } = await db.from("lab_dismissed").select("bml_id");
+    const dismissed = new Set(((gone ?? []) as { bml_id: string }[]).map((x) => x.bml_id));
     const touched: { row: LabResult; action: "new" | "updated" | "same" }[] = [];
     // route มีเวลา 60 วินาที: โหลด PDF ไม่เกิน LAB_PDF_PER_RUN ไฟล์และไม่เกิน ~35 วินาที ที่เหลือโหลดรอบถัดไป
     const started = Date.now();
@@ -175,6 +178,7 @@ export async function runLabSync(now = Date.now()): Promise<LabSyncSummary> {
     for (const item of uniqueItems) {
       // ระบบเริ่มที่ LN 26129150 (HN 4807): ผลก่อนหน้านั้นไม่นำเข้าเลย
       if (labBeforeStart(item.ln)) continue;
+      if (dismissed.has(String(item.id ?? "").trim())) continue;
       if (item.order_datetime && (bmlTime(item.order_datetime) ?? "") < cutoff && !backfill) continue;
       const allowPdf = pdfs < LAB_PDF_PER_RUN && Date.now() - started < 35_000;
       const r = await upsertItem(item, { backfill, allowPdf });
@@ -704,6 +708,26 @@ export async function matchLabResult(id: string, rawHn: string | null, staffId: 
   }).eq("id", id);
   const notify = already ? null : await notifyLabResult(id, { now });
   return { matched: true as const, notify };
+}
+
+/** แล็บส่งผลของคนที่ไม่ใช่คนไข้คลินิกมา: ลบผล ค่า และไฟล์ แล้วจำเลขรายการไว้ไม่ให้ดึงกลับ · ทำได้เฉพาะผลที่ยังไม่ผูกคนไข้ */
+export async function dismissLabResult(id: string, staffId: string) {
+  const r = await loadResult(id);
+  if (!r) throw new LabError("ไม่พบผลแล็บ", 404);
+  if (r.patient_id || r.match_status !== "unmatched") throw new LabError("ผลนี้ผูกกับคนไข้แล้ว เอาออกไม่ได้", 409);
+  const db = supabaseAdmin();
+  // จำก่อนลบ: ลบแล้วจำไม่สำเร็จ รอบถัดไปจะดึงกลับมาอีก
+  const { error } = await db.from("lab_dismissed").upsert({ bml_id: r.bml_id, ln: r.ln, dismissed_by: staffId, dismissed_at: nowIso() }, { onConflict: "bml_id" });
+  if (error) { console.error("lab dismiss failed", error.message); throw new LabError("เอาออกไม่สำเร็จ ยังไม่ได้รัน SQL 104_lab_dismissed.sql", 500); }
+  const { data: del, error: e2 } = await db.from("lab_results").delete().eq("id", id).is("patient_id", null).select("id");
+  if (e2 || !(del ?? []).length) {
+    await db.from("lab_dismissed").delete().eq("bml_id", r.bml_id);
+    throw new LabError(e2 ? "เอาออกไม่สำเร็จ ลองใหม่อีกครั้ง" : "ผลนี้เพิ่งถูกผูกกับคนไข้", e2 ? 500 : 409);
+  }
+  const dir = r.bml_id.replace(/[^\w-]/g, "_");
+  const { error: e3 } = await db.storage.from(LAB_BUCKET).remove(Array.from({ length: Math.max(1, r.version_number) }, (_, i) => `${dir}/v${i + 1}.pdf`));
+  if (e3) console.error("lab dismiss file failed", e3.message);
+  return { dismissed: true as const };
 }
 
 /** เจ้าหน้าที่กด "ส่งแจ้งคนไข้" เอง (เช่น คนไข้เพิ่งผูก LINE หลังผลออก) */

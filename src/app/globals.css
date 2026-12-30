@@ -3108,3 +3108,32 @@ body > .rl-print { display: none; }
 .lab-page .ekg-top { margin-bottom: 8px; }
 .ekg-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ekg-top .btn { flex: none; min-height: 40px; }
+
+/* ---------------------------------------------------------------------------
+   ตัวหนังสือในตารางเท่ากันทุกหน้า (ยึดหน้านัดหมาย): ตัวธรรมดาทั้งแถว ชื่อคนไข้ไม่หนา ไม่ใหญ่กว่าช่องอื่น
+   หน้านัดหมายตั้งไว้ 15px แต่ย่อทั้งหน้าตามความกว้างจอ (ความกว้างพื้นที่ ÷ 1590) → หน้าอื่นใช้ขนาดหลังย่อเท่ากัน ต่ำสุด 13px
+   --------------------------------------------------------------------------- */
+@media (min-width: 900px) {
+  .staff-root { --tbl: clamp(13px, calc((100vw - 210px) * 15 / 1590), 15px); }
+  .report-table:not(.appt-table), .hb-table { font-size: var(--tbl); }
+  .report-table:not(.appt-table) thead th, .lab-page .lab-table thead th { font-size: var(--tbl); font-weight: 600; color: var(--ink); }
+  .report-table:not(.appt-table) .small, .report-table:not(.appt-table) td .muted { font-size: calc(var(--tbl) * .94); }
+  .report-table:not(.appt-table) .lab-open, .report-table:not(.appt-table) .lab-who b { font-size: var(--tbl); font-weight: 400; }
+  .report-table:not(.appt-table) .lab-chip, .report-table:not(.appt-table) .chip, .report-table:not(.appt-table) .dep-status { font-size: max(12px, calc(var(--tbl) * .87)); font-weight: 500; }
+}
+/* หน้านัดหมายคำนวณขนาดจากความกว้าง: จองที่แถบเลื่อนไว้ตลอด ไม่งั้นแถบเลื่อนขึ้น→หน้าย่อ→แถบหาย→หน้าขยาย วนไม่จบ (จอสั่น) */
+.main:has(> .appt-page) { scrollbar-gutter: stable; }
+
+/* คอลัมน์หน้าผลแล็บ: กว้างคงที่ ชื่อคนไข้กินที่เหลือ · จอแคบซ่อนเวลาแจ้ง/จำนวนครั้ง (ดูได้ในรายละเอียด) */
+.lab-table col.c-no { width: 40px; }
+.lab-table col.c-date { width: 128px; }
+.lab-table col.c-notify { width: 196px; }
+.lab-table col.c-view { width: 184px; }
+.lab-table col.c-appt { width: 180px; }
+.lab-table col.c-act { width: 120px; }
+@media (min-width: 900px) and (max-width: 1459px) {
+  .lab-main .lab-table .lab-more { display: none; }
+  .lab-table col.c-notify { width: 168px; }
+  .lab-table col.c-view { width: 128px; }
+}
+.btn.lab-dismiss { background: var(--card); width: 100%; min-height: 40px; justify-content: center; text-align: center; }
