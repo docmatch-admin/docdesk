@@ -254,8 +254,8 @@ test("ไม่ได้ผูก LINE: ไม่ส่งแจ้งใด ๆ
     assert.equal(row(id).notify_status, "unreachable", `${id}: Facebook อย่างเดียวก็ไม่ส่ง (แจ้งทาง LINE เท่านั้น)`);
     assert.ok(row(id).pdf_path, "ผลยังเก็บไว้ แพทย์เปิดได้");
   }
-  assert.equal(rules.NOTIFY_LABEL.unreachable, "ไม่ได้ผูก LINE");
-  assert.ok(rules.inLabTab(row("401"), "nolink"));
+  assert.equal(rules.NOTIFY_LABEL.unreachable, "ไม่มี LINE");
+  assert.ok(!rules.inLabTab(row("401"), "todo"), "ไม่มี LINE = ไม่ต้องทำอะไร");
   assert.equal(await store.staffPdfUrl(row("401").id), "https://storage.test/signed/lab-results/401/v1.pdf");
 });
 
@@ -393,9 +393,7 @@ test("LINE ส่งไม่สำเร็จ (บล็อก/เลิกต
   assert.equal(pushes().length, 0);
   assert.equal(row("911").notify_status, "failed");
   assert.match(row("911").notify_error, /บล็อกหรือเลิกติดตาม/);
-  assert.ok(rules.inLabTab(row("911"), "failed"));
-  assert.ok(!rules.inLabTab(row("911"), "nolink"));
-  assert.ok(rules.LAB_TABS.some((t) => t.key === "failed" && t.label === "ส่งไม่สำเร็จ"));
+  assert.ok(rules.inLabTab(row("911"), "todo"));
 
   // LINE ตอบ error: เก็บข้อความจริงไว้ดู ไม่บันทึกลงไทม์ไลน์
   state.tables.contacts.find((c) => c.id === "c1").line_unfollowed_at = null;
@@ -502,7 +500,8 @@ test("คนไข้ขอผลแล็บในแชท: ตอบแค่
 });
 
 test("หน้า admin: ตัวกรองสถานะ · ช่วงวันที่ · การ์ดสรุป · badge รอจับคู่", async () => {
-  assert.deepEqual(rules.LAB_TABS.map((t) => t.label), ["ทั้งหมด", "รอแพทย์แจ้งผล", "ไม่พบ HN", "ยังไม่เปิดดู", "ไม่ได้ผูก LINE", "ส่งไม่สำเร็จ"]);
+  assert.deepEqual(rules.LAB_TABS.map((t) => t.label), ["ทั้งหมด", "ต้องจัดการ", "ส่งแล้วยังไม่เปิด"]);
+  assert.deepEqual(["doctor", "unmatched", "failed", "unviewed", "nolink", null].map(rules.parseLabTab), ["todo", "todo", "todo", "unviewed", "all", "all"], "ลิงก์เก่ายังใช้ได้");
   labs = [item("1401", { order_datetime: "2026-01-05T03:00:00Z" })];
   const next = await initialize(Date.now());
   labs = [item("1401", { order_datetime: "2026-01-05T03:00:00Z" }), item("1402"), item("1403", { location_hn: null, location_hn_extraction_status: "failed" })];
@@ -511,10 +510,10 @@ test("หน้า admin: ตัวกรองสถานะ · ช่วง�
   for (const r of state.tables.lab_results) r.created_at = r.bml_id === "1401" ? iso(30 * 3_600_000) : new Date().toISOString();
   const get = async (qs) => (await listRoute.GET(new Request(`https://app.test/api/lab-results?${qs}`))).json();
   const all = await get("tab=all");
-  assert.deepEqual(all.summary, { today: 2, unmatched: 1, unviewed: 1, doctor: 0 });
+  assert.deepEqual(all.summary, { today: 2, todo: 1, unviewed: 1, ekg: 0 });
   assert.deepEqual((await get("tab=all&from=2026-01-05&to=2026-01-05")).results.map((r) => r.bml_id), ["1401"]);
   assert.deepEqual((await get("tab=unmatched")).results.map((r) => r.bml_id), ["1403"]);
-  assert.deepEqual(await get("counts=1"), { unmatched: 1 });
+  assert.deepEqual(await get("counts=1"), { todo: 1 });
   assert.deepEqual(rules.bangkokDateRange("2026-01-05", "2026-01-05"), { gte: "2026-01-04T17:00:00.000Z", lt: "2026-01-05T17:00:00.000Z" });
 });
 
@@ -932,6 +931,21 @@ test("แท็บกรองใน SQL ให้ผลตรงกับ inLab
   assert.deepEqual(rules.labTabFilters("unviewed"), [{ col: "notify_status", eq: "sent" }, { col: "first_viewed_at", isNull: true }]);
 });
 
+test("แท็บต้องจัดการ: พบโรค + ไม่พบ HN + ส่งไม่สำเร็จ + เพิ่งผูก LINE รอกดส่ง · badge กับจำนวนบนแท็บเท่ากัน", async () => {
+  state.tables.lab_results = [
+    labRow(1, { patient_id: "000004714", doctor_hold: true }), labRow(2, { patient_id: "000004714", doctor_hold: true, doctor_released_at: "2026-11-02T00:00:00Z" }),
+    labRow(3, { match_status: "unmatched", notify_status: "pending" }), labRow(4, { patient_id: "000004714", notify_status: "failed" }),
+    labRow(5, { patient_id: "000004714", notify_status: "unreachable" }), labRow(6, { patient_id: "000000777", notify_status: "unreachable" }), labRow(7, { patient_id: "000004714" }),
+  ];
+  const p = await store.listLabResults({ tab: "todo" });
+  assert.deepEqual(p.rows.map((r) => r.id), ["lab-005", "lab-004", "lab-003", "lab-001"]);
+  assert.equal(p.total, 4);
+  assert.equal((await store.labResultSummary()).todo, 4);
+  assert.equal(await store.labTodoCount(), 4);
+  state.tables.lab_results = [labRow(7)];
+  assert.deepEqual(await store.listLabResults({ tab: "todo" }), { rows: [], total: 0, page: 1, pageSize: 12 });
+});
+
 test("แบ่งหน้า 12 รายการ: หน้าแรก · หน้าสุดท้าย · ขอเกินหน้าสุดท้าย = หน้าสุดท้าย · ไม่มีรายการ · ลำดับคงที่เมื่อเวลาเท่ากัน", async () => {
   state.tables.lab_results = Array.from({ length: 65 }, (_, k) => labRow(k + 1));
   const p1 = await store.listLabResults({ page: 1 });
@@ -1015,9 +1029,9 @@ test("การ์ดสรุปนับด้วย count อย่างเ�
     labRow(1, { created_at: today }), labRow(2, { created_at: today, notify_status: "skipped" }), labRow(3, { created_at: "2026-01-01T00:00:00Z", match_status: "unmatched", notify_status: "pending" }),
     labRow(4, { created_at: "2026-01-01T00:00:00Z", first_viewed_at: "2026-01-02T00:00:00Z" }),
   ];
-  assert.deepEqual(await store.labResultSummary(), { today: 1, unmatched: 1, unviewed: 1, doctor: 0 }, "unviewed = แจ้งแล้วและยังไม่เปิด (แถว 1 เท่านั้น)");
+  assert.deepEqual(await store.labResultSummary(), { today: 1, todo: 1, unviewed: 1, ekg: 0 }, "unviewed = แจ้งแล้วและยังไม่เปิด (แถว 1 เท่านั้น)");
   const src = readFileSync("src/lib/lab-results-store.ts", "utf8");
-  const fn = src.slice(src.indexOf("export async function labResultSummary"), src.indexOf("/** badge เมนูซ้าย"));
+  const fn = src.slice(src.indexOf("export async function labResultSummary"), src.indexOf("/** badge เมนูซ้าย ="));
   assert.match(fn, /head: true/);
   assert.equal((fn.match(/count: "exact"/g) ?? []).length, 1);
 });

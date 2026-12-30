@@ -3090,8 +3090,6 @@ body > .rl-print { display: none; }
 
 /* หน้าผลแล็บ: ช่องค้นหายืดเต็มที่เหลือเหมือนหน้าสมุดสุขภาพ */
 .hb-list .lab-filters .lab-search { max-width: none; }
-/* แท็บ + ค้นหา + วันที่ ไม่พอแถวเดียว → ขึ้นแถวใหม่ ไม่ทับกัน */
-@media (max-width: 1459px) { .lab-main .lab-toolbar { flex-wrap: wrap; } }
 
 /* ผล EKG */
 .drawer.ekg .hb-field > textarea { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--card); color: var(--ink); font: inherit; font-weight: 400; width: 100%; box-sizing: border-box; resize: vertical; }

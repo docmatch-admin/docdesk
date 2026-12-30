@@ -8,7 +8,7 @@ import { lineSendMessages } from "./channels/line";
 import { LineQuotaError } from "./channels/line-log";
 import {
   bmlTime, isUpdateNotice, labBeforeStart, LAB_BUCKET, LAB_COLUMNS, LAB_SENDER_NAME, LAB_SIGNED_URL_SECONDS, LAB_SYNC_LOOKBACK_DAYS, LAB_SYNC_MAX_PAGES,
-  LAB_SYNC_STATE_KEY, LAB_TEAM_GROUP_KEY, labHn, labBookUrl, labMineUrl, labViewUrl, HEARING_SERVICE, type HearingRequest, inLabTab, bangkokDateRange, labSummary, patientNoticeFlex, patientNoticeText, staffTimelineText,
+  LAB_SYNC_STATE_KEY, LAB_TEAM_GROUP_KEY, labHn, labBookUrl, labMineUrl, labViewUrl, HEARING_SERVICE, type HearingRequest, bangkokDateRange, patientNoticeFlex, patientNoticeText, staffTimelineText,
   resultHearingAppointment, shouldAutoNotify, syncAction, syncDue, teamNoticeText, versionOf,
   apptShort, apptWhen, apptWhenFor, clampLabPage, CONVERSATION_LAB_LIMIT, LAB_PAGE_SIZE, heldForDoctor, labTabFilters, type LabAppointment, type LabResult, type LabSummary, type LabSyncState, type LabTab,
 } from "./lab-results-rules";
@@ -639,7 +639,9 @@ export async function staffPdfUrl(id: string): Promise<string> {
 const searchTerm = (q: string) => q.replace(/[,()%*\\:"']/g, " ").trim().slice(0, 60);
 
 export interface LabPage { rows: LabResult[]; total: number; page: number; pageSize: number }
-export interface LabListOptions { tab?: LabTab; q?: string; id?: string | null; conversationId?: string | null; from?: string | null; to?: string | null; page?: number; pageSize?: number }
+export interface LabListOptions {
+  /** id ของแท็บต้องจัดการที่หาไว้แล้ว (ไม่ต้องหาซ้ำ) */
+  todoIds?: Promise<string[]>; tab?: LabTab; q?: string; id?: string | null; conversationId?: string | null; from?: string | null; to?: string | null; page?: number; pageSize?: number }
 
 /**
  * รายการผลแล็บทีละหน้า (30 รายการ) · ตัวกรองแท็บ/ค้นหา/วันที่อยู่ใน SQL ทั้งหมด แล้วค่อยแบ่งหน้า (count: exact)
@@ -651,6 +653,9 @@ export async function listLabResults(opts: LabListOptions = {}): Promise<LabPage
     hns = [...new Set((await linksOfConversation(opts.conversationId)).map((l) => normalizeHn(l.hn)).filter((h): h is string => !!h))];
     if (!hns.length) return { rows: [], total: 0, page: 1, pageSize: CONVERSATION_LAB_LIMIT };
   }
+  // แท็บต้องจัดการ: เปิดจากลิงก์รายการเดียว (id) ไม่ต้องกรอง
+  const todo = opts.tab === "todo" && !opts.id ? await (opts.todoIds ?? labTodoIds()) : null;
+  if (todo && !todo.length) return { rows: [], total: 0, page: 1, pageSize: opts.pageSize ?? LAB_PAGE_SIZE };
   const build = () => {
     let qy = supabaseAdmin().from("lab_results").select(LAB_COLUMNS, { count: "exact" });
     if (opts.id) qy = qy.eq("id", opts.id);
@@ -658,6 +663,7 @@ export async function listLabResults(opts: LabListOptions = {}): Promise<LabPage
     if (range.gte) qy = qy.gte("order_datetime", range.gte);
     if (range.lt) qy = qy.lt("order_datetime", range.lt);
     if (hns) qy = qy.in("patient_id", hns);
+    if (todo) qy = qy.in("id", todo);
     for (const f of labTabFilters(opts.tab)) qy = "isNull" in f ? qy.is(f.col, null) : qy.eq(f.col, f.eq);
     const q = searchTerm(opts.q ?? "");
     if (q) {
@@ -777,25 +783,44 @@ export async function labSyncStatus() {
   return getSetting<LabSyncState>(LAB_SYNC_STATE_KEY, {});
 }
 
-/** การ์ดสรุปหน้าผลแล็บ */
-export async function labResultSummary(now = Date.now()): Promise<LabSummary> {
-  const todayStart = new Date(Date.parse(`${bangkokToday(now)}T00:00:00+07:00`)).toISOString();
-  const db = supabaseAdmin();
-  // นับอย่างเดียว ไม่ดึงแถว (กติกาเดียวกับ labSummary)
-  const head = { count: "exact" as const, head: true };
-  const [today, unmatched, unviewed, doctor] = await Promise.all([
-    db.from("lab_results").select("id", head).gte("created_at", todayStart).neq("notify_status", "skipped"),
-    db.from("lab_results").select("id", head).eq("match_status", "unmatched"),
-    db.from("lab_results").select("id", head).eq("notify_status", "sent").is("first_viewed_at", null),
-    db.from("lab_results").select("id", head).eq("doctor_hold", true).is("doctor_released_at", null),
+/** ผลที่เจ้าหน้าที่ต้องทำอะไรต่อ (กติกาเดียวกับ inLabTab "todo") · รายการน้อย จึงหา id ก่อนแล้วค่อยแบ่งหน้า */
+const TODO_LIMIT = 300;
+export async function labTodoIds(): Promise<string[]> {
+  const t = () => supabaseAdmin().from("lab_results");
+  const latest = { ascending: false };
+  const [held, unmatched, failed, noLine] = await Promise.all([
+    t().select("id").eq("doctor_hold", true).is("doctor_released_at", null).order("order_datetime", latest).limit(TODO_LIMIT),
+    t().select("id").eq("match_status", "unmatched").order("order_datetime", latest).limit(TODO_LIMIT),
+    t().select("id").eq("notify_status", "failed").order("order_datetime", latest).limit(TODO_LIMIT),
+    t().select("id, patient_id").eq("notify_status", "unreachable").order("order_datetime", latest).limit(TODO_LIMIT),
   ]);
-  return { today: today.count ?? 0, unmatched: unmatched.count ?? 0, unviewed: unviewed.count ?? 0, doctor: doctor.count ?? 0 };
+  const waiting = ((noLine.data ?? []) as { id: string; patient_id: string | null }[]).filter((r) => r.patient_id);
+  const ready = await lineReadyHns(waiting.map((r) => r.patient_id)).catch(() => ({}) as Record<string, boolean>);
+  const ids = [held, unmatched, failed].flatMap((x) => ((x.data ?? []) as { id: string }[]).map((r) => r.id));
+  return [...new Set([...ids, ...waiting.filter((r) => ready[r.patient_id!]).map((r) => r.id)])];
 }
 
-/** badge เมนูซ้าย: ผลที่รอจับคู่ */
-export async function labUnmatchedCount(): Promise<number> {
-  const { count, data } = await supabaseAdmin().from("lab_results").select("id", { count: "exact", head: true }).eq("match_status", "unmatched");
-  return count ?? (data ?? []).length;
+/** ตัวเลขบนแท็บและหัวหน้าผลแล็บ (นับอย่างเดียว ไม่ดึงแถว) */
+export async function labResultSummary(todoIds: Promise<string[]> = labTodoIds(), now = Date.now()): Promise<LabSummary> {
+  const todayStart = new Date(Date.parse(`${bangkokToday(now)}T00:00:00+07:00`)).toISOString();
+  const db = supabaseAdmin();
+  const head = { count: "exact" as const, head: true };
+  const [today, unviewed, ekg, todo] = await Promise.all([
+    db.from("lab_results").select("id", head).gte("created_at", todayStart).neq("notify_status", "skipped"),
+    db.from("lab_results").select("id", head).eq("notify_status", "sent").is("first_viewed_at", null),
+    db.from("ekg_results").select("id", head).is("deleted_at", null).is("sent_at", null),
+    todoIds,
+  ]);
+  return { today: today.count ?? 0, todo: todo.length, unviewed: unviewed.count ?? 0, ekg: ekg.count ?? 0 };
+}
+
+/** badge เมนูซ้าย = แท็บ "ต้องจัดการ" · cached: layout เรียกทุกหน้า ใช้ค่าเดิมไม่เกิน 30 วินาที (badge อัปเดตเองหลังเปิดหน้า) */
+let todoCache: { at: number; n: number } | null = null;
+export async function labTodoCount(cached = false): Promise<number> {
+  if (cached && todoCache && Date.now() - todoCache.at < 30_000) return todoCache.n;
+  const n = (await labTodoIds()).length;
+  todoCache = { at: Date.now(), n };
+  return n;
 }
 
 // ---------------------------------------------------------------------------

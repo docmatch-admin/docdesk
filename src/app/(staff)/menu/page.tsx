@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getStaffContext } from "@/lib/auth";
-import { labUnmatchedCount } from "@/lib/lab-results-store";
+import { labTodoCount } from "@/lib/lab-results-store";
 import { canOpenSettings } from "@/lib/settings-access";
 import { Icon, type IconName } from "../icons";
 import { InstallApp } from "../install-app";
@@ -23,7 +23,7 @@ export default async function MenuPage() {
   if (!me) redirect("/login");
   const isAdmin = me.role === "admin";
   const chatStaff = me.role !== "pharmacy";
-  const lab = chatStaff ? await labUnmatchedCount().catch(() => 0) : 0;
+  const lab = chatStaff ? await labTodoCount(true).catch(() => 0) : 0;
   const links: { href: string; icon: IconName; label: string; show: boolean; badge?: React.ReactNode }[] = [
     { href: "/lab-results", icon: "flask", label: "ผลแล็บ", show: chatStaff, badge: <LabBadge initial={lab} channel="lab-badge-menu" /> },
     { href: "/health-book", icon: "heartPulse", label: "สมุดสุขภาพ", show: true, badge: <HealthBookBadge /> },

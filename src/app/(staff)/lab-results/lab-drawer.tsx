@@ -37,11 +37,11 @@ export function LabDrawer({ r, lineReady, appt, request, busy, onClose, onPatch,
         <div className="drawer-body">
           <div className="drawer-summary">
             <div className="drawer-name">{r.patient_name || "–"}{hnText && <span className="muted small"> · HN {hnText}</span>}</div>
-            <div className="muted small">สั่งตรวจ {whenTh(r.order_datetime)}</div>
+            <div className="muted small">วันที่ตรวจ {whenTh(r.order_datetime)}</div>
             <div className="drawer-chips">
-              {linkedLater ? <span className="lab-chip wait">ผูก LINE แล้ว · รอส่ง</span> : <span className={notifyClass}>{NOTIFY_LABEL[r.notify_status]}</span>}
+              {linkedLater ? <span className="lab-chip wait">ผูก LINE แล้ว รอส่ง</span> : !unmatched && <span className={notifyClass}>{NOTIFY_LABEL[r.notify_status]}</span>}
               {unmatched && <span className="lab-chip bad">ไม่พบ HN</span>}
-              {r.doctor_hold && !r.doctor_released_at && <span className="lab-chip bad">พบโรค · รอแพทย์แจ้งผล</span>}
+              {r.doctor_hold && !r.doctor_released_at && <span className="lab-chip bad">พบโรค รอแพทย์แจ้ง</span>}
               {r.version_number > 1 && <span className="lab-chip wait">แก้ผล v{r.version_number}</span>}
             </div>
           </div>
@@ -56,7 +56,7 @@ export function LabDrawer({ r, lineReady, appt, request, busy, onClose, onPatch,
           </div>
           <p className="muted small lab-drawer-why">{
             !r.pdf_path ? (r.pdf_error ? `ยังเปิดไฟล์ไม่ได้: โหลดไฟล์ไม่สำเร็จ (${r.pdf_error})` : "ยังไม่มีไฟล์ผล รอรอบดึงถัดไป")
-              : unmatched ? "ส่งผลไม่ได้: ต้องผูกคนไข้ก่อน"
+              : unmatched ? "ส่งผลไม่ได้: ต้องใส่ HN ก่อน"
               : linkedLater ? "คนไข้ผูก LINE หลังผลออก ระบบยังไม่ได้ส่ง — กดส่งผลได้เลย"
               : r.notify_status === "failed" ? `ส่งไม่สำเร็จ${r.notify_error ? `: ${r.notify_error}` : ""} — กดส่งใหม่ได้`
               : r.notify_status === "unreachable" ? "คนไข้ยังไม่ได้ผูก LINE — ไม่ต้องทำอะไร ถ้าคนไข้ผูก LINE ภายหลัง ปุ่มส่งจะกดได้"
@@ -75,31 +75,26 @@ export function LabDrawer({ r, lineReady, appt, request, busy, onClose, onPatch,
           {unmatched && (
             <section className="lab-drawer-box warn" aria-label="ไม่พบ HN">
               <b>{r.location_hn ? "ยังไม่ได้ผูกคนไข้" : "แล็บอ่าน HN จากใบส่งตรวจไม่ได้"}</b>
-              <span className="small">{r.location_hn ? `แล็บอ่าน HN ได้ว่า ${r.location_hn} — ตรวจว่าชื่อตรงกับคนไข้ แล้วกด "ผูกคนไข้" ด้านล่าง` : "ดูชื่อคนไข้แล้วใส่ HN ด้านล่าง"}</span>
+              <span className="small">{r.location_hn ? `แล็บอ่าน HN ได้ว่า ${r.location_hn} — ตรวจว่าชื่อตรงกับคนไข้ แล้วกด "บันทึก HN" ด้านล่าง` : "ดูชื่อคนไข้แล้วใส่ HN ด้านล่าง"}</span>
             </section>
           )}
 
           <dl className="drawer-dl">
-            <dt>แจ้งคนไข้</dt>
-            <dd>{NOTIFY_LABEL[r.notify_status]}{r.notify_status === "sent" && r.notified_at ? ` · ${whenTh(r.notified_at)}` : ""}
+            <dt>ส่งให้คนไข้</dt>
+            <dd>{unmatched ? <span className="muted">ใส่ HN ก่อน</span> : NOTIFY_LABEL[r.notify_status]}{r.notify_status === "sent" && r.notified_at ? ` · ${whenTh(r.notified_at)}` : ""}
               {r.notify_error && r.notify_status === "sent" && <div className="muted small">ส่งไม่ถึงบางบัญชี: {r.notify_error}</div>}</dd>
-            <dt>คนไข้เปิดดู</dt>
+            <dt>เปิดดู</dt>
             <dd>{r.first_viewed_at ? `${whenTh(r.first_viewed_at)}${r.view_count > 1 ? ` · ${r.view_count} ครั้ง` : ""}${r.viewed_in_book_at ? ` · เปิดในสมุดสุขภาพ ${whenTh(r.viewed_in_book_at)}` : ""}` : "ยังไม่เปิด"}</dd>
             <dt>นัดฟังผล</dt>
             <dd>{appt ?? (request ? <span className="lab-chip wait">คนไข้ขอ {request.when} · รอยืนยัน</span> : <span className="muted">ไม่มีนัด</span>)}</dd>
           </dl>
 
-          {/* ปุ่มอยู่ที่เดิมเสมอ: ไม่มีคำขอ = จาง + เหตุผล */}
-          <div className="lab-drawer-actions one">
-            {request && !appt
-              ? <a className="btn ghost" href={`/inbox?c=${request.conversation_id}`}>ไปยืนยันในแชท</a>
-              : <button type="button" className="btn ghost" disabled>ไปยืนยันในแชท</button>}
-          </div>
-          <p className="muted small lab-drawer-why">{appt
-            ? "มีนัดฟังผลในระบบนัดแล้ว"
-            : request
-              ? `คนไข้เลือก ${request.when} — เปิดแชทแล้วกด "ลงนัด" ที่การ์ดนัด`
-              : "คนไข้ยังไม่ได้ขอนัดฟังผล (คนไข้เลือกวันได้จากการ์ดผลแล็บใน LINE)"}</p>
+          {request && !appt && (
+            <>
+              <div className="lab-drawer-actions one"><a className="btn ghost" href={`/inbox?c=${request.conversation_id}`}>ไปยืนยันในแชท</a></div>
+              <p className="muted small lab-drawer-why">คนไข้เลือก {request.when} กด &quot;ลงนัด&quot; ที่การ์ดนัดในแชท</p>
+            </>
+          )}
 
           {/* กล่อง HN อยู่ที่เดิมเสมอ: ไม่พบ HN = ผูกคนไข้ · มี HN แล้ว = แก้ HN ได้ (ปุ่มกดได้เมื่อเลขเปลี่ยน) */}
           <section className="lab-drawer-match" aria-label="HN คนไข้">
@@ -108,12 +103,12 @@ export function LabDrawer({ r, lineReady, appt, request, busy, onClose, onPatch,
               if (!hn || hn === (hnText ?? "")) return;
               onPatch(r.id, { action: "match", hn }, (j) => (j.matched ? `บันทึก HN ${hn} แล้ว · ${notifyText(j.notify)}` : "บันทึกแล้ว"));
             }}>
-              <label>{unmatched ? "ผูกคนไข้ — ใส่ HN" : "HN คนไข้ (แก้ได้ถ้าผิด)"}
+              <label>{unmatched ? "HN คนไข้" : "HN คนไข้ (แก้ได้ถ้าผิด)"}
                 <input inputMode="numeric" placeholder="เช่น 4807" value={hn} autoFocus={unmatched}
                   onChange={(e) => setHn(e.target.value.replace(/\D/g, "").slice(0, 9))} />
               </label>
               <div className="drawer-actions">
-                <button type="submit" className="btn primary small" disabled={busy || !hn || hn === (hnText ?? "")}>{unmatched ? "ผูกคนไข้" : "บันทึก HN ใหม่"}</button>
+                <button type="submit" className="btn primary small" disabled={busy || !hn || hn === (hnText ?? "")}>{unmatched ? "บันทึก HN" : "บันทึก HN ใหม่"}</button>
               </div>
               <p className="muted small">{unmatched
                 ? "ดูชื่อคนไข้ให้ตรงก่อนบันทึก"

@@ -7,7 +7,7 @@ import { LabBadge } from "./lab-badge";
 import { DepositBadge } from "./deposit-badge";
 import { HealthBookBadge } from "./health-book-badge";
 import { ChatBadge } from "./chat-badge";
-import { labUnmatchedCount } from "@/lib/lab-results-store";
+import { labTodoCount } from "@/lib/lab-results-store";
 import { HealthBanner } from "./health-banner";
 import { QuotaBanner } from "./quota-banner";
 import { Icon } from "./icons";
@@ -51,7 +51,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
   const [calls, prefs, labUnmatched, wn] = await Promise.all([
     appointmentCallCounts().catch(() => ({ total: 0, mustCall: 0, reschedule: 0 })),
     loadPreferences(me.id),
-    chatStaff ? labUnmatchedCount().catch(() => 0) : Promise.resolve(0),
+    chatStaff ? labTodoCount(true).catch(() => 0) : Promise.resolve(0),
     loadWhatsNewState(me.id).catch(() => null),
   ]);
   // "มีอะไรใหม่": เด้งตอนเปิดแอปครั้งแรกของวัน (เวลาไทย) ถ้ามีอัปเดตที่ยังไม่อ่าน · โหลดสถานะไม่ได้ = ไม่เด้ง

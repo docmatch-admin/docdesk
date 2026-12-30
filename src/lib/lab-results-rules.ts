@@ -363,24 +363,20 @@ export function teamNoticeText(r: Pick<LabResult, "patient_name" | "patient_id" 
 // ---------------------------------------------------------------------------
 // หน้ารายการ
 // ---------------------------------------------------------------------------
-export type LabTab = "all" | "doctor" | "unmatched" | "failed" | "nolink" | "unviewed";
+/** todo = ต้องจัดการ: พบโรครอแพทย์แจ้ง + ไม่พบ HN + ส่งไม่สำเร็จ + เพิ่งผูก LINE รอกดส่ง */
+export type LabTab = "all" | "todo" | "unviewed";
 export const LAB_TABS: { key: LabTab; label: string }[] = [
   { key: "all", label: "ทั้งหมด" },
-  { key: "doctor", label: "รอแพทย์แจ้งผล" },
-  { key: "unmatched", label: "ไม่พบ HN" },
-  { key: "unviewed", label: "ยังไม่เปิดดู" },
-  { key: "nolink", label: "ไม่ได้ผูก LINE" },
-  { key: "failed", label: "ส่งไม่สำเร็จ" },
+  { key: "todo", label: "ต้องจัดการ" },
+  { key: "unviewed", label: "ส่งแล้วยังไม่เปิด" },
 ];
-export const parseLabTab = (v: string | null | undefined): LabTab => (LAB_TABS.some((t) => t.key === v) ? (v as LabTab) : "all");
+/** ลิงก์เก่าของแท็บที่รวมแล้ว (doctor/unmatched/failed) → ต้องจัดการ */
+export const parseLabTab = (v: string | null | undefined): LabTab =>
+  (LAB_TABS.some((t) => t.key === v) ? (v as LabTab) : v === "doctor" || v === "unmatched" || v === "failed" ? "todo" : "all");
 
-/** เงื่อนไขแท็บสำหรับ query ฐานข้อมูล (ตรงกับ inLabTab ทุกข้อ) · กรองใน SQL ก่อนแบ่งหน้า แท็บจึงถูกเสมอไม่ว่ามีกี่รายการ */
-export type LabTabFilter = { col: "match_status" | "notify_status"; eq: string } | { col: "doctor_hold"; eq: boolean } | { col: "first_viewed_at" | "doctor_released_at"; isNull: true };
+/** เงื่อนไขแท็บสำหรับ query ฐานข้อมูล · กรองใน SQL ก่อนแบ่งหน้า · แท็บ todo ใช้รายการ id จาก labTodoIds */
+export type LabTabFilter = { col: "notify_status"; eq: string } | { col: "first_viewed_at"; isNull: true };
 export function labTabFilters(tab: LabTab | null | undefined): LabTabFilter[] {
-  if (tab === "doctor") return [{ col: "doctor_hold", eq: true }, { col: "doctor_released_at", isNull: true }];
-  if (tab === "unmatched") return [{ col: "match_status", eq: "unmatched" }];
-  if (tab === "failed") return [{ col: "notify_status", eq: "failed" }];
-  if (tab === "nolink") return [{ col: "notify_status", eq: "unreachable" }];
   if (tab === "unviewed") return [{ col: "notify_status", eq: "sent" }, { col: "first_viewed_at", isNull: true }];
   return [];
 }
@@ -415,17 +411,14 @@ export const clampLabPage = (page: unknown, total?: number, size = LAB_PAGE_SIZE
   return total === undefined ? p : Math.min(p, lastLabPage(total, size));
 };
 
-export function inLabTab(r: LabResult, tab: LabTab): boolean {
-  if (tab === "doctor") return heldForDoctor(r);
-  if (tab === "unmatched") return r.match_status === "unmatched";
-  if (tab === "failed") return r.notify_status === "failed";
-  if (tab === "nolink") return r.notify_status === "unreachable";
+export function inLabTab(r: LabResult, tab: LabTab, lineReady = false): boolean {
+  if (tab === "todo") return heldForDoctor(r) || r.match_status === "unmatched" || r.notify_status === "failed" || (r.notify_status === "unreachable" && !!r.patient_id && lineReady);
   if (tab === "unviewed") return r.notify_status === "sent" && !r.first_viewed_at;
   return true;
 }
 
 export const NOTIFY_LABEL: Record<LabNotifyStatus, string> = {
-  pending: "รอแจ้ง", sent: "แจ้งแล้ว", unreachable: "ไม่ได้ผูก LINE", failed: "ส่งไม่สำเร็จ", skipped: "ผลเก่า (ไม่แจ้ง)",
+  pending: "รอส่ง", sent: "ส่งแล้ว", unreachable: "ไม่มี LINE", failed: "ส่งไม่สำเร็จ", skipped: "ผลเก่า ไม่ส่ง",
 };
 export const MATCH_LABEL: Record<LabMatchStatus, string> = { matched: "จับคู่อัตโนมัติ", unmatched: "ไม่พบ HN", manual: "เจ้าหน้าที่ผูกเอง" };
 
@@ -438,16 +431,8 @@ export function bangkokDateRange(from: string | null | undefined, to: string | n
   };
 }
 
-export interface LabSummary { today: number; unmatched: number; unviewed: number; doctor?: number }
-/** การ์ดสรุป: ผลใหม่วันนี้ (เข้า DocDesk วันนี้ ไม่นับผลเก่าตอนเริ่มระบบ) · รอจับคู่ · แจ้งแล้วคนไข้ยังไม่เปิดดู */
-export function labSummary(rows: Pick<LabResult, "created_at" | "notify_status" | "match_status" | "first_viewed_at">[], todayStartIso: string): LabSummary {
-  const start = Date.parse(todayStartIso);
-  return {
-    today: rows.filter((r) => Date.parse(r.created_at) >= start && r.notify_status !== "skipped").length,
-    unmatched: rows.filter((r) => r.match_status === "unmatched").length,
-    unviewed: rows.filter((r) => r.notify_status === "sent" && !r.first_viewed_at).length,
-  };
-}
+/** today = ผลเข้า DocDesk วันนี้ (ไม่นับผลเก่า) · todo / unviewed = จำนวนในแท็บ · ekg = EKG ที่ยังไม่ได้ส่ง */
+export interface LabSummary { today: number; todo: number; unviewed: number; ekg: number }
 
 // ---------------------------------------------------------------------------
 // ดึงผลเก่ารายคน (ผลก่อนเริ่มระบบ) เจ้าหน้าที่กดจากสมุดสุขภาพ

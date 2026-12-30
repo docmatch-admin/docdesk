@@ -53,7 +53,7 @@ export function EkgList({ q, mobile, attach, onAttach, onCount }: { q: string; m
           {rows.map((r, i) => (
             <div key={r.id} className="lab-m-item" onClick={() => setOpen(r)}>
               <div className="lab-m-top"><span className="lab-m-name"><span className="lab-no">{no(i)}.</span> {r.name ?? "–"}<span className="muted"> · HN {shortHn(r.hn)}</span></span><span className="lab-m-date">{dmy(r.examDate)}</span></div>
-              <div className="lab-m-meta"><span className={`lab-chip ${ekgReadingClass(r.reading)}`}>{ekgReadingLabel(r.reading)}</span><span className={`lab-chip ${ekgSendState(r).cls}`}>{ekgSendState(r).label}</span></div>
+              <div className="lab-m-meta"><span className={`lab-chip ${ekgReadingClass(r.reading)}`}>{ekgReadingLabel(r.reading)}</span>{r.reading !== "pending" && <span className={`lab-chip ${ekgSendState(r).cls}`}>{ekgSendState(r).label}</span>}</div>
             </div>
           ))}
         </section>
@@ -63,14 +63,14 @@ export function EkgList({ q, mobile, attach, onAttach, onCount }: { q: string; m
             <div className="report-table-wrap">
               <table className="report-table lab-table hb-fixed">
                 <colgroup>{COLS.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
-                <thead><tr><th scope="col" className="lab-no-col">#</th><th scope="col">คนไข้</th><th scope="col">วันที่ตรวจ</th><th scope="col">ผลอ่านของแพทย์</th><th scope="col">ส่งให้คนไข้</th><th scope="col" className="lab-pdf-col"><span className="sr-only">ไฟล์ผล</span></th></tr></thead>
+                <thead><tr><th scope="col" className="lab-no-col">#</th><th scope="col">คนไข้</th><th scope="col">วันที่ตรวจ</th><th scope="col">แพทย์อ่านผล</th><th scope="col">ส่งให้คนไข้</th><th scope="col" className="lab-pdf-col"><span className="sr-only">ไฟล์ผล</span></th></tr></thead>
                 <tbody>{rows.map((r, i) => (
                   <tr key={r.id} className="lab-click" onClick={() => setOpen(r)}>
                     <td className="lab-no-col lab-no">{no(i)}</td>
                     <td className="lab-who"><button type="button" className="lab-open" onClick={(e) => { e.stopPropagation(); setOpen(r); }}>{r.name ?? "–"}</button><span className="muted small"> · HN {shortHn(r.hn)}</span></td>
                     <td>{dmy(r.examDate)}</td>
                     <td><span className={`lab-chip ${ekgReadingClass(r.reading)}`}>{ekgReadingLabel(r.reading)}</span></td>
-                    <td><span className={`lab-chip ${ekgSendState(r).cls}`}>{ekgSendState(r).label}</span></td>
+                    <td>{r.reading === "pending" ? <span className="muted">–</span> : <span className={`lab-chip ${ekgSendState(r).cls}`}>{ekgSendState(r).label}</span>}</td>
                     <td className="lab-pdf-col" onClick={(e) => e.stopPropagation()}>{next(r)
                       ? <button type="button" className="btn small hb-act primary" onClick={() => setOpen(r)}>{next(r)}</button>
                       : <a className="btn small hb-act ghost" href={`/api/ekg/${r.id}/file`} target="_blank" rel="noopener noreferrer">ดูไฟล์</a>}</td>

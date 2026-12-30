@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { everyVisible, sharedJson } from "@/lib/visible-poll";
 
-/** badge "รอจับคู่" ที่เมนูผลแล็บ: อัปเดตเองเมื่อตาราง lab_results เปลี่ยน · dot = จุดแดงบนปุ่มเมนูมือถือ */
+/** badge "ต้องจัดการ" ที่เมนูผลแล็บ: อัปเดตเองเมื่อตาราง lab_results เปลี่ยน · dot = จุดแดงบนปุ่มเมนูมือถือ */
 export function LabBadge({ initial, channel = "lab-badge", dot = false }: { initial: number; channel?: string; dot?: boolean }) {
   const sb = useMemo(() => supabaseBrowser(), []);
   const [n, setN] = useState(initial);
@@ -14,7 +14,7 @@ export function LabBadge({ initial, channel = "lab-badge", dot = false }: { init
     const refresh = () => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
-        sharedJson<{ unmatched?: number }>("/api/lab-results?counts=1").then((j) => typeof j?.unmatched === "number" && setN(j.unmatched));
+        sharedJson<{ todo?: number }>("/api/lab-results?counts=1").then((j) => typeof j?.todo === "number" && setN(j.todo));
       }, 1_000);
     };
     const ch = sb.channel(channel).on("postgres_changes", { event: "*", schema: "public", table: "lab_results" }, refresh).subscribe();
@@ -23,6 +23,6 @@ export function LabBadge({ initial, channel = "lab-badge", dot = false }: { init
   }, [sb, channel]);
 
   if (!n) return null;
-  if (dot) return <span className="mnav-dot" aria-label={`ผลแล็บรอจับคู่ ${n}`} title={`ผลแล็บรอจับคู่ ${n}`} />;
-  return <span className="badge nav-count lab-badge" aria-label={`ผลแล็บรอจับคู่ ${n}`} title={`รอจับคู่ ${n}`}>{n}</span>;
+  if (dot) return <span className="mnav-dot" aria-label={`ผลแล็บที่ต้องจัดการ ${n}`} title={`ผลแล็บที่ต้องจัดการ ${n}`} />;
+  return <span className="badge nav-count lab-badge" aria-label={`ผลแล็บที่ต้องจัดการ ${n}`} title={`ต้องจัดการ ${n}`}>{n}</span>;
 }
