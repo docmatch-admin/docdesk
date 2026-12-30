@@ -3087,3 +3087,24 @@ body > .rl-print { display: none; }
 .appt-card-btn:disabled { opacity: .45; cursor: not-allowed; }
 @media (max-width: 899px) { .tele-slot { min-height: 44px; } .tele-doctors { grid-template-columns: 1fr; } }
 .drawer-dl .link-btn { padding: 0; min-height: 0; font-size: inherit; }
+
+/* หน้าผลแล็บ: ช่องค้นหายืดเต็มที่เหลือเหมือนหน้าสมุดสุขภาพ */
+.hb-list .lab-filters .lab-search { max-width: none; }
+/* แท็บ + ค้นหา + วันที่ ไม่พอแถวเดียว → ขึ้นแถวใหม่ ไม่ทับกัน */
+@media (max-width: 1459px) { .lab-main .lab-toolbar { flex-wrap: wrap; } }
+
+/* ผล EKG */
+.drawer.ekg .hb-field > textarea { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--card); color: var(--ink); font: inherit; font-weight: 400; width: 100%; box-sizing: border-box; resize: vertical; }
+.drawer.ekg .btn { justify-content: center; text-align: center; }
+.ekg-open { width: 100%; min-height: 40px; }
+.ekg-read { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ekg-read .btn { min-height: 40px; white-space: nowrap; padding: 0 6px; }
+.ekg-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-weight: 400; }
+.ekg-files li { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 2px 4px 2px 10px; }
+.ekg-files .hb-one { flex: 1; min-width: 0; }
+.drawer .ekg-confirm { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--warning-border); border-radius: 10px; background: var(--warning-soft); font-size: 14px; line-height: 1.5; cursor: pointer; }
+.drawer .ekg-confirm input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; }
+.ekg-del { align-self: flex-start; }
+.lab-page .ekg-top { margin-bottom: 8px; }
+.ekg-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ekg-top .btn { flex: none; min-height: 40px; }

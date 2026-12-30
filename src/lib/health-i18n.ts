@@ -112,6 +112,8 @@ const WORDS: Record<string, string> = {
   "นัดพบแพทย์": "Book a doctor visit", "คำแนะนำจากคลินิก": "Advice from the clinic", "ขอนัดฉีดวัคซีน": "Book a vaccination", "ส่งคำขอแล้ว เจ้าหน้าที่จะติดต่อกลับ": "Request sent. Our staff will contact you.",
   "อัปเดตไม่สำเร็จ ข้อมูลอาจไม่ล่าสุด": "Could not update. Data may be out of date.",
   "กำลังเตรียมผลตรวจ": "Preparing your results", "ระบบกำลังอ่านค่าจากผลแล็บ อีกสักครู่หน้านี้จะแสดงผลให้เอง": "We are reading the values from your lab report. This page will show them shortly.",
+  // EKG
+  "ผล EKG": "ECG result", "ควรพบแพทย์": "Please see the doctor", "แพทย์อ่านผล": "Doctor's reading", "ดูไฟล์ผล EKG": "View ECG file", "ตัวอย่าง: เปิดไฟล์": "Demo: open file",
   // แต้มสุขภาพ
   "แต้มสุขภาพ": "Health points", "แต้ม": "points", "แต้มที่ใช้ได้": "Points available", "แต้ม · แลกส่วนลดที่คลินิก": "points · redeem for clinic discounts",
   "แต้มสุขภาพใช้ได้กับคนไข้ที่มีประวัติที่คลินิก ให้เจ้าหน้าที่ผูกสมุดกับประวัติก่อน": "Health points are for patients with a clinic record. Ask our staff to link your book to your record first.",

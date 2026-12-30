@@ -13,6 +13,7 @@ import { clinicVaccineRows, mergeVaccines, numberDoses, vaccineGroupOf } from ".
 import { extractLabValues, homeTrends, labTrend, patientLabValues, watchCount } from "./lab-values-store";
 import { after } from "next/server";
 import { labAdvice } from "./lab-advice";
+import { patientEkg, patientEkgList, patientEkgUrl, sentEkgHn } from "./ekg-store";
 import { pointsBalance, pointsView, redeemPoints, cancelCode as cancelPointsCode, PointsError } from "./health-points";
 import { LiffAppointmentError, liffConfirmAppointment, liffRequestReschedule, liffRescheduleOptions, loadClinicSchedule } from "./appointment-store";
 import { addDays, rescheduleDays, slotsForDate, type ClinicSchedule } from "./appointment-rules";
@@ -644,7 +645,7 @@ export async function addVaccine(userId: string, b: Record<string, unknown>) {
 // ประวัติ: มาคลินิก + ผลแล็บที่ส่งแล้ว + วัคซีน (ทีละ 20 รายการ ย้อนหลังด้วย before)
 // ---------------------------------------------------------------------------
 export type HistoryKind = "all" | "visit" | "lab" | "vaccine";
-export interface HistoryItem { kind: "visit" | "lab" | "vaccine"; id: string; date: string; title: string; sub: string; flag: string | null }
+export interface HistoryItem { kind: "visit" | "lab" | "ekg" | "vaccine"; id: string; date: string; title: string; sub: string; flag: string | null }
 
 const PAGE = 20;
 export async function historyData(userId: string, subject: unknown, kind: unknown = "all", before?: unknown, now = Date.now()) {
@@ -663,7 +664,9 @@ export async function historyData(userId: string, subject: unknown, kind: unknow
   const vaxQ = want("vaccine")
     ? (() => { let q = db.from("hb_vaccines").select("id, name, dose_no, given_on, place").eq("subject", p.subject); if (cut) q = q.lt("given_on", cut); return q.order("given_on", { ascending: false }).limit(PAGE); })()
     : Promise.resolve({ data: [] });
-  const [{ data: visits }, { data: labs }, { data: vaxBook }] = await Promise.all([visitQ, labQ, vaxQ]);
+  // EKG ที่ส่งให้คนไข้แล้ว อยู่ในกลุ่มผลแล็บ
+  const ekgQ = p.hn && want("lab") ? patientEkgList(p.hn, { before: cut, limit: PAGE }).catch(() => []) : Promise.resolve([]);
+  const [{ data: visits }, { data: labs }, { data: vaxBook }, ekgs] = await Promise.all([visitQ, labQ, vaxQ, ekgQ]);
   // เข็มจากนัดชุดวัคซีนรวมในประวัติด้วย (วันเดียวกับที่บันทึกในสมุดนับครั้งเดียว)
   const bookVax = (vaxBook ?? []) as { id: string; name: string; dose_no: number; given_on: string; place: string | null }[];
   const apptVax = want("vaccine") && p.hn ? numberDoses(await clinicVaccineRows(p.hn).catch(() => []))
@@ -680,6 +683,7 @@ export async function historyData(userId: string, subject: unknown, kind: unknow
   const items: HistoryItem[] = [
     ...vrows.map((v) => ({ kind: "visit" as const, id: v.vn, date: v.visit_date, title: "ตรวจรักษา", sub: [v.doctor_name, drugCount.get(v.vn) ? `ยา ${drugCount.get(v.vn)} รายการ` : null].filter(Boolean).join(" "), flag: null })),
     ...((labs ?? []) as { id: string; order_datetime: string | null; doctor_hold?: boolean; doctor_released_at?: string | null }[]).filter((l) => l.order_datetime).map((l) => ({ kind: "lab" as const, id: l.id, date: l.order_datetime!.slice(0, 10), title: "ผลตรวจเลือด", sub: l.doctor_hold && !l.doctor_released_at ? "ผลออกแล้ว กรุณามาพบแพทย์" : "Bangkok Medical Lab", flag: null })),
+    ...ekgs.map((e) => ({ kind: "ekg" as const, id: e.id, date: e.date, title: "ผล EKG", sub: e.reading === "see_doctor" ? "ควรพบแพทย์" : "ปกติ", flag: null })),
     ...((vax ?? []) as { id: string; name: string; dose_no: number; given_on: string; place: string | null }[]).map((v) => ({ kind: "vaccine" as const, id: v.id, date: v.given_on, title: `วัคซีน${v.name} เข็ม ${v.dose_no}`, sub: v.place ?? "", flag: null })),
   ].sort((a, b) => b.date.localeCompare(a.date)).slice(0, PAGE);
   const nextBefore = items.length === PAGE ? items[PAGE - 1].date : null;
@@ -868,11 +872,12 @@ export async function visitData(userId: string, subject: unknown, vn: unknown, n
   const { data } = await db.from("his_visit_cache").select("vn, hn, visit_date, visit_time, doctor_name, diagnosis, bw, bmi, temp").eq("vn", vn).maybeSingle();
   const v = data as { vn: string; hn: string; visit_date: string; visit_time: string | null; doctor_name: string | null; diagnosis: string | null; bw: number | null; bmi: number | null; temp: number | null } | null;
   if (!v || !hnVariants(p.hn).includes(v.hn)) throw new HbError("ไม่พบการตรวจนี้", 404);
-  const [{ data: drugs }, { data: labs }, { data: clinicBp }] = await Promise.all([
+  const [{ data: drugs }, { data: labs }, { data: clinicBp }, ekgs] = await Promise.all([
     // ยาที่ได้รับ = ยาที่เจ้าหน้าที่ติ๊กเข้าสมุดจาก visit นี้ (ไม่ใช้รายการยาดิบของ iService)
     db.from("hb_meds").select("id, name, dose, times, meal").eq("subject", p.subject).eq("source", "clinic").eq("vn", vn).order("name"),
     db.from("lab_results").select("id, order_datetime").eq("patient_id", p.hn).not("pdf_path", "is", null).gte("order_datetime", v.visit_date).lt("order_datetime", nextDay(v.visit_date)).limit(3),
     db.from("hb_vitals").select("sys, dia").eq("vn", vn).eq("kind", "bp").limit(1),
+    patientEkgList(p.hn, { from: v.visit_date, to: nextDay(v.visit_date), limit: 3 }).catch(() => []),
   ]);
   const bp = ((clinicBp ?? []) as { sys: number; dia: number }[])[0];
   return {
@@ -881,6 +886,7 @@ export async function visitData(userId: string, subject: unknown, vn: unknown, n
     weight: v.bw != null ? Number(v.bw) : null, bmi: v.bmi != null ? Number(v.bmi) : v.bw != null ? bmiFrom(Number(v.bw), (await bodyOf(p.subject, p.hn)).heightCm) : null, temp: v.temp != null ? Number(v.temp) : null,
     drugs: ((drugs ?? []) as { id: string; name: string; dose: string | null; times: string[]; meal: "before" | "after" | null }[]).map((d) => ({ id: d.id, name: d.name, usage: [d.dose, d.times?.length ? `วันละ ${d.times.length} ครั้ง` : null, mealText(d.meal)].filter(Boolean).join(" ") })),
     labs: ((labs ?? []) as { id: string; order_datetime: string }[]).map((l) => ({ id: l.id, date: l.order_datetime.slice(0, 10) })),
+    ekgs: ekgs.map((e) => ({ id: e.id, date: e.date })),
     appointment: await nextAppointment(p.hn, now),
   };
 }
@@ -898,6 +904,26 @@ export async function labOwner(userId: string, id: unknown): Promise<{ subject: 
   const p = r?.patient_id && r.pdf_path ? (await peopleOf(userId)).find((x) => x.hn && x.hn === r.patient_id) : null;
   if (!p) throw new HbError("ไม่พบผลนี้", 404);
   return { subject: p.subject };
+}
+
+/** การ์ดผล EKG (?ekg=): ของใครในบัญชี LINE นี้ */
+export async function ekgOwner(userId: string, id: unknown): Promise<{ subject: string }> {
+  const hn = await sentEkgHn(id);
+  const p = hn ? (await peopleOf(userId)).find((x) => x.hn === hn) : null;
+  if (!p) throw new HbError("ไม่พบผลนี้", 404);
+  return { subject: p.subject };
+}
+export async function ekgData(userId: string, subject: unknown, id: unknown) {
+  const p = await personFor(userId, subject);
+  const r = p.hn ? await patientEkg(p.hn, id) : null;
+  if (!r) throw new HbError("ไม่พบผลนี้", 404);
+  return r;
+}
+export async function ekgFile(userId: string, subject: unknown, id: unknown) {
+  const p = await personFor(userId, subject);
+  const url = p.hn ? await patientEkgUrl(p.hn, id) : null;
+  if (!url) throw new HbError("ไม่พบผลนี้", 404);
+  return { url };
 }
 
 /** บันทึกว่าบัญชี LINE นี้เปิดสมุดของคนนี้ล่าสุดเมื่อไร (ล้มเหลวไม่กระทบคนไข้) */

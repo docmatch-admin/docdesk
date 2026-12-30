@@ -6,6 +6,7 @@ import { ehpDiff, ehpPending, type HisBase, type HisLine, type MedChange } from 
 import { hnVariants, normalizeHn } from "./patient-link-store";
 import { bangkokClock, bangkokToday } from "./appointment-rules";
 import { bodyOf, thresholds } from "./health-book-store";
+import { ekgOfHns } from "./ekg-store";
 import { abnormalValues } from "./lab-values-store";
 import { visitHistoryOfHn, type VisitHistory } from "./visit-history";
 import { LABEL_CLINIC_KEY, labelClinic as loadLabelClinic } from "./drug-label-store";
@@ -154,7 +155,7 @@ async function lineLinks(hns?: string[]): Promise<LineLink[]> {
   });
 }
 
-async function patientNames(hns: string[]): Promise<Map<string, string>> {
+export async function patientNames(hns: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!hns.length) return out;
   const vars = [...new Set(hns.flatMap(hnVariants))];
@@ -752,7 +753,7 @@ export async function patientBook(rawHn: unknown, now = Date.now(), vaxTried = f
   const vRows = (visits ?? []) as VisitDbRow[];
   const medRows = ((meds ?? []) as MedDbRow[]).filter((m) => !m.end_date || m.end_date >= today);
   const recent = vRows.filter((v) => v.visit_date >= since30);
-  const [lines, reviews, vaxReviews, appts, logs, accounts, seriesBy, hisVax, { data: askRows }, course, stale, history, body] = await Promise.all([
+  const [lines, reviews, vaxReviews, appts, logs, accounts, seriesBy, hisVax, { data: askRows }, course, stale, history, body, ekgs] = await Promise.all([
     drugLines(recent.map((v) => v.vn), codes),
     reviewsOf(recent.map((v) => v.vn)),
     vaxReviewsOf(recent.map((v) => v.vn)),
@@ -765,6 +766,7 @@ export async function patientBook(rawHn: unknown, now = Date.now(), vaxTried = f
     completeCourse(), staleDays(),
     visitHistoryOfHn(hn, 100).catch((): VisitHistory => ({ hn, total: 0, visits: [] })),
     bodyOf(subject, hn),
+    ekgOfHns([hn]).catch(() => []),
   ]);
   const vns = recent.map((v) => v.vn);
   const ehpWait = new Set<string>();
@@ -835,6 +837,7 @@ export async function patientBook(rawHn: unknown, now = Date.now(), vaxTried = f
       .sort((a, b) => b.givenOn.localeCompare(a.givenOn) || b.doseNo - a.doseNo),
     labs: ((labs ?? []) as { id: string; order_datetime: string | null; notified_at: string | null; first_viewed_at: string | null; pdf_path: string | null; values_status: "done" | "review" | "failed" | null }[])
       .map((l) => ({ id: l.id, date: l.order_datetime, notifiedAt: l.notified_at, viewedAt: l.first_viewed_at, hasPdf: !!l.pdf_path, values: l.values_status })),
+    ekgs,
     // ใช้นับเข็มในฟอร์มเพิ่มวัคซีน
     vaxHistory,
     // ประวัติการมาทั้งหมด (เหมือนแผงแชท) · ยาที่ได้แต่ละครั้ง

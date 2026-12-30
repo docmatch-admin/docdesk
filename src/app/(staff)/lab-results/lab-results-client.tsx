@@ -6,6 +6,8 @@ import { dmyAt, dmyTimeAt } from "@/lib/date-format";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../icons";
+import { EkgList } from "./ekg-list";
+import { useFitRows } from "./use-fit-rows";
 import { LabDrawer } from "./lab-drawer";
 import { LAB_PAGE_SIZE, LAB_TABS, labPageNumbers, lastLabPage, NOTIFY_LABEL, parseLabTab, type LabResult, type LabSummary, type LabTab } from "@/lib/lab-results-rules";
 
@@ -27,6 +29,8 @@ const shortTh = (iso: string | null) => {
 export interface HearingRequestView { id: string; conversation_id: string; date: string; time: string; when: string }
 const shortReq = (q: HearingRequestView) => shortTh(`${q.date}T${q.time}:00+07:00`);
 const hnOf = (r: LabResult) => (r.patient_id ? r.patient_id.replace(/^0+/, "") : r.location_hn?.trim() || null);
+/** ความกว้างคอลัมน์คงที่ ช่องไม่ขยับเมื่อเปลี่ยนหน้า · ชื่อคนไข้กินที่เหลือ */
+const COLS = ["40px", "auto", "116px", "184px", "16%", "164px", "120px"];
 export const NOTIFY_CLASS: Record<LabResult["notify_status"], string> = {
   pending: "lab-chip wait", sent: "lab-chip ok", unreachable: "lab-chip", failed: "lab-chip bad", skipped: "lab-chip",
 };
@@ -60,14 +64,21 @@ export function LabPager({ page, total, size, loading, onPage, label = "แบ�
 
 export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: boolean; initialId: string | null; initialTab: string | null }) {
   const [tab, setTab] = useState<LabTab>(parseLabTab(initialTab));
+  // แท็บ EKG (เจ้าหน้าที่แนบเอง) ใช้รายการของตัวเอง · วาดชุดเดียวตามขนาดจอ
+  const [ekg, setEkg] = useState(initialTab === "ekg" && !initialId);
+  const [attach, setAttach] = useState(false);
+  const [ekgCount, setEkgCount] = useState<{ waitRead: number; waitSend: number } | null>(null);
+  const [mobile, setMobile] = useState(false);
+  useEffect(() => { const m = window.matchMedia("(max-width: 899px)"); const on = () => setMobile(m.matches); on(); m.addEventListener("change", on); return () => m.removeEventListener("change", on); }, []);
   const [q, setQ] = useState("");
   // ค้นหา: พิมพ์หยุด 300 ms ค่อยยิง
   const [qDebounced, setQDebounced] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
-  // 12 แถวต่อหน้าเสมอ · คอม: แถวสูงเท่ากันพอดีกล่องตาราง (ไม่มีที่ว่างเหลือ ไม่มีแถบเลื่อน)
-  const size = LAB_PAGE_SIZE;
+  // จำนวนแถวพอดีกล่องตาราง (ไม่มีที่ว่างเหลือ ไม่มีแถบเลื่อน) เหมือนหน้าสมุดสุขภาพ
   const listRef = useRef<HTMLElement | null>(null);
+  const fit = useFitRows(listRef, !ekg);
+  const size = fit ?? LAB_PAGE_SIZE;
   const abortRef = useRef<AbortController | null>(null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -92,7 +103,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
     return () => clearTimeout(t);
   }, [q]);
   // เปลี่ยนแท็บ / ค้นหา / วันที่ = กลับหน้า 1
-  useEffect(() => { setPage(1); }, [tab, qDebounced, from, to, onlyId]);
+  useEffect(() => { setPage(1); }, [tab, qDebounced, from, to, onlyId, fit]);
 
   const shownKey = useRef("");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -107,12 +118,14 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
     setRequests(j.requests ?? {});
   }, []);
   const load = useCallback(async () => {
+    // แท็บ EKG ไม่มีตารางให้วัด แต่การ์ดสรุปยังต้องโหลด
+    if (fit === null && !ekg) return;
     // ยกเลิกคำขอเก่าที่ยังไม่เสร็จ · แถวเดิมยังแสดงระหว่างโหลด (ไม่กระพริบว่าง)
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setLoading(true);
-    const p = new URLSearchParams({ tab, q: qDebounced, from, to, page: String(page) });
+    const p = new URLSearchParams({ tab, q: qDebounced, from, to, page: String(page), size: String(size) });
     if (onlyId) p.set("id", onlyId);
     const key = `lab-results?${p}`;
     const snap = shownKey.current !== key ? snapshotOf<Record<string, never>>(key) : null;
@@ -128,30 +141,10 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
       if (typeof j.page === "number" && j.page !== page) setPage(j.page);
     }
     setLoading(false);
-  }, [tab, qDebounced, from, to, onlyId, page, show]);
+  }, [tab, qDebounced, from, to, onlyId, page, fit, size, ekg, show]);
 
   useEffect(() => { load(); }, [load]);
 
-  // คอม: ความสูงแถว = (ความสูงกล่องตาราง − หัวตาราง) ÷ 12 → 12 แถวเต็มกล่องพอดี หน้าที่มีไม่ถึง 12 แถวก็สูงเท่าเดิม
-  useEffect(() => {
-    const desktop = window.matchMedia("(min-width: 900px)");
-    let raf = 0;
-    const measure = () => {
-      const el = listRef.current;
-      if (!el) return;
-      if (!desktop.matches || !el.clientHeight) { el.style.removeProperty("--lab-row-h"); return; }
-      const cs = getComputedStyle(el);
-      const head = el.querySelector("thead")?.getBoundingClientRect().height || 36;
-      const avail = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - head;
-      el.style.setProperty("--lab-row-h", `${Math.max(32, Math.floor(avail / LAB_PAGE_SIZE))}px`);
-    };
-    const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(measure); };
-    schedule();
-    const ro = new ResizeObserver(schedule);
-    if (listRef.current) ro.observe(listRef.current);
-    desktop.addEventListener("change", schedule);
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); desktop.removeEventListener("change", schedule); };
-  }, [rows.length > 0]);
   useEffect(() => () => abortRef.current?.abort(), []);
 
   async function patch(id: string, body: Record<string, unknown>, okText: (j: Record<string, unknown>) => string) {
@@ -190,7 +183,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
   const tabCount = (k: LabTab) => (k === "unmatched" ? summary?.unmatched : k === "unviewed" ? summary?.unviewed : k === "doctor" ? summary?.doctor : 0) ?? 0;
 
   return (
-    <div className="page lab-page">
+    <div className="page lab-page hb-list lab-main">
       <div className="lab-m m-page">
         <header className="m-page-head with-back">
           <Link href="/menu" className="m-back" aria-label="กลับไปเมนู"><Icon name="chevronLeft" size={22} /></Link>
@@ -198,11 +191,13 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
         </header>
         <div className="lab-m-tabs" role="tablist" aria-label="กรองผลแล็บ">
           {LAB_TABS.map((t) => (
-            <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={tab === t.key ? "on" : ""}
-              onClick={() => { setOnlyId(null); setTab(t.key); }}>{t.label}{tabCount(t.key) > 0 && ` ${tabCount(t.key)}`}</button>
+            <button key={t.key} type="button" role="tab" aria-selected={!ekg && tab === t.key} className={!ekg && tab === t.key ? "on" : ""}
+              onClick={() => { setEkg(false); setOnlyId(null); setTab(t.key); }}>{t.label}{tabCount(t.key) > 0 && ` ${tabCount(t.key)}`}</button>
           ))}
+          <button type="button" role="tab" aria-selected={ekg} className={ekg ? "on" : ""} onClick={() => setEkg(true)}>EKG</button>
         </div>
         <div className="m-page-body">
+          {ekg ? mobile && <EkgList q="" mobile attach={attach} onAttach={setAttach} onCount={setEkgCount} /> : <>
           <section className="m-card lab-m-list">
             {loading && !rows.length && <div className="muted small">กำลังโหลด…</div>}
             {!loading && !rows.length && <div className="muted small">ไม่มีรายการ</div>}
@@ -232,6 +227,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
             })}
           </section>
           <LabPager page={page} total={total} size={size} loading={loading} onPage={setPage} />
+          </>}
         </div>
       </div>
       <div className="lab-head">
@@ -239,22 +235,25 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
           <h1>ผลแล็บ</h1>
           <p className="muted small">Bangkok Medical Lab · ดึงอัตโนมัติทุก 30 นาที 13:00–18:00 น.</p>
         </div>
-        <span className={`lab-sync ${sync?.last_error ? "bad" : sync?.last_ok_at ? "ok" : ""}`} title={sync?.last_error ?? undefined}>
-          {sync?.last_error ? "ดึงรอบล่าสุดไม่สำเร็จ" : sync?.last_ok_at ? `ดึงสำเร็จล่าสุด ${whenTh(sync.last_ok_at)}` : "ยังไม่เคยดึงผล"}
-        </span>
+        <div className="hb-refresh">
+          {ekg ? <span className="muted small">{ekgCount ? `รอแพทย์อ่าน ${ekgCount.waitRead} · อ่านแล้วยังไม่ส่ง ${ekgCount.waitSend}` : ""}</span>
+            : sync?.last_error ? <span className="lab-sync bad" title={sync.last_error}>ดึงรอบล่าสุดไม่สำเร็จ</span>
+              : <span className="muted small">{sync?.last_ok_at ? `ผลจากแล็บ อัปเดต ${whenTh(sync.last_ok_at)}` : "ยังไม่เคยดึงผล"}</span>}
+          <button type="button" className="btn small ghost" onClick={() => { setEkg(true); setAttach(true); }}><Icon name="paperclip" size={14} />แนบ EKG</button>
+        </div>
       </div>
       {sync?.last_error && <p className="error small">รอบล่าสุดผิดพลาด: {sync.last_error}</p>}
 
       {summary && (
         <div className="lab-cards">
           <div className="card lab-card"><span className="muted small">ผลใหม่วันนี้</span><b>{summary.today}</b></div>
-          <button type="button" className={`card lab-card bad ${tab === "doctor" ? "on" : ""}`} onClick={() => { setOnlyId(null); setTab("doctor"); }}>
+          <button type="button" className={`card lab-card bad ${!ekg && tab === "doctor" ? "on" : ""}`} onClick={() => { setEkg(false); setOnlyId(null); setTab("doctor"); }}>
             <span className="muted small">พบโรค รอแพทย์แจ้งผล</span><b>{summary.doctor ?? 0}</b>
           </button>
-          <button type="button" className={`card lab-card warn ${tab === "unmatched" ? "on" : ""}`} onClick={() => { setOnlyId(null); setTab("unmatched"); }}>
+          <button type="button" className={`card lab-card warn ${!ekg && tab === "unmatched" ? "on" : ""}`} onClick={() => { setEkg(false); setOnlyId(null); setTab("unmatched"); }}>
             <span className="muted small">ไม่พบ HN</span><b>{summary.unmatched}</b>
           </button>
-          <button type="button" className={`card lab-card ${tab === "unviewed" ? "on" : ""}`} onClick={() => { setOnlyId(null); setTab("unviewed"); }}>
+          <button type="button" className={`card lab-card ${!ekg && tab === "unviewed" ? "on" : ""}`} onClick={() => { setEkg(false); setOnlyId(null); setTab("unviewed"); }}>
             <span className="muted small">คนไข้ยังไม่เปิดดู</span><b>{summary.unviewed}</b>
           </button>
         </div>
@@ -263,17 +262,20 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
       <div className="lab-toolbar">
         <div className="lab-tabs" role="tablist">
           {LAB_TABS.map((t) => (
-            <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={`btn small ${tab === t.key ? "primary" : "ghost"}`}
-              onClick={() => { setOnlyId(null); setTab(t.key); }}>{t.label}</button>
+            <button key={t.key} type="button" role="tab" aria-selected={!ekg && tab === t.key} className={`btn small ${!ekg && tab === t.key ? "primary" : "ghost"}`}
+              onClick={() => { setEkg(false); setOnlyId(null); setTab(t.key); }}>{t.label}</button>
           ))}
+          <button type="button" role="tab" aria-selected={ekg} className={`btn small ${ekg ? "primary" : "ghost"}`} onClick={() => setEkg(true)}>EKG</button>
         </div>
         <div className="lab-filters">
           <label className="search-box lab-search"><Icon name="search" size={16} /><input type="search" aria-label="ค้นชื่อ / HN" placeholder="ค้นชื่อ / HN" value={q} onChange={(e) => { setOnlyId(null); setQ(e.target.value); }} /></label>
-          <label className="lab-date">ตั้งแต่<DateInput value={from} onChange={(v) => { setOnlyId(null); setFrom(v); }} /></label>
+          {!ekg && <><label className="lab-date">ตั้งแต่<DateInput value={from} onChange={(v) => { setOnlyId(null); setFrom(v); }} /></label>
           <label className="lab-date">ถึง<DateInput value={to} onChange={(v) => { setOnlyId(null); setTo(v); }} /></label>
-          {(from || to) && <button type="button" className="link-btn small" onClick={() => { setFrom(""); setTo(""); }}>ล้างวันที่</button>}
+          {(from || to) && <button type="button" className="link-btn small" onClick={() => { setFrom(""); setTo(""); }}>ล้างวันที่</button>}</>}
         </div>
       </div>
+      {ekg && !mobile && <EkgList q={qDebounced} mobile={false} attach={attach} onAttach={setAttach} onCount={setEkgCount} />}
+      {!ekg && <>
       {onlyId && <p className="small">แสดงรายการจากลิงก์ · <button type="button" className="link-btn" onClick={() => setOnlyId(null)}>ดูทั้งหมด</button></p>}
 
       <section ref={listRef} className={`card lab-results-list ${loading && rows.length ? "lab-loading" : ""}`} aria-busy={loading}>
@@ -281,18 +283,19 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
         {!loading && !rows.length && <div className="muted small">ไม่มีรายการ</div>}
         {rows.length > 0 && (
           <div className="report-table-wrap">
-            <table className="report-table lab-table">
+            <table className="report-table lab-table hb-fixed">
+              <colgroup>{COLS.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
               <thead>
                 <tr><th scope="col" className="lab-no-col">#</th><th scope="col">คนไข้</th><th scope="col">สั่งตรวจ</th><th scope="col">แจ้งคนไข้</th><th scope="col">คนไข้เปิดดู</th><th scope="col">นัดฟังผล</th><th scope="col" className="lab-pdf-col"><span className="sr-only">ไฟล์ผล</span></th></tr>
               </thead>
               <tbody>
                 {rows.map((r, i) => {
                   const unmatched = r.match_status === "unmatched";
-                  const cls = ["lab-click", unmatched ? "lab-row-unmatched" : "", selected === r.id ? "on" : ""].filter(Boolean).join(" ");
+                  const cls = ["lab-click", selected === r.id ? "on" : ""].filter(Boolean).join(" ");
                   return (
                     <tr key={r.id} className={cls} onClick={() => setSelected(r.id)}>
                       <td className="lab-no-col lab-no">{i + 1}</td>
-                      <td className="lab-who">
+                      <td className="lab-who" title={`${r.patient_name || "–"}${r.patient_id ? ` · HN ${hnOf(r)}` : ""}`}>
                         <button type="button" className="lab-open" onClick={(e) => { e.stopPropagation(); setSelected(r.id); }}>{r.patient_name || "–"}</button>
                         <span className="muted small">{r.patient_id ? ` · HN ${hnOf(r)}` : ""}</span>
                         {unmatched && <span className="lab-chip bad">ไม่พบ HN</span>}
@@ -301,13 +304,14 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
                       </td>
                       <td data-label="สั่งตรวจ">{shortTh(r.order_datetime)}</td>
                       <td data-label="แจ้งคนไข้">
-                        {r.notify_status === "unreachable" && r.patient_id && lineReady[r.patient_id]
+                        {r.doctor_hold && !r.doctor_released_at
+                          ? <span className="lab-chip bad" title={NOTIFY_LABEL[r.notify_status]}>พบโรค · รอแพทย์แจ้ง</span>
+                          : r.notify_status === "unreachable" && r.patient_id && lineReady[r.patient_id]
                           ? <span className="lab-chip wait">ผูก LINE แล้ว · รอส่ง</span>
                           : <span className={NOTIFY_CLASS[r.notify_status]}>{NOTIFY_LABEL[r.notify_status]}</span>}
-                        {r.notified_at && r.notify_status === "sent" && <span className="muted small"> {shortTh(r.notified_at)}</span>}
-                        {r.doctor_hold && !r.doctor_released_at && <span className="lab-chip bad lab-chip-hold">พบโรค · รอแพทย์แจ้ง</span>}
+                        {r.notified_at && r.notify_status === "sent" && !(r.doctor_hold && !r.doctor_released_at) && <span className="muted small"> {shortTh(r.notified_at)}</span>}
                       </td>
-                      <td data-label="คนไข้เปิดดู">
+                      <td data-label="คนไข้เปิดดู" title={r.first_viewed_at ? `${shortTh(r.first_viewed_at)} · ${r.view_count} ครั้ง${r.viewed_in_book_at ? " · ในสมุดสุขภาพ" : ""}` : undefined}>
                         {r.first_viewed_at
                           ? <span className="lab-viewed">{shortTh(r.first_viewed_at)}{r.view_count > 1 && <span className="muted small"> · {r.view_count} ครั้ง</span>}{r.viewed_in_book_at && <span className="muted small"> · ในสมุด</span>}</span>
                           : <span className="muted">{r.notify_status === "sent" ? "ยังไม่เปิด" : "–"}</span>}
@@ -315,12 +319,16 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
                       <td data-label="นัดฟังผล">{r.patient_id && appts[r.patient_id]
                         ? appts[r.patient_id]
                         : r.patient_id && requests[r.patient_id]
-                          ? <span className="lab-chip wait">คนไข้ขอ {shortReq(requests[r.patient_id])} · รอยืนยัน</span>
+                          ? <span className="lab-chip wait" title="คนไข้ขอนัด รอยืนยัน">ขอ {shortReq(requests[r.patient_id])}</span>
                           : <span className="muted">–</span>}</td>
                       <td className="lab-pdf-col" onClick={(e) => e.stopPropagation()}>
-                        {r.pdf_path
-                          ? <a className="btn ghost small" href={`/api/lab-results/${r.id}/pdf`} target="_blank" rel="noopener noreferrer">ดู PDF</a>
-                          : <button type="button" className="btn ghost small" disabled title={r.pdf_error ? "โหลดไฟล์ไม่สำเร็จ" : "ยังไม่มีไฟล์"}>ดู PDF</button>}
+                        {unmatched
+                          ? <button type="button" className="btn small hb-act primary" onClick={() => setSelected(r.id)}>ผูกคนไข้</button>
+                          : r.pdf_path && ((r.notify_status === "unreachable" && r.patient_id && lineReady[r.patient_id]) || r.notify_status === "failed")
+                            ? <button type="button" className="btn small hb-act primary" onClick={() => setSelected(r.id)}>{r.notify_status === "failed" ? "ส่งใหม่" : "ส่งผล"}</button>
+                            : r.pdf_path
+                              ? <a className="btn small hb-act ghost" href={`/api/lab-results/${r.id}/pdf`} target="_blank" rel="noopener noreferrer">ดู PDF</a>
+                              : <button type="button" className="btn small hb-act ghost" disabled title={r.pdf_error ? "โหลดไฟล์ไม่สำเร็จ" : "ยังไม่มีไฟล์"}>ดู PDF</button>}
                       </td>
                     </tr>
                   );
@@ -331,6 +339,7 @@ export function LabResultsClient({ isAdmin, initialId, initialTab }: { isAdmin: 
         )}
       </section>
       <LabPager page={page} total={total} size={size} loading={loading} onPage={setPage} />
+      </>}
 
       {isAdmin && group && (
         <section className="card lab-group">

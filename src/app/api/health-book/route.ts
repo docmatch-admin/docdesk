@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import {
-  HbError, addMed, appointmentsData, confirmAppointment, requestReschedule, newBookingOptions, requestNewBooking, cancelBookingRequest, rescheduleOptions, addPerson, addVaccine, addVital, deleteVital, historyData, homeData, labAdviceRequest, labData, labOwner, lineUserFromToken, markDose, medsData, usePrn,
+  HbError, addMed, appointmentsData, confirmAppointment, requestReschedule, newBookingOptions, requestNewBooking, cancelBookingRequest, rescheduleOptions, addPerson, addVaccine, addVital, deleteVital, historyData, homeData, labAdviceRequest, labData, labOwner, ekgData, ekgFile, ekgOwner, lineUserFromToken, markDose, medsData, usePrn,
   setHeight, startBook, trendData, pointsData, redeemReward, cancelRedeem, startClinicMed, requestMed, updateMed, updatePrefs, vaccinesData, visitData, vitalsData,
 } from "@/lib/health-book-store";
 
@@ -31,6 +31,9 @@ const ACTIONS: Record<string, (userId: string, b: Record<string, unknown>) => Pr
   visit: (u, b) => visitData(u, b.subject, b.vn),
   lab: (u, b) => labData(u, b.subject, b.id, b.poll === true),
   labOwner: (u, b) => labOwner(u, b.id),
+  ekg: (u, b) => ekgData(u, b.subject, b.id),
+  ekgFile: (u, b) => ekgFile(u, b.subject, b.id),
+  ekgOwner: (u, b) => ekgOwner(u, b.id),
   labAdvice: (u, b) => labAdviceRequest(u, b.subject, b.id, b.kind),
   setHeight: (u, b) => setHeight(u, b),
   trend: (u, b) => trendData(u, b.subject, b.name, b.unit),

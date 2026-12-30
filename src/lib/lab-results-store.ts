@@ -10,7 +10,7 @@ import {
   bmlTime, isUpdateNotice, labBeforeStart, LAB_BUCKET, LAB_COLUMNS, LAB_SENDER_NAME, LAB_SIGNED_URL_SECONDS, LAB_SYNC_LOOKBACK_DAYS, LAB_SYNC_MAX_PAGES,
   LAB_SYNC_STATE_KEY, LAB_TEAM_GROUP_KEY, labHn, labBookUrl, labMineUrl, labViewUrl, HEARING_SERVICE, type HearingRequest, inLabTab, bangkokDateRange, labSummary, patientNoticeFlex, patientNoticeText, staffTimelineText,
   resultHearingAppointment, shouldAutoNotify, syncAction, syncDue, teamNoticeText, versionOf,
-  apptWhen, apptWhenFor, clampLabPage, CONVERSATION_LAB_LIMIT, LAB_PAGE_SIZE, heldForDoctor, labTabFilters, type LabAppointment, type LabResult, type LabSummary, type LabSyncState, type LabTab,
+  apptShort, apptWhen, apptWhenFor, clampLabPage, CONVERSATION_LAB_LIMIT, LAB_PAGE_SIZE, heldForDoctor, labTabFilters, type LabAppointment, type LabResult, type LabSummary, type LabSyncState, type LabTab,
 } from "./lab-results-rules";
 import { adviceLine, labAdvice } from "./lab-advice";
 import { labPreview, labValuesAutoOn } from "./lab-values-store";
@@ -213,10 +213,10 @@ export async function runLabSync(now = Date.now()): Promise<LabSyncSummary> {
 // ---------------------------------------------------------------------------
 // แจ้งคนไข้ทาง LINE (บัญชีที่ผูก HN จาก QR ใบนัด: คนไข้ + ญาติ)
 // ---------------------------------------------------------------------------
-interface LineTarget { conversationId: string; userId: string; language: string | null }
+export interface LineTarget { conversationId: string; userId: string; language: string | null }
 
 /** บัญชี LINE ที่ผูกกับ HN นี้: ส่งได้ / ส่งไม่ได้เพราะบล็อก·เลิกติดตาม OA หรือแชทถูกเก็บถาวร */
-async function lineTargetsOf(hn: string): Promise<{ targets: LineTarget[]; blocked: string[] }> {
+export async function lineTargetsOf(hn: string): Promise<{ targets: LineTarget[]; blocked: string[] }> {
   const links = await linkedConversationsOf(hn);
   if (!links.length) return { targets: [], blocked: [] };
   const { data } = await supabaseAdmin().from("conversations")
@@ -264,7 +264,7 @@ export async function hearingAppointmentsByHn(hns: string[], now = Date.now()): 
   const out: Record<string, string> = {};
   for (const id of ids) {
     const a = resultHearingAppointment(rows.filter((r) => bare(r.hn) === bare(id)), today);
-    if (a) out[id] = apptWhen(a);
+    if (a) out[id] = apptShort(a);
   }
   return out;
 }

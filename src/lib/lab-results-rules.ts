@@ -1,5 +1,6 @@
 // ผลแล็บจากแล็บนอก: ฟังก์ชันล้วน ไม่แตะฐานข้อมูล ใช้ได้ทั้ง server และหน้าเว็บ
 import { localDate, OPEN_STATUSES, phrase, postbackData, thaiFullDate, type AppointmentStatus, type LanguagePack, type PhraseKey } from "./appointment-rules";
+import { dmy } from "./date-format";
 import { clock, timeRange } from "./time-format";
 
 export const LAB_BUCKET = "lab-results";
@@ -129,6 +130,10 @@ export function resultHearingAppointment(appts: LabAppointment[], today: string)
 
 export const apptWhen = (a: Pick<LabAppointment, "appoint_date" | "time_mode" | "time_start" | "time_end">) =>
   `${thaiFullDate(a.appoint_date)} ${a.time_mode !== "exact" && a.time_end ? timeRange(a.time_start, a.time_end) : clock(a.time_start)} น.`;
+
+/** หน้าเจ้าหน้าที่: 05/01/70 08:00–12:00 */
+export const apptShort = (a: Pick<LabAppointment, "appoint_date" | "time_mode" | "time_start" | "time_end">) =>
+  `${dmy(a.appoint_date)} ${a.time_mode !== "exact" && a.time_end ? timeRange(a.time_start, a.time_end) : clock(a.time_start)}`;
 
 /** วันเวลานัดฟังผลตามภาษาของลูกค้า: ไม่มี pack = ไทย (apptWhen เดิม) · มี pack = วันที่ตาม locale ของ pack (ไม่มี locale = อังกฤษ) */
 export const apptWhenFor = (a: Pick<LabAppointment, "appoint_date" | "time_mode" | "time_start" | "time_end">, pack?: Pick<LanguagePack, "locale"> | null) =>

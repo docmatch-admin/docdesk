@@ -142,11 +142,13 @@ export async function demoApi(action: string, b: Record<string, unknown>): Promi
         subject: sub, kind: b.kind ?? "all", nextBefore: null, appointment: { date: add(T, 9), time: "09:00", purpose: "ฟังผลเลือด" },
         items: [
           { kind: "lab", id: "lab1", date: add(T, -1), title: "ผลตรวจเลือด", sub: "Bangkok Medical Lab", flag: null },
+          { kind: "ekg", id: "ekg1", date: add(T, -5), title: "ผล EKG", sub: "ปกติ", flag: null },
+          { kind: "ekg", id: "ekg2", date: add(T, -5), title: "ผล EKG", sub: "ควรพบแพทย์", flag: null },
           { kind: "lab", id: "lab2", date: add(T, -6), title: "ผลตรวจเลือด", sub: "ผลออกแล้ว กรุณามาพบแพทย์", flag: null },
           { kind: "visit", id: "691215094200", date: add(T, -2), title: "ตรวจรักษา", sub: "นพ.วิทยา ใจดี ยา 2 รายการ", flag: null },
           { kind: "vaccine", id: "v3", date: add(T, -32), title: "วัคซีนไข้หวัดใหญ่ เข็ม 1", sub: "แฮปปี้เวลล์ คลินิก", flag: null },
           { kind: "visit", id: "691102090000", date: add(T, -45), title: "ตรวจรักษา", sub: "พญ.สุดา ยา 3 รายการ", flag: null },
-        ].filter((i) => b.kind === "all" || !b.kind || i.kind === b.kind),
+        ].filter((i) => b.kind === "all" || !b.kind || i.kind === b.kind || (b.kind === "lab" && i.kind === "ekg")),
       };
     case "visit": return { vn: b.vn, date: add(T, -2), time: "09:42", doctor: "นพ.วิทยา ใจดี", diagnosis: "คออักเสบ (Acute pharyngitis)", bp: "126/80", weight: 68.5, bmi: 24.1, temp: 36.5, drugs: [{ id: "d1", name: "AMOXICILLIN 500 MG", usage: "1 เม็ด วันละ 3 ครั้ง หลังอาหาร" }, { id: "d2", name: "PARACETAMOL 500 MG", usage: "1 เม็ด เวลาปวดหรือมีไข้" }], labs: [{ id: "lab1", date: add(T, -2) }], appointment: { date: add(T, 9), time: "09:00", purpose: "ฟังผลเลือด" } };
     case "lab": return b.id === "lab2" ? { id: b.id, orderDate: add(T, -7), resultDate: add(T, -6), lab: "Bangkok Medical Lab", values: [], held: true } : { id: b.id, orderDate: add(T, -2), resultDate: add(T, -1), lab: "Bangkok Medical Lab", values: [{ name: "น้ำตาล (FBS)", text: "118", unit: "mg/dL", ref: "70–100", level: "high", section: "CHEMISTRY", std: false, prev: [{ date: add(T, -120), text: "104" }] }, { name: "LDL Cholesterol", text: "162", unit: "mg/dL", ref: "< 130", level: "high", section: "CHEMISTRY", std: false, prev: [] }, { name: "Creatinine", text: "0.9", unit: "mg/dL", ref: "0.6–1.2", level: "ok", section: "CHEMISTRY", std: false, prev: [] }, { name: "VDRL", text: "Non Reactive", unit: "", ref: "Non Reactive", level: "ok", section: "IMMUNOLOGY", std: true, prev: [] }, { name: "HBsAg", text: "Negative", unit: "", ref: "Negative", level: "ok", section: "IMMUNOLOGY", std: true, prev: [] }, { name: "Anti-HBs", text: "< 2", unit: "mIU/mL", ref: "≥ 10", level: "abn", section: "IMMUNOLOGY", std: true, prev: [] }],
@@ -155,6 +157,7 @@ export async function demoApi(action: string, b: Record<string, unknown>): Promi
         { tone: "doctor", text: "น้ำตาล (FBS), LDL Cholesterol อยู่นอกเกณฑ์ ควรพบแพทย์เพื่อปรับการดูแล", en: "น้ำตาล (FBS), LDL Cholesterol out of range. Please see the doctor about your care." },
         { tone: "good", text: "ไม่พบเชื้อซิฟิลิส", en: "No syphilis found." },
       ] }) };
+    case "ekg": return { id: b.id, date: add(T, -5), reading: b.id === "ekg2" ? "see_doctor" : "normal", note: b.id === "ekg2" ? "มาพบแพทย์ภายใน 1 สัปดาห์" : null };
     case "labAdvice": return { ok: true };
     case "points": return { ...pts, expires: `${today().slice(0, 4)}-12-31`, eligible: !!people.find((p) => p.subject === sub)?.hn };
     case "redeem": {

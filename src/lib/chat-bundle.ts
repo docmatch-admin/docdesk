@@ -18,6 +18,8 @@ export interface ChatBundle {
   archive: unknown[] | null;
   appointments: { groups: unknown[]; linkSuggestions?: import("./conversation-appointments").DepositLinkSuggestion[] } | null;
   labResults: unknown[] | null;
+  /** ผล EKG ล่าสุดของคนไข้ที่ผูกแชทนี้ */
+  ekgs?: unknown[];
   /** ข้อความที่ส่งไม่สำเร็จ (ยังไม่ได้รัน migration 077 = []) */
   failedSends?: unknown[] | null;
 }

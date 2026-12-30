@@ -36,10 +36,11 @@ interface MedsData { subject: string; today: string; clock: string; slots: Slot[
 interface VitalsData { subject: string; kind: "bp" | "sugar"; thresholds: { bpHome: { highSys: number; highDia: number }; sugar: { beforeMax: number; afterMax: number; low: number } }; week: Vital[]; recent: Vital[] }
 interface Vax { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic" | "self" }
 interface VaxData { subject: string; today: string; next: { name: string; doseNo: number; due: string } | null; groups: { name: string; doses: Vax[] }[] }
-interface HItem { kind: "visit" | "lab" | "vaccine"; id: string; date: string; title: string; sub: string; flag: string | null }
+interface HItem { kind: "visit" | "lab" | "ekg" | "vaccine"; id: string; date: string; title: string; sub: string; flag: string | null }
 interface Appt { date: string; time: string; purpose: string | null }
 interface HistData { subject: string; kind: string; items: HItem[]; nextBefore: string | null; appointment: Appt | null }
-interface VisitData { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; bp: string | null; weight: number | null; bmi: number | null; temp: number | null; drugs: { id: string; name: string; usage: string }[]; labs: { id: string; date: string }[]; appointment: Appt | null }
+interface VisitData { vn: string; date: string; time: string | null; doctor: string | null; diagnosis: string | null; bp: string | null; weight: number | null; bmi: number | null; temp: number | null; drugs: { id: string; name: string; usage: string }[]; labs: { id: string; date: string }[]; ekgs?: { id: string; date: string }[]; appointment: Appt | null }
+interface EkgData { id: string; date: string; reading: "normal" | "see_doctor"; note: string | null }
 interface LabData { id: string; orderDate: string | null; resultDate: string; lab: string; values: { name: string; text: string; unit: string; ref: string; level: LabLevel; section: string; std: boolean; prev: { date: string; text: string }[]; canTrend: boolean }[]; advice?: LabAdvice[]; held?: boolean; reading?: boolean }
 interface LabAdvice { tone: "vaccine" | "doctor" | "good" | "info"; text: string; en: string; vaccine?: "hbv" | "hav" }
 interface TrendRow { name: string; unit: string; text: string; level: LabLevel; series: number[] }
@@ -105,8 +106,8 @@ const fromLocalInput = (v: string) => new Date(`${v}:00+07:00`).toISOString();
 // ---------------------------------------------------------------------------
 type Screen =
   | { n: "home" } | { n: "homeEdit" } | { n: "meds" } | { n: "medAdd" } | { n: "vitals"; kind: "bp" | "sugar" } | { n: "history" }
-  | { n: "visit"; vn: string } | { n: "lab"; id: string } | { n: "vaccines" } | { n: "vaccineAdd" } | { n: "me" } | { n: "familyAdd" } | { n: "appts" } | { n: "labs" } | { n: "trend"; name: string; unit: string } | { n: "points" };
-const TAB_OF: Record<Screen["n"], NavTab | "none" | null> = { trend: "history", points: "me", appts: "none", labs: "history", home: "home", homeEdit: null, meds: "meds", medAdd: null, vitals: "vitals", history: "history", visit: "history", lab: "history", vaccines: "history", vaccineAdd: null, me: "me", familyAdd: null };
+  | { n: "visit"; vn: string } | { n: "lab"; id: string } | { n: "ekg"; id: string } | { n: "vaccines" } | { n: "vaccineAdd" } | { n: "me" } | { n: "familyAdd" } | { n: "appts" } | { n: "labs" } | { n: "trend"; name: string; unit: string } | { n: "points" };
+const TAB_OF: Record<Screen["n"], NavTab | "none" | null> = { trend: "history", points: "me", appts: "none", labs: "history", home: "home", homeEdit: null, meds: "meds", medAdd: null, vitals: "vitals", history: "history", visit: "history", lab: "history", ekg: "history", vaccines: "history", vaccineAdd: null, me: "me", familyAdd: null };
 
 const TEXT_ATTRS = ["aria-label", "placeholder", "title", "alt"] as const;
 /** แปลข้อความและ attribute ใต้ root เป็นอังกฤษ ตามที่ React วาดและอัปเดต (ภาษาไทยเดิมอยู่ในโค้ด) */
@@ -200,6 +201,8 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
     const q = sp.get("s") ?? ls.get("s");
     // ?lab=<id> จากการ์ดผลแล็บใน LINE: เปิดผลฉบับนั้น (สลับไปเป็นคนในครอบครัวที่เป็นเจ้าของผลก่อน)
     const labId = demo ? null : (sp.get("lab") ?? ls.get("lab"));
+    // ?ekg=<id> จากการ์ดผล EKG ใน LINE
+    const ekgId = demo ? null : (sp.get("ekg") ?? ls.get("ekg"));
     const startAt: Screen | null = q === "meds" ? { n: "meds" } : q === "bp" ? { n: "vitals", kind: "bp" } : q === "sugar" ? { n: "vitals", kind: "sugar" } : q === "history" ? { n: "history" } : q === "me" ? { n: "me" } : q === "appts" ? { n: "appts" } : q === "labs" ? { n: "labs" } : q === "vaccines" ? { n: "vaccines" } : q === "points" ? { n: "points" } : null;
     // มีหน้าแรกของวันนี้ในเครื่อง → แสดงเลย ไม่ต้องรอ LINE และเซิร์ฟเวอร์
     const cached = demo ? null : readHomeCache();
@@ -228,6 +231,14 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
           await loadHome(own.subject);
           setStack([{ n: "lab", id: labId }]);
           setBoot("ready");
+          return;
+        }
+        if (ekgId) {
+          const own = await api<{ subject: string }>("ekgOwner", { id: ekgId }).catch(() => null);
+          await loadHome(own?.subject);
+          if (own) setStack([{ n: "ekg", id: ekgId }]);
+          setBoot("ready");
+          if (!own) flash("ไม่พบผลนี้");
           return;
         }
         await loadHome();
@@ -289,6 +300,7 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
     case "history": body = <HistoryScreen key={subject} ctx={ctx} />; break;
     case "visit": body = <VisitScreen ctx={ctx} vn={screen.vn} />; break;
     case "lab": body = <LabScreen ctx={ctx} id={screen.id} />; break;
+    case "ekg": body = <EkgScreen ctx={ctx} id={screen.id} />; break;
     case "trend": body = <TrendScreen ctx={ctx} name={screen.name} unit={screen.unit} />; break;
     case "vaccines": body = <VaccinesScreen key={subject} ctx={ctx} />; break;
     case "vaccineAdd": body = <VaccineAdd ctx={ctx} />; break;
@@ -1008,7 +1020,7 @@ function VitalsScreen({ ctx, kind, setKind }: { ctx: Ctx; kind: "bp" | "sugar"; 
 // ---------------------------------------------------------------------------
 // ประวัติ
 // ---------------------------------------------------------------------------
-const H_TONE: Record<HItem["kind"], [string, Tone]> = { visit: ["steth", "clinic"], lab: ["flask", "lab"], vaccine: ["syringe", "vac"] };
+const H_TONE: Record<HItem["kind"], [string, Tone]> = { visit: ["steth", "clinic"], lab: ["flask", "lab"], ekg: ["heart", "lab"], vaccine: ["syringe", "vac"] };
 function ApptBanner({ a, today, onClick }: { a: Appt; today: string; onClick: () => void }) {
   return (
     <div className={s.banner} style={{ margin: "4px 16px 0", padding: "14px 16px", cursor: "pointer" }} role="button" tabIndex={0} onClick={onClick} onKeyDown={(e) => { if (e.key === "Enter") onClick(); }}>
@@ -1050,7 +1062,7 @@ function HistoryScreen({ ctx, initialKind = "all" }: { ctx: Ctx; initialKind?: "
               <Card flat mt8>
                 <div className={s.rows}>
                   {items.map((i) => (
-                    <button key={i.kind + i.id} type="button" className={`${s.rowlink} ${s.hitem}`} onClick={() => ctx.push(i.kind === "visit" ? { n: "visit", vn: i.id } : i.kind === "lab" ? { n: "lab", id: i.id } : { n: "vaccines" })}>
+                    <button key={i.kind + i.id} type="button" className={`${s.rowlink} ${s.hitem}`} onClick={() => ctx.push(i.kind === "visit" ? { n: "visit", vn: i.id } : i.kind === "lab" ? { n: "lab", id: i.id } : i.kind === "ekg" ? { n: "ekg", id: i.id } : { n: "vaccines" })}>
                       <Tile n={H_TONE[i.kind][0]} tone={H_TONE[i.kind][1]} size={40} icon={20} />
                       <span className={s.grow}><b>{i.title}</b><small>{i.sub}</small></span>
                       <span className={s.hdate}>{thShortDate(i.date, today)}</span>
@@ -1092,12 +1104,17 @@ function VisitScreen({ ctx, vn }: { ctx: Ctx; vn: string }) {
               <div className={s.rows} style={{ marginTop: 4 }}>{d.drugs.map((x) => <div key={x.id} className={s.drug}><b>{x.name}</b><span className={`${s.sm} ${s.muted}`} data-usage="">{x.usage}</span></div>)}</div>
             </Card>
           ) : null}
-          {d.labs.length || d.appointment ? (
+          {d.labs.length || d.ekgs?.length || d.appointment ? (
             <Card flat>
               <div className={s.rows}>
                 {d.labs.map((l) => (
                   <button key={l.id} type="button" className={s.rowlink} onClick={() => ctx.push({ n: "lab", id: l.id })}>
                     <Tile n="flask" tone="lab" /><span className={s.grow}><b>ผลตรวจเลือด</b><small>ส่งตรวจ {thShortDate(l.date, today)}</small></span><Icon n="chev" color="var(--q)" />
+                  </button>
+                ))}
+                {d.ekgs?.map((e) => (
+                  <button key={e.id} type="button" className={s.rowlink} onClick={() => ctx.push({ n: "ekg", id: e.id })}>
+                    <Tile n="heart" tone="lab" /><span className={s.grow}><b>ผล EKG</b><small>{thShortDate(e.date, today)}</small></span><Icon n="chev" color="var(--q)" />
                   </button>
                 ))}
                 {d.appointment ? (
@@ -1108,6 +1125,50 @@ function VisitScreen({ ctx, vn }: { ctx: Ctx; vn: string }) {
               </div>
             </Card>
           ) : null}
+        </>
+      )}
+    </>
+  );
+}
+
+function EkgScreen({ ctx, id }: { ctx: Ctx; id: string }) {
+  const [d, , err] = useLoad(() => ctx.api<EkgData>("ekg", { subject: ctx.subject, id }), [ctx.subject, id]);
+  const [opening, setOpening] = useState(false);
+  const open = async () => {
+    setOpening(true);
+    try {
+      if (ctx.demo) ctx.flash("ตัวอย่าง: เปิดไฟล์");
+      else {
+        const { url } = await ctx.api<{ url: string }>("ekgFile", { subject: ctx.subject, id });
+        if (ctx.liff?.isInClient()) ctx.liff.openWindow({ url, external: true }); else window.open(url, "_blank");
+      }
+    } catch (e) { ctx.fail(e); }
+    setOpening(false);
+  };
+  const bad = d?.reading === "see_doctor";
+  return (
+    <>
+      <Top title="ผล EKG" onBack={ctx.back} />
+      {!d ? <Loading err={err} /> : (
+        <>
+          <Card first>
+            <CHead n="heart" tone="lab" title={thLongDate(d.date)} />
+            <div className={`${s.sm} ${s.muted}`} style={{ margin: "4px 0 0 42px" }}>ตรวจคลื่นไฟฟ้าหัวใจ</div>
+          </Card>
+          <Card>
+            <div style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
+              <Tile n={bad ? "steth" : "check"} tone={bad ? "clinic" : "med"} size={48} icon={26} bg={bad ? "var(--hiT)" : undefined} />
+              <div style={{ flex: 1 }}>
+                <div className={`${s.sm} ${s.muted}`}>แพทย์อ่านผล</div>
+                <b style={{ display: "block", fontSize: 20, fontWeight: 700, lineHeight: 1.35 }}>{bad ? "ควรพบแพทย์" : "ปกติ"}</b>
+                {d.note ? <div data-usage="" style={{ marginTop: 6, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>{d.note}</div> : null}
+              </div>
+            </div>
+            <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 10 }}>
+              {bad ? <Btn onClick={() => ctx.push({ n: "appts" })}>นัดพบแพทย์</Btn> : null}
+              <Btn sec={bad} disabled={opening} onClick={open}>ดูไฟล์ผล EKG</Btn>
+            </div>
+          </Card>
         </>
       )}
     </>

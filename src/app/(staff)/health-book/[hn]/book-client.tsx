@@ -17,6 +17,8 @@ import { LabelDrawer, type LabelSource } from "./label-drawer";
 import { MedEditDrawer } from "./med-edit-drawer";
 import { planBody, PlanFields, type Plan } from "./plan-fields";
 import { changeLabel, changeText } from "@/lib/visit-med-edit-rules";
+import { ekgReadingClass, ekgReadingLabel, ekgSendState, type EkgRow } from "@/lib/ekg-rules";
+import { EkgDrawer } from "../../ekg-drawer";
 import { VisitHistoryBlock } from "../../inbox/visit-history";
 import type { BookMed, BookVaccine, BookVisit, BookVisitVax, BookVital, PatientBook, VisitDrugLine } from "@/lib/health-book-staff";
 
@@ -38,6 +40,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
   const [toast, setToast] = useState<string | null>(null);
   const [labels, setLabels] = useState<LabelSource | null>(null);
   const [editVn, setEditVn] = useState<string | null>(null);
+  const [ekg, setEkg] = useState<EkgRow | "new" | null>(null);
   const [oldLab, setOldLab] = useState<string | null>(null);
   const [oldLabNote, setOldLabNote] = useState<{ tone: "ok" | "wait" | "bad"; text: string } | null>(null);
 
@@ -55,7 +58,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
     return () => { off = true; };
   }, [load]);
   // หมอเพิ่งสั่ง/แก้ยา: หน้าอัปเดตเองทุก 15 วินาที · กำลังแก้หรือพิมพ์อยู่ = ไม่โหลดทับ
-  const editing = !!(modal || labels || editVn || labId || busy);
+  const editing = !!(modal || labels || editVn || labId || ekg || busy);
   const editingRef = useRef(editing);
   useEffect(() => { editingRef.current = editing; }, [editing]);
   useEffect(() => {
@@ -233,10 +236,29 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
                 </div>
               )}
             </section>
+            {canChat && (
+              <section className="card hb-card">
+                <header><h3>EKG</h3><button type="button" className="link-btn" onClick={() => setEkg("new")}>+ แนบ EKG</button></header>
+                {!book.ekgs.length ? <div className="muted small hb-empty">ยังไม่มีผล EKG</div> : (
+                  <div className="hb-rows">
+                    {book.ekgs.map((e) => (
+                      <div key={e.id}>
+                        <span className="grow"><b>{thDateFull(e.examDate)}</b></span>
+                        <span className={`lab-chip ${ekgReadingClass(e.reading)}`}>{ekgReadingLabel(e.reading)}</span>
+                        <span className={`lab-chip ${ekgSendState(e).cls}`}>{ekgSendState(e).label}</span>
+                        <a className="btn ghost small" href={`/api/ekg/${e.id}/file`} target="_blank" rel="noopener noreferrer">ดูไฟล์</a>
+                        <button type="button" className="btn ghost small" onClick={() => setEkg(e)}>{e.reading === "pending" ? "ใส่ผลอ่าน" : e.sentAt ? "แก้" : "ส่ง / แก้"}</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
         </div>
       </div>
 
+      {ekg && <EkgDrawer key={ekg === "new" ? "new" : ekg.id} row={ekg === "new" ? null : ekg} hn={book.hn} onClose={() => setEkg(null)} onChanged={(t) => { flash(t); void load(); }} />}
       {labId && <LabValuesModal id={labId} onClose={() => { setLabId(null); load(); }} />}
       {labels && <LabelDrawer hn={hn} source={labels} onPrinted={() => void load()} onClose={() => { setLabels(null); void load(); }} />}
       {editVn && <MedEditDrawer hn={hn} vn={editVn} name={book.name} onClose={() => setEditVn(null)}

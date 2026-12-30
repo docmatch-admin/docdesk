@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { findArchiveCandidates } from "@/lib/archive-store";
 import { denySensitiveChat, requireStaff } from "@/lib/auth";
 import { conversationAppointments } from "@/lib/conversation-appointments";
+import { ekgOfConversation } from "@/lib/ekg-store";
 import { listLabResults } from "@/lib/lab-results-store";
 import { failedSends } from "@/lib/send-log";
 import { serverTiming } from "@/lib/server-timing";
@@ -29,7 +30,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     t.time(label, async () => { try { return await (typeof p === "function" ? p() : p); } catch { return fallback; } });
   const rows = <R,>(r: { data: R[] | null }) => r.data ?? [];
 
-  const [messages, bookings, suggestion, history, tasks, notes, tagEvents, archive, appointments, labResults, failedSendRows] = await Promise.all([
+  const [messages, bookings, suggestion, history, tasks, notes, tagEvents, archive, appointments, labResults, failedSendRows, ekgs] = await Promise.all([
     conv.sensitive ? Promise.resolve(null)
       : part("messages", async () => rows(await db.from("messages").select("*").eq("conversation_id", id).order("created_at", { ascending: false }).limit(300)).reverse(), null),
     part("bookings", async () => rows(await db.from("bookings").select('id, service, "date", "time", name, phone, status')
@@ -46,6 +47,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     part("labs", async () => (await listLabResults({ conversationId: id })).rows, null),
     // แชทลับได้พร้อมข้อความทาง /messages
     conv.sensitive ? Promise.resolve(null) : part("failed", () => failedSends(id), null),
+    part("ekg", () => ekgOfConversation(id), []),
   ]);
   let tagSources: Record<string, string> | null = null;
   if (tagEvents) {
@@ -54,6 +56,6 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   }
   // null = ส่วนนั้นโหลดไม่สำเร็จ → หน้าเว็บโหลดเองตามเดิม
   return NextResponse.json({
-    conv, messages, bookings, suggestion, history, tasks, notes, tagSources, archive, appointments, labResults, failedSends: failedSendRows,
+    conv, messages, bookings, suggestion, history, tasks, notes, tagSources, archive, appointments, labResults, failedSends: failedSendRows, ekgs,
   }, { headers: t.headers() });
 }
