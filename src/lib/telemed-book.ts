@@ -5,13 +5,14 @@ import { usageText, type Meal } from "./health-book-staff-rules";
 import { patientLabValues } from "./lab-values-store";
 import { hnVariants, normalizeHn } from "./patient-link-store";
 import { supabaseAdmin } from "./supabase/admin";
+import { visitHistoryOfHn } from "./visit-history";
 import { hisVaccineRows, joinClinicRows, mergeVaccines, numberDoses, vaccineGroupOf, vaccineSeriesOf } from "./vaccine-series";
 
 /**
  * สมุดสุขภาพสำหรับแพทย์ใน HappiWell Telemed · อ่านอย่างเดียว ไม่บันทึกอะไร (ไม่เรียก patientBook ที่ลงยา/วัคซีนให้เอง)
  * telemed เป็นคนตรวจว่าแพทย์มีนัดกับคนไข้คนนี้ก่อนเรียก · ฝั่งนี้ตรวจรหัสลับร่วม
  */
-const VITALS = 10, LABS = 3;
+const VITALS = 10, LABS = 3, VISITS = 10;
 
 export interface TelemedBook {
   hn: string;
@@ -21,6 +22,8 @@ export interface TelemedBook {
   sugar: { at: string; value: number; meal: Meal; source: string; level: VitalLevel; label: string }[];
   meds: { name: string; usage: string; start: string; end: string | null; self: boolean }[];
   labs: { id: string; date: string | null; status: "done" | "wait"; told: boolean; hold: boolean; values: { name: string; text: string; unit: string; ref: string; level: AnyLevel; prev: { date: string; text: string }[] }[] }[];
+  /** ประวัติตรวจที่คลินิก ล่าสุดก่อน · total = จำนวนครั้งทั้งหมด */
+  visits: { total: number; list: { date: string; time: string | null; doctor: string | null; diagnosis: string | null; drugs: { name: string; qty: number | null; unit: string | null; usage: string | null }[] }[] };
   vaccines: { name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; self: boolean }[];
 }
 
@@ -41,14 +44,14 @@ export async function telemedBook(rawHn: unknown, now = Date.now()): Promise<Tel
   const db = supabaseAdmin();
   const vars = hnVariants(hn), subject = subjectOfHn(hn), today = bangkokToday(now);
   const vital = (kind: "bp" | "sugar") => db.from("hb_vitals").select("kind, sys, dia, pulse, glucose, meal, measured_at, source").eq("subject", subject).eq("kind", kind).order("measured_at", { ascending: false }).limit(VITALS);
-  const [t, bp, sugar, meds, vax, labs, own1, own2, series, hisVax] = await Promise.all([
+  const [t, bp, sugar, meds, vax, labs, own1, own2, series, hisVax, history] = await Promise.all([
     thresholds(), vital("bp"), vital("sugar"),
     db.from("hb_meds").select("name, dose, times, meal, method, note, prn, alt_day, start_date, end_date, source").eq("subject", subject).eq("active", true).order("created_at"),
     db.from("hb_vaccines").select("id, name, dose_no, dose_total, given_on, next_due, place, source").eq("subject", subject).order("given_on", { ascending: false }),
     db.from("lab_results").select("id, patient_id, order_datetime, notified_at, first_viewed_at, values_status, doctor_hold, doctor_released_at").in("patient_id", vars).not("pdf_path", "is", null).order("order_datetime", { ascending: false }).limit(LABS),
     db.from("patients").select("full_name").in("hn", vars).limit(1),
     db.from("his_patient_cache").select("full_name").in("hn", vars).limit(1),
-    vaccineSeriesOf([hn]), hisVaccineRows(hn),
+    vaccineSeriesOf([hn]), hisVaccineRows(hn), visitHistoryOfHn(hn, VISITS, true),
   ]);
   const labRows = rowsOf<Lab>(labs);
   const values = await Promise.all(labRows.map((l) => (l.values_status === "done" ? patientLabValues(l.id, l.patient_id, l.order_datetime?.slice(0, 10) ?? null) : [])));
@@ -76,6 +79,7 @@ export async function telemedBook(rawHn: unknown, now = Date.now()): Promise<Tel
         values: values[i].map((v) => ({ name: v.name, text: v.text, unit: v.unit, ref: v.ref, level: v.level as AnyLevel, prev: v.prev })).sort((a, b) => levelRank(b.level) - levelRank(a.level)),
       };
     }),
+    visits: { total: history.total, list: history.visits.map((v) => ({ date: v.date, time: v.time, doctor: v.doctor, diagnosis: v.diagnosis, drugs: v.drugs.map((d) => ({ ...d, name: d.name.toUpperCase() })) })) },
     vaccines: numberDoses(mergeVaccines(own, joinClinicRows(series.get(hn.replace(/^0+/, "")) ?? [], hisVax)) as typeof own)
       .sort((a, b) => b.givenOn.localeCompare(a.givenOn) || b.doseNo - a.doseNo)
       .map((v) => ({ name: v.name, doseNo: v.doseNo, doseTotal: v.doseTotal, givenOn: v.givenOn, nextDue: v.nextDue, self: v.source === "self" })),

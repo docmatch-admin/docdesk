@@ -23,20 +23,22 @@ export async function visitHistoryOf(conversationId: string, limit = 20): Promis
   return visitHistoryOfHn(main.hn, limit);
 }
 
-/** ประวัติการมาตรวจของ HN (ใหม่สุดก่อน) พร้อมยาที่ได้แต่ละครั้ง · ใช้ทั้งแผงแชทและสมุดสุขภาพ */
-export async function visitHistoryOfHn(hn: string, limit = 20): Promise<VisitHistory> {
+/** ประวัติการมาตรวจของ HN (ใหม่สุดก่อน) พร้อมยาที่ได้แต่ละครั้ง · ใช้ทั้งแผงแชท สมุดสุขภาพ และเทเลเมด · strict = อ่านไม่ได้ให้ throw ไม่คืนว่าง */
+export async function visitHistoryOfHn(hn: string, limit = 20, strict = false): Promise<VisitHistory> {
   const db = supabaseAdmin();
   const main = { hn };
-  const { data, count } = await db.from("his_visit_cache")
+  const { data, count, error } = await db.from("his_visit_cache")
     .select("vn, hn, visit_date, visit_time, doctor_name, rights, diagnosis, age_y", { count: "exact" })
     .in("hn", hnVariants(main.hn))
     .order("visit_date", { ascending: false })
     .limit(limit);
+  if (strict && error) throw new Error(error.message);
   const rows = (data ?? []) as { vn: string; hn: string; visit_date: string; visit_time: string | null; doctor_name: string | null; rights: string | null; diagnosis: string | null; age_y: number | null }[];
   // ยาของทุก VN ในหน้านี้: query เดียว (in vn) ไม่วนทีละครั้ง
   const drugs = new Map<string, VisitDrug[]>();
   if (rows.length) {
-    const { data: d } = await db.from("his_visit_drug_cache").select("vn, icode, drug_name, qty, unit, usage_text").in("vn", rows.map((r) => r.vn)).order("drug_name");
+    const { data: d, error: drugError } = await db.from("his_visit_drug_cache").select("vn, icode, drug_name, qty, unit, usage_text").in("vn", rows.map((r) => r.vn)).order("drug_name");
+    if (strict && drugError) throw new Error(drugError.message);
     // วิธีใช้ที่หมอสั่งใน EHP CiS (iService ไม่ส่งมา)
     for (const x of await withRxUsage((d ?? []) as { vn: string; icode: string; drug_name: string; qty: number | string | null; unit: string | null; usage_text: string | null }[])) {
       const list = drugs.get(x.vn) ?? [];

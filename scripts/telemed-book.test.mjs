@@ -16,7 +16,9 @@ const med = (id, extra = {}) => ({ id, subject: S, name: "metformin 500 mg", dos
 const lab = (id, at, extra = {}) => ({ id, patient_id: "000000790", order_datetime: at, notified_at: null, first_viewed_at: null, pdf_path: "x.pdf", values_status: "done", doctor_hold: false, doctor_released_at: null, ...extra });
 const val = (result_id, name, value_text, flag, sort) => ({ id: `${result_id}${name}`, result_id, name, value_text, value_num: Number(value_text), unit: "mg/dL", ref_text: "70 - 99", flag, section: "", page: 1, sort });
 beforeEach(() => resetDb({
-  settings: [], patients: [{ hn: "790", full_name: "สมมติ ทดสอบ" }], his_patient_cache: [], appointments: [], appointment_series: [], appointment_series_templates: [], his_visit_cache: [], his_visit_drug_cache: [],
+  settings: [], patients: [{ hn: "790", full_name: "สมมติ ทดสอบ" }], his_patient_cache: [], appointments: [], appointment_series: [], appointment_series_templates: [], his_rx_usage: [],
+  his_visit_cache: [["V1", "000000790", "2026-11-02", "ความดันสูง"], ["V2", "790", "2026-12-10", "เบาหวาน"], ["V3", "000000888", "2026-12-30", "คนอื่น"]].map(([vn, hn, visit_date, diagnosis]) => ({ vn, hn, visit_date, visit_time: "09:10", doctor_name: "พญ.ตัวอย่าง", rights: "x", diagnosis, age_y: 50 })),
+  his_visit_drug_cache: [{ vn: "V2", icode: "1", drug_name: "metformin 500 mg", qty: 60, unit: "เม็ด", usage_text: "1x2" }],
   hb_vitals: [bp(150, 95, "2026-12-30T01:00:00Z"), bp(118, 76, "2026-12-20T01:00:00Z"), bp(99, 60, "2026-12-31T01:00:00Z", OTHER)],
   hb_meds: [med("m1"), med("m2", { name: "หมดแล้ว", end_date: "2026-12-30" }), med("m3", { active: false }), med("m4", { subject: OTHER })],
   hb_vaccines: [{ id: "v1", subject: S, name: "ไข้หวัดใหญ่", dose_no: 1, dose_total: null, given_on: "2026-05-01", next_due: null, place: null, source: "self" }],
@@ -39,6 +41,13 @@ test("ผลแล็บ: ผิดปกติขึ้นก่อน · ย�
   const { labs } = await B.telemedBook("790", NOW);
   assert.deepEqual(labs.map((l) => [l.id, l.told, l.hold]), [["L1", false, false], ["L2", true, false], ["L3", false, true]]);
   assert.deepEqual(labs[0].values.map((v) => v.name), ["Glucose", "Creatinine"]);
+});
+
+test("ประวัติ visit: เฉพาะคนนี้ ล่าสุดก่อน พร้อมยาที่ได้ ไม่ส่งสิทธิ์รักษา", async () => {
+  const { visits } = await B.telemedBook("790", NOW);
+  assert.deepEqual([visits.total, visits.list.map((v) => v.diagnosis)], [2, ["เบาหวาน", "ความดันสูง"]]);
+  assert.deepEqual([visits.list[0].drugs[0].name, visits.list[0].drugs[0].qty], ["METFORMIN 500 MG", 60]);
+  assert.ok(!("rights" in visits.list[0]));
 });
 
 test("HN แบบมีศูนย์นำหน้า = คนเดียวกัน", async () => {
