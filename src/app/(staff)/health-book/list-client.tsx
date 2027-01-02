@@ -14,13 +14,14 @@ import { LabPager } from "../lab-results/lab-results-client";
 import { bangkokToday } from "@/lib/appointment-rules";
 import { HB_PAGE_SIZE, HB_SORT_DEFAULT_DIR, HB_STAFF_TABS, HB_TAB_SORTS, parseHbSort, rowsThatFit, type HbSort, parseHbTab, reviewClass, reviewLabel, thDateShort, vaxReviewClass, vaxReviewLabel, type VaxReview, whenShort, type HbStaffTab, type VisitReview } from "@/lib/health-book-staff-rules";
 import { shortHn } from "@/lib/health-book-rules";
+import { refillText } from "@/lib/refill-rules";
 
 /** หน้าต่างพิมพ์ฉลากตัวเดียวกับในสมุด (โหลดเมื่อกดพิมพ์) */
 const LabelDrawer = dynamic(() => import("./[hn]/label-drawer").then((m) => m.LabelDrawer), { ssr: false });
 
 /** เครื่องหมอยังไม่ส่งวิธีใช้จาก EHP CiS วันนี้ */
 const RX_QUIET = "วันนี้ยังไม่ได้รับวิธีใช้ยาจาก EHP · ตรวจว่าเครื่องหมอเปิดส่วนขยาย DocDesk ไว้";
-interface Summary { waitMeds: number; waitVax: number; users: number; rxQuiet?: boolean }
+interface Summary { waitMeds: number; waitVax: number; users: number; refill?: number; rxQuiet?: boolean }
 interface UserRow { uid: string; name: string | null; avatar: string | null; books: { label: string; hn: string | null; personId: string | null }[]; usedAt: string }
 /** บัญชีนี้ยังไม่ผูก HN ของใครเลย */
 const noHn = (u: UserRow) => !u.books.some((b) => b.hn);
@@ -32,7 +33,10 @@ const canPrintHere = (w: WaitRow) => !w.asked && w.review?.status === "recorded"
 interface ListData { rows?: Row[]; tab: string; total?: number; summary?: Summary | null; fetchedAt?: string | null }
 interface VaxRow { vn: string; hn: string; name: string; date: string; time: string | null; doctor: string | null; line?: boolean; vaccines: string[]; review: VaxReview }
 interface AllRow { hn: string; name: string; accounts: number; linkedAt: string; usedAt: string | null; meds: number }
-type Row = WaitRow | VaxRow | AllRow | UserRow;
+/** ยาใกล้หมด: appt = นัดที่ลงไว้แล้ว · contactedAt = กดว่าติดต่อแล้ว */
+interface RefillRow { hn: string; name: string; line: boolean; endDate: string; daysLeft: number; drugs: string[]; appt: string | null; contactedAt: string | null }
+const refillChip = (r: RefillRow, today: string): [string, string] => (r.appt ? [`มีนัด ${thDateShort(r.appt, today)}`, "ok"] : r.contactedAt ? ["ติดต่อแล้ว", "ok"] : ["รอติดต่อ", "wait"]);
+type Row = WaitRow | VaxRow | AllRow | UserRow | RefillRow;
 
 /** ความสูงหัวตาราง / แถวปกติ (ปุ่มเล็ก 32px + ขอบ) ใช้คำนวณจำนวนแถวที่ใส่ได้ */
 const HEAD_H = 34, ROW_H = 37;
@@ -43,6 +47,7 @@ const COL_WIDTHS: Record<HbStaffTab, (number | string)[]> = {
   // ช่องปุ่มกว้างคงที่ ปุ่มจึงไม่ล้นขอบตารางไม่ว่าจอกว้างแค่ไหน · ชื่อคนไข้กินที่เหลือ
   wait: ["40px", "auto", "128px", 13, 22, "152px", "120px"],
   vaccine: ["40px", "auto", "128px", 13, 22, "152px", "120px"],
+  refill: ["40px", "auto", "96px", "120px", 32, "152px", "120px"],
   users: [4, 26, 48, 14, 8],
   all: [4, 22, 10, 22, 10, 14, 10, 8],
 };
@@ -200,10 +205,17 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
     try { sessionStorage.setItem("hb-from-list", path); } catch { /* ไม่มี storage */ }
     router.push(`${path}${vn ? `?vn=${encodeURIComponent(vn)}` : ""}`);
   };
+  /** ยาใกล้หมด: ติดต่อคนไข้แล้ว (กดซ้ำ = ยกเลิก) */
+  const contacted = async (r: RefillRow) => {
+    setRows((cur) => cur.map((x) => ("endDate" in x && x.hn === r.hn ? { ...x, contactedAt: r.contactedAt ? null : new Date().toISOString() } : x)) as Row[]);
+    const res = await fetch("/api/health-book/staff/refill", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hn: r.hn, endDate: r.endDate, on: !r.contactedAt }) }).catch(() => null);
+    if (!res?.ok) window.alert("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง");
+    void loadRef.current(true);
+  };
   const pageSize = size ?? HB_PAGE_SIZE;
   const startNo = (page - 1) * pageSize;
   const empty = !loading && !rows.length;
-  const emptyText = failed ? "โหลดไม่สำเร็จ ลองใหม่อีกครั้ง" : rowsTab === "wait" ? (date ? "ไม่มี visit ที่มียาในวันที่เลือก" : "ไม่มี visit ที่มียาใน 30 วันที่ผ่านมา") : rowsTab === "vaccine" ? (date ? "ไม่มี visit ที่มีวัคซีนในวันที่เลือก" : "ไม่มี visit ที่มีวัคซีนใน 30 วันที่ผ่านมา") : rowsTab === "users" ? (nolink ? "ทุกบัญชีผูก HN แล้ว" : "ยังไม่มีคนเปิดสมุด") : "ไม่มีรายการ";
+  const emptyText = failed ? "โหลดไม่สำเร็จ ลองใหม่อีกครั้ง" : rowsTab === "refill" ? "ไม่มีคนไข้ที่ยาใกล้หมด" : rowsTab === "wait" ? (date ? "ไม่มี visit ที่มียาในวันที่เลือก" : "ไม่มี visit ที่มียาใน 30 วันที่ผ่านมา") : rowsTab === "vaccine" ? (date ? "ไม่มี visit ที่มีวัคซีนในวันที่เลือก" : "ไม่มี visit ที่มีวัคซีนใน 30 วันที่ผ่านมา") : rowsTab === "users" ? (nolink ? "ทุกบัญชีผูก HN แล้ว" : "ยังไม่มีคนเปิดสมุด") : "ไม่มีรายการ";
 
   return (
     <div className="page lab-page hb-list">
@@ -216,7 +228,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
         <div className="lab-m-tabs" role="tablist" aria-label="กรองสมุดสุขภาพ">
           {HB_STAFF_TABS.map((t) => (
             <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={tab === t.key ? "on" : ""} onClick={() => pick(t.key)}>
-              {t.label}{t.key === "wait" && summary?.waitMeds ? ` ${summary.waitMeds}` : t.key === "vaccine" && summary?.waitVax ? ` ${summary.waitVax}` : ""}
+              {t.label}{t.key === "wait" && summary?.waitMeds ? ` ${summary.waitMeds}` : t.key === "vaccine" && summary?.waitVax ? ` ${summary.waitVax}` : t.key === "refill" && summary?.refill ? ` ${summary.refill}` : ""}
             </button>
           ))}
         </div>
@@ -226,7 +238,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
           <section className="m-card lab-m-list">
             {loading && !rows.length && <div className="muted small">กำลังโหลด…</div>}
             {empty && <div className="muted small">{emptyText}</div>}
-            {rows.map((r, i) => <MobileItem key={"vn" in r ? r.vn : "uid" in r ? r.uid : r.hn} r={r} tab={rowsTab} no={startNo + i + 1} today={today} onOpen={open} onSelf={setSelfOpen} onPrint={(hn, vn) => setPrintFor({ hn, vn })} />)}
+            {rows.map((r, i) => <MobileItem key={"vn" in r ? r.vn : "uid" in r ? r.uid : r.hn} r={r} tab={rowsTab} no={startNo + i + 1} today={today} onOpen={open} onSelf={setSelfOpen} onPrint={(hn, vn) => setPrintFor({ hn, vn })} onContacted={contacted} />)}
           </section>
           <LabPager page={page} total={total} size={pageSize} loading={loading} onPage={setPage} label="แบ่งหน้าสมุดสุขภาพ" />
         </div>
@@ -248,6 +260,9 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
         </button>
         <button type="button" className={`card lab-card warn ${tab === "vaccine" ? "on" : ""}`} onClick={() => pick("vaccine")}>
           <span className="muted small">รอบันทึกวัคซีน (30 วัน)</span><b>{summary?.waitVax ?? "–"}</b>
+        </button>
+        <button type="button" className={`card lab-card warn ${tab === "refill" ? "on" : ""}`} onClick={() => pick("refill")}>
+          <span className="muted small">ยาใกล้หมด รอติดต่อ</span><b>{summary?.refill ?? "–"}</b>
         </button>
         <button type="button" className={`card lab-card ${tab === "users" ? "on" : ""}`} onClick={() => pick("users")}>
           <span className="muted small">คนไข้ใช้สมุด</span><b>{summary ? summary.users.toLocaleString("th-TH") : "–"}</b>
@@ -274,7 +289,7 @@ export function HealthBookListClient({ initialTab: tabProp, initial: initialProp
             <table className="report-table lab-table hb-fixed">
               <colgroup>{COL_WIDTHS[rowsTab].map((w, i) => <col key={i} style={{ width: typeof w === "number" ? `${w}%` : w }} />)}</colgroup>
               <thead><Head tab={rowsTab} sort={sort} onSort={pickSort} /></thead>
-              <tbody>{rows.map((r, i) => <DeskRow key={"vn" in r ? r.vn : "uid" in r ? r.uid : r.hn} r={r} tab={rowsTab} no={startNo + i + 1} today={today} onOpen={open} onSelf={setSelfOpen} onPrint={(hn, vn) => setPrintFor({ hn, vn })} />)}</tbody>
+              <tbody>{rows.map((r, i) => <DeskRow key={"vn" in r ? r.vn : "uid" in r ? r.uid : r.hn} r={r} tab={rowsTab} no={startNo + i + 1} today={today} onOpen={open} onSelf={setSelfOpen} onPrint={(hn, vn) => setPrintFor({ hn, vn })} onContacted={contacted} />)}</tbody>
             </table>
           </div>
         )}
@@ -301,6 +316,7 @@ function Head({ tab, sort, onSort }: { tab: HbStaffTab; sort: { by: HbSort; dir:
   const cols: Record<HbStaffTab, (string | [string, HbSort])[]> = {
     wait: [["คนไข้", "name"], ["มาตรวจ", "date"], "แพทย์", "ยาใน iService", ["สมุด", "status"]],
     vaccine: [["คนไข้", "name"], ["มาตรวจ", "date"], "แพทย์", "วัคซีนใน iService", ["สมุด", "status"]],
+    refill: [["คนไข้", "name"], ["ยาหมด", "end"], "เหลือ", "ยา", "สถานะ"],
     users: [["บัญชี LINE", "name"], "สมุดของ", ["ใช้ล่าสุด", "used"]],
     all: [["คนไข้", "name"], ["HN", "hn"], "บัญชี LINE", "ยาในสมุด", ["ใช้สมุดล่าสุด", "active"], ["ผูก LINE", "linked"]],
   };
@@ -325,7 +341,7 @@ function Head({ tab, sort, onSort }: { tab: HbStaffTab; sort: { by: HbSort; dir:
 }
 
 
-function DeskRow({ r, tab, no, today, onOpen, onSelf, onPrint }: { r: Row; tab: HbStaffTab; no: number; today: string; onOpen: (hn: string, vn?: string) => void; onSelf: (id: string) => void; onPrint: (hn: string, vn: string) => void }) {
+function DeskRow({ r, tab, no, today, onOpen, onSelf, onPrint, onContacted }: { r: Row; tab: HbStaffTab; no: number; today: string; onOpen: (hn: string, vn?: string) => void; onSelf: (id: string) => void; onPrint: (hn: string, vn: string) => void; onContacted: (r: RefillRow) => void }) {
   const who = (name: string, hn?: string, noLine = false) => (
     <td className="lab-who" title={`${name}${hn ? ` · HN ${shortHn(hn)}` : ""}${noLine ? " · ไม่มี LINE" : ""}`}>
       {hn ? <button type="button" className="lab-open" onClick={(e) => { e.stopPropagation(); onOpen(hn); }}>{name}</button> : <b>{name}</b>}
@@ -344,6 +360,23 @@ function DeskRow({ r, tab, no, today, onOpen, onSelf, onPrint }: { r: Row; tab: 
         <td data-label="สมุด"><span className="hb-books">{w.asked ? <span className="lab-chip wait">คนไข้ขอ {w.asked}</span> : null}<span className={`lab-chip ${w.skip && !w.review && !w.asked ? "" : reviewClass(w.review)}`}>{w.skip && !w.review && !w.asked ? "ไม่ต้องบันทึก" : reviewLabel(w.review)}</span></span></td>
         <td className="lab-pdf-col" onClick={(e) => e.stopPropagation()}>
           <button type="button" className={`btn small hb-act ${(w.review && (w.review.status === "none" || (w.review.printed && !w.review.relabel && !w.review.ehp))) || (w.skip && !w.asked) ? "ghost" : "primary"}`} onClick={() => (canPrintHere(w) ? onPrint(w.hn, w.vn) : onOpen(w.hn, w.vn))}>{waitAction(w)}</button>
+        </td>
+      </tr>
+    );
+  }
+  if (tab === "refill") {
+    const f = r as RefillRow;
+    const [label, cls] = refillChip(f, today);
+    return (
+      <tr className="lab-click" onClick={() => onOpen(f.hn)}>
+        <td className="lab-no-col lab-no">{no}</td>
+        {who(f.name, f.hn, !f.line)}
+        <td data-label="ยาหมด" className="nowrap">{thDateShort(f.endDate, today)}</td>
+        <td data-label="เหลือ" className="nowrap">{refillText(f.daysLeft)}</td>
+        <td data-label="ยา" className="hb-drugs" title={f.drugs.join(", ")}>{f.drugs.join(", ")}</td>
+        <td data-label="สถานะ"><span className={`lab-chip ${cls}`}>{label}</span></td>
+        <td className="lab-pdf-col" onClick={(e) => e.stopPropagation()}>
+          <button type="button" className={`btn small hb-act ${f.contactedAt || f.appt ? "ghost" : "primary"}`} disabled={!!f.appt} onClick={() => onContacted(f)}>{f.contactedAt && !f.appt ? "ยกเลิก" : "ติดต่อแล้ว"}</button>
         </td>
       </tr>
     );
@@ -397,7 +430,18 @@ function DeskRow({ r, tab, no, today, onOpen, onSelf, onPrint }: { r: Row; tab: 
   );
 }
 
-function MobileItem({ r, tab, no, today, onOpen, onSelf, onPrint }: { r: Row; tab: HbStaffTab; no: number; today: string; onOpen: (hn: string, vn?: string) => void; onSelf: (id: string) => void; onPrint: (hn: string, vn: string) => void }) {
+function MobileItem({ r, tab, no, today, onOpen, onSelf, onPrint, onContacted }: { r: Row; tab: HbStaffTab; no: number; today: string; onOpen: (hn: string, vn?: string) => void; onSelf: (id: string) => void; onPrint: (hn: string, vn: string) => void; onContacted: (r: RefillRow) => void }) {
+  if (tab === "refill") {
+    const f = r as RefillRow;
+    const [label, cls] = refillChip(f, today);
+    return (
+      <div className="lab-m-item" onClick={() => onOpen(f.hn)}>
+        <div className="lab-m-top"><span className="lab-m-name"><span className="lab-no">{no}.</span> {f.name}<span className="muted"> · HN {shortHn(f.hn)}{f.line ? "" : " · ไม่มี LINE"}</span></span><span className="lab-m-date">{thDateShort(f.endDate, today)}</span></div>
+        <div className="lab-m-meta"><span className={`lab-chip ${cls}`}>{label}</span><span className="muted hb-one">{refillText(f.daysLeft)} · {f.drugs.join(", ")}</span></div>
+        {!f.appt && <button type="button" className="lab-m-btn" onClick={(e) => { e.stopPropagation(); onContacted(f); }}>{f.contactedAt ? "ยกเลิก" : "ติดต่อแล้ว"}</button>}
+      </div>
+    );
+  }
   if (tab === "users") {
     const u = r as UserRow;
     const first = u.books[0];

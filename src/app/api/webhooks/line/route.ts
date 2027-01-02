@@ -6,6 +6,8 @@ import { downloadLimited } from "@/lib/media";
 import { ingestInboundFile, ingestInboundImage } from "@/lib/media-store";
 import { processIncoming, storeIncoming } from "@/lib/pipeline";
 import { isAppointmentPostbackData, parseLinkCode } from "@/lib/appointment-rules";
+import { takeFromReminder } from "@/lib/med-reminders";
+import { parseDoseData } from "@/lib/med-reminder-rules";
 import { handleAppointmentPostback, handleLinkCode, setLineFollow } from "@/lib/appointment-store";
 import { rememberGroupCandidate } from "@/lib/lab-results-store";
 import { refreshAvatar } from "@/lib/avatar-store";
@@ -41,6 +43,11 @@ export async function POST(req: Request) {
     // เลิกติดตาม/บล็อก OA: ข้อความนัดส่งไม่ถึง ให้ทีมโทรแทน ติดตามกลับแล้วล้างสถานะ
     if ((ev.type === "follow" || ev.type === "unfollow") && userId && ev.source?.type === "user") {
       await setLineFollow(userId, ev.type === "follow").catch((e) => logSystemError("webhook:line:follow", e));
+      continue;
+    }
+    // การ์ดเตือนกินยา: ปุ่ม "ใช้ยาแล้ว" บันทึกลงสมุดทันที ไม่เข้าแชทและไม่ผ่าน AI
+    if (ev.type === "postback" && userId && ev.source?.type === "user" && parseDoseData(ev.postback?.data)) {
+      await takeFromReminder(userId, ev.postback!.data as string, ev.replyToken).catch((e) => logSystemError("webhook:line:dose", e));
       continue;
     }
     // ระบบนัด: ปุ่มยืนยัน/ขอเลื่อน และรหัสจากใบนัด ไม่ผ่าน AI ทุกโหมด

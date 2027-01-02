@@ -19,9 +19,12 @@ import { LiffAppointmentError, liffConfirmAppointment, liffRequestReschedule, li
 import { addDays, rescheduleDays, slotsForDate, type ClinicSchedule } from "./appointment-rules";
 import { thaiDate, thaiWeekday } from "./booking-rules";
 import {
-  bmiFrom, bpLevel, checkBp, checkSugar, daySlots, medActiveOn, isDate, isTime, levelLabel, mealText, mergeThresholds, normalizeDrugName, normalizeHomeCards, parseSubject,
+  bmiFrom, bpLevel, checkBp, checkSugar, daySlots, medActiveOn, medDueOn, isDate, isTime, levelLabel, mealText, mergeThresholds, normalizeDrugName, normalizeHomeCards, parseSubject,
   heightFromBmi, parseHeight, shortHn, subjectOfHn, subjectOfPerson, sugarLevel, type LogLite, type MedLite, type Thresholds, type VitalLevel,
 } from "./health-book-rules";
+import { remindersEnabled } from "./med-reminders";
+import { refillOf, type RefillMed } from "./refill-rules";
+import { parseRange, summarize, weekly, type ChartPoint } from "./vitals-chart";
 
 /**
  * สมุดสุขภาพ (หน้า LIFF /health) · ทุกฟังก์ชันรับ LINE userId ที่ตรวจ ID token แล้ว
@@ -136,7 +139,8 @@ async function personFor(userId: string, subject: unknown): Promise<Person> {
 // ---------------------------------------------------------------------------
 // ค่าที่คนไข้ตั้ง + เกณฑ์
 // ---------------------------------------------------------------------------
-export interface Prefs { activeSubject: string | null; homeCards: { id: string; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean; lang: "th" | "en" }
+export interface Prefs { activeSubject: string | null; homeCards: { id: string; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean; lang: "th" | "en"; /** รูปแบบหน้าแรก: เดิม · แผงยา · ตัวใหญ่ */ layout: HomeLayout }
+export type HomeLayout = "classic" | "pack" | "big";
 /** ภาษาของสมุด = ภาษาที่ตั้งไว้ในแชท (contacts.language) ตัวเดียวกับข้อความนัด/ผลแล็บ · ไทยหรือยังไม่ตั้ง = ไทย ภาษาอื่น = อังกฤษ */
 async function contactLang(userId: string): Promise<"th" | "en"> {
   const { data } = await supabaseAdmin().from("contacts").select("language").eq("external_id", userId);
@@ -145,10 +149,10 @@ async function contactLang(userId: string): Promise<"th" | "en"> {
 }
 async function prefsOf(userId: string): Promise<Prefs> {
   const [{ data }, lang] = await Promise.all([
-    supabaseAdmin().from("hb_prefs").select("active_subject, home_cards, text_size, theme, reminders").eq("line_user_id", userId).maybeSingle(),
+    supabaseAdmin().from("hb_prefs").select("*").eq("line_user_id", userId).maybeSingle(),
     contactLang(userId),
   ]);
-  const r = data as { active_subject: string | null; home_cards: unknown; text_size: string; theme: string; reminders: boolean } | null;
+  const r = data as { active_subject: string | null; home_cards: unknown; text_size: string; theme: string; reminders: boolean; layout?: string } | null;
   return {
     activeSubject: r?.active_subject ?? null,
     homeCards: normalizeHomeCards(r?.home_cards),
@@ -156,6 +160,7 @@ async function prefsOf(userId: string): Promise<Prefs> {
     theme: r?.theme === "light" || r?.theme === "dark" ? r.theme : "system",
     reminders: r?.reminders ?? true,
     lang,
+    layout: r?.layout === "pack" || r?.layout === "big" ? r.layout : "classic",
   };
 }
 
@@ -164,9 +169,11 @@ export async function updatePrefs(userId: string, p: Record<string, unknown>) {
   if (p.homeCards !== undefined) row.home_cards = normalizeHomeCards(p.homeCards);
   if (p.textSize === "normal" || p.textSize === "large") row.text_size = p.textSize;
   if (p.theme === "system" || p.theme === "light" || p.theme === "dark") row.theme = p.theme;
+  if (p.layout === "classic" || p.layout === "pack" || p.layout === "big") row.layout = p.layout;
   if (typeof p.reminders === "boolean") row.reminders = p.reminders;
   if (p.activeSubject !== undefined) row.active_subject = (await personFor(userId, p.activeSubject)).subject;
-  await supabaseAdmin().from("hb_prefs").upsert(row, { onConflict: "line_user_id" });
+  const { error } = await supabaseAdmin().from("hb_prefs").upsert(row, { onConflict: "line_user_id" });
+  if (error) throw new HbError("บันทึกการตั้งค่าไม่สำเร็จ ลองใหม่อีกครั้ง", 500);
   // คนไข้เปลี่ยนภาษาในสมุด = เปลี่ยนภาษาของแชทด้วย ทั้งระบบใช้ภาษาเดียวกัน (ข้อความนัด ผลแล็บ ฯลฯ)
   if ((p.lang === "th" || p.lang === "en") && p.lang !== (await contactLang(userId))) {
     await supabaseAdmin().from("contacts").update({ language: p.lang, language_locked: true }).eq("external_id", userId);
@@ -288,15 +295,17 @@ export async function homeData(userId: string, subject?: unknown, now = Date.now
   const nextAppt = appts.find((a) => (want.hn ? a.hn === want.hn : true) || (!a.hn && want.self)) ?? null;
   const slots = daySlots(meds, logs, day, clock);
   // ที่เหลือดึงพร้อมกันทีเดียว (เดิมรอทีละอย่าง)
-  const [vaccines, points, body, trends, watch] = await Promise.all([
+  const [vaccines, points, body, trends, watch, refill, remindOn] = await Promise.all([
     withSeries(((vax ?? []) as Parameters<typeof viewVax>[0][]).map(viewVax), want.hn),
     pointsBalance(want.subject, now).catch(() => null),
     bodyOf(want.subject, want.hn),
     want.hn ? homeTrends(want.hn).catch(() => []) : Promise.resolve([]),
     lastLab ? watchCount(lastLab.id) : Promise.resolve(null),
+    want.hn ? patientRefill(want, meds, nextAppt?.date ?? null, want.self ? convIds : [], day, now).catch(() => null) : Promise.resolve(null),
+    remindersEnabled().catch(() => false),
   ]);
   return {
-    points,
+    points, refill, remindOn,
     people, prefs, active: want, isNew: false, today: day, clock, body, trends,
     slots, takenCount: slots.reduce((n, s) => n + s.items.filter((i) => i.taken).length, 0), doseCount: slots.reduce((n, s) => n + s.items.length, 0),
     hasMeds: (everMeds ?? 0) > 0,
@@ -306,6 +315,17 @@ export async function homeData(userId: string, subject?: unknown, now = Date.now
     lab: lastLab && watch ? { id: lastLab.id, date: (lastLab.notified_at ?? lastLab.order_datetime ?? "").slice(0, 10), isNew: !lastLab.first_viewed_at, watch: watch.n, watchLevel: watch.worst } : null,
     appt: nextAppt ? { date: nextAppt.date, time: nextAppt.time, purpose: nextAppt.purpose } : null,
   };
+}
+
+/** ยาใกล้หมดที่จะเตือนบนหน้าแรก: มีนัดหรือคำขอนัดก่อนยาหมดอยู่แล้ว = ไม่ขึ้น */
+async function patientRefill(p: Person, meds: MedRow[], apptDate: string | null, convIds: string[], day: string, now: number) {
+  const course = await courseList();
+  const r = refillOf(meds as RefillMed[], day, (n) => isCompleteCourse(n, course));
+  if (!r) return null;
+  const limit = r.endDate > day ? r.endDate : addDays(day, 3);
+  if (apptDate && apptDate <= limit) return null;
+  const asked = (await pendingBookingRequests(convIds, now)).some((b) => !b.who || b.who === p.name);
+  return asked ? null : r;
 }
 
 /** เริ่มใช้ครั้งแรก (บัญชียังไม่ผูก HN และยังไม่มีใครในสมุด): สร้างตัวเองเป็นคนแรก ชื่อจากโปรไฟล์ LINE */
@@ -346,7 +366,7 @@ export async function medsData(userId: string, subject: unknown, now = Date.now(
   const changeAsked = new Set(((reqs ?? []) as { med_id: string | null }[]).map((r) => r.med_id));
   const course = await courseList();
   return {
-    subject: p.subject, today: day, clock, slots, clinic,
+    subject: p.subject, today: day, clock, slots, clinic, remindOn: await remindersEnabled().catch(() => false),
     meds: meds.filter((m) => medActiveOn(m, day) || !m.end_date || m.end_date >= day).map((m) => ({
       id: m.id, name: m.name, dose: m.dose, times: [...m.times].sort(), meal: m.meal, startDate: m.start_date, endDate: m.end_date, source: m.source, remind: m.remind,
       dueToday: slots.some((s) => s.items.some((i) => i.medId === m.id)),
@@ -570,17 +590,38 @@ export async function markDose(userId: string, b: Record<string, unknown>, now =
 // ---------------------------------------------------------------------------
 // ความดัน / น้ำตาล
 // ---------------------------------------------------------------------------
-export async function vitalsData(userId: string, subject: unknown, kind: unknown, now = Date.now()) {
+export async function vitalsData(userId: string, subject: unknown, kind: unknown, now = Date.now(), rawRange: unknown = 7) {
   const p = await personFor(userId, subject);
   const k = kind === "sugar" ? "sugar" : "bp";
-  const t = await thresholds();
-  const from = new Date(now - 7 * 86400_000).toISOString();
+  const range = parseRange(rawRange);
+  const today = bangkokToday(now);
+  const firstDay = addDays(today, -(range === 90 ? 13 * 7 - 1 : range - 1));
+  const from = new Date(`${firstDay}T00:00:00+07:00`).toISOString();
   const db = supabaseAdmin();
-  const [{ data: week }, { data: recent }] = await Promise.all([
-    db.from("hb_vitals").select(VITAL_COLS).eq("subject", p.subject).eq("kind", k).gte("measured_at", from).order("measured_at", { ascending: true }).limit(200),
+  const [t, { data: rows }, { data: recent }, meds] = await Promise.all([
+    thresholds(),
+    db.from("hb_vitals").select(VITAL_COLS).eq("subject", p.subject).eq("kind", k).gte("measured_at", from).order("measured_at", { ascending: false }).limit(1000),
     db.from("hb_vitals").select(VITAL_COLS).eq("subject", p.subject).eq("kind", k).order("measured_at", { ascending: false }).limit(20),
+    range === 90 ? Promise.resolve({}) : doseDays(p.subject, firstDay, today),
   ]);
-  return { subject: p.subject, kind: k, thresholds: t, week: ((week ?? []) as VitalRow[]).map((v) => viewVital(v, t)), recent: ((recent ?? []) as VitalRow[]).map((v) => viewVital(v, t)) };
+  const raw: ChartPoint[] = ((rows ?? []) as VitalRow[]).reverse().map((v) => ({ id: v.id, at: v.measured_at, sys: v.sys, dia: v.dia, glucose: v.glucose, meal: v.meal, source: v.source, n: 1 }));
+  return { subject: p.subject, kind: k, thresholds: t, today, range, points: range === 90 ? weekly(raw, today) : raw, summary: summarize(raw), doses: meds, recent: ((recent ?? []) as VitalRow[]).map((v) => viewVital(v, t)) };
+}
+
+/** กินยาครบไหมต่อวัน (เฉพาะวันที่มียาต้องกิน): { "2027-01-02": { got, all } } · ไว้ดูคู่กับค่าในกราฟ */
+async function doseDays(subject: string, from: string, to: string): Promise<Record<string, { got: number; all: number }>> {
+  const db = supabaseAdmin();
+  const { data } = await db.from("hb_meds").select(MED_COLS).eq("subject", subject).eq("active", true).lte("start_date", to);
+  const meds = ((data ?? []) as MedRow[]).filter((m) => !m.prn && (!m.end_date || m.end_date >= from));
+  if (!meds.length) return {};
+  const { data: logs } = await db.from("hb_med_logs").select("med_id, day, slot").in("med_id", meds.map((m) => m.id)).gte("day", from).lte("day", to).limit(1000);
+  const took = new Set(((logs ?? []) as { med_id: string; day: string; slot: string }[]).map((l) => `${l.med_id}|${l.day}|${l.slot}`));
+  const out: Record<string, { got: number; all: number }> = {};
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const due = meds.filter((m) => medDueOn(m, d)).flatMap((m) => m.times.filter(isTime).map((t) => `${m.id}|${d}|${t}`));
+    if (due.length) out[d] = { got: due.filter((x) => took.has(x)).length, all: due.length };
+  }
+  return out;
 }
 
 export async function addVital(userId: string, b: Record<string, unknown>, now = Date.now()) {
@@ -598,7 +639,7 @@ export async function addVital(userId: string, b: Record<string, unknown>, now =
   }
   const { error } = await supabaseAdmin().from("hb_vitals").insert(row);
   if (error) throw new HbError("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", 500);
-  return vitalsData(userId, p.subject, row.kind, now);
+  return vitalsData(userId, p.subject, row.kind, now, b.range);
 }
 
 /** ลบค่าที่บันทึกเองเท่านั้น (ค่าที่วัดที่คลินิกลบไม่ได้) */
@@ -610,7 +651,7 @@ export async function deleteVital(userId: string, b: Record<string, unknown>) {
   await personFor(userId, v.subject);
   if (v.source !== "self") throw new HbError("ค่าที่วัดที่คลินิกลบไม่ได้", 403);
   await supabaseAdmin().from("hb_vitals").delete().eq("id", v.id);
-  return vitalsData(userId, v.subject, v.kind);
+  return vitalsData(userId, v.subject, v.kind, Date.now(), b.range);
 }
 
 // ---------------------------------------------------------------------------

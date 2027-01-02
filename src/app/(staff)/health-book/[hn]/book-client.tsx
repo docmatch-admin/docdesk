@@ -199,7 +199,7 @@ export function BookClient({ hn, focusVn, canChat }: { hn: string; focusVn: stri
             <section className="card hb-card hb-history"><VisitHistoryBlock history={book.history} blurred={false} /></section>
           </div>
           <div className="hb-col">
-            <VitalsCard vitals={book.vitals} t={book.thresholds} today={today} adherencePct={book.adherence.pct} missed={book.adherence.missed} />
+            <VitalsCard hn={book.hn} vitals={book.vitals} t={book.thresholds} today={today} adherencePct={book.adherence.pct} missed={book.adherence.missed} />
             <PointsCard hn={hn} flash={flash} />
             <section className="card hb-card">
               <header><h3>วัคซีน</h3><button type="button" className="link-btn" onClick={() => { setErr(null); setModal({ kind: "vaccine", v: null, name: "", doseNo: "1", doseAuto: true, doseTotal: "", givenOn: today, nextDue: "" }); }}>+ เพิ่ม</button></header>
@@ -517,9 +517,23 @@ function VaccineForm({ m, history, busy, err, onChange, onClose, onSave, onRemov
 }
 
 // ---------------------------------------------------------------------------
-function VitalsCard({ vitals, t, today, adherencePct, missed }: { vitals: BookVital[]; t: Thresholds; today: string; adherencePct: number | null; missed: number }) {
+function VitalsCard({ hn, vitals: recent, t, today, adherencePct, missed }: { hn: string; vitals: BookVital[]; t: Thresholds; today: string; adherencePct: number | null; missed: number }) {
   const [kind, setKind] = useState<"bp" | "sugar">("bp");
-  const [range, setRange] = useState<14 | 30>(14);
+  const [range, setRange] = useState<14 | 30 | 90>(14);
+  // 90 วันโหลดเมื่อกดครั้งแรก หน้าเปิดเร็วเท่าเดิม
+  const [long, setLong] = useState<BookVital[] | null>(null);
+  const [longErr, setLongErr] = useState(false);
+  // หน้าอัปเดตเองทุก 15 วินาที: โหลด 90 วันใหม่เฉพาะเมื่อมีค่าเพิ่มหรือถูกลบ กราฟเดิมค้างไว้ระหว่างโหลด
+  const stamp = `${recent.length}|${recent[0]?.id ?? ""}`;
+  const loadedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (range !== 90 || loadedFor.current === stamp) return;
+    let on = true;
+    setLongErr(false);
+    fetch(`/api/health-book/staff/${encodeURIComponent(hn)}/vitals`).then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => { if (on) { setLong(j.vitals); loadedFor.current = stamp; } }).catch(() => { if (on) setLongErr(true); });
+    return () => { on = false; };
+  }, [range, stamp, hn]);
+  const vitals = range === 90 ? long ?? recent : recent;
   const from = addDays(today, -(range - 1));
   const list = useMemo(() => vitals.filter((v) => v.kind === kind && bkkDay(v.at) >= from), [vitals, kind, from]);
   const latest = list[0] ?? null;
@@ -542,6 +556,7 @@ function VitalsCard({ vitals, t, today, adherencePct, missed }: { vitals: BookVi
         <div className="hb-seg" role="group" aria-label="ช่วงเวลา">
           <button type="button" className={range === 14 ? "on" : ""} aria-pressed={range === 14} onClick={() => setRange(14)}>14 วัน</button>
           <button type="button" className={range === 30 ? "on" : ""} aria-pressed={range === 30} onClick={() => setRange(30)}>30 วัน</button>
+          <button type="button" className={range === 90 ? "on" : ""} aria-pressed={range === 90} onClick={() => setRange(90)}>90 วัน</button>
         </div>
       </header>
       <div className="hb-stats">
@@ -580,7 +595,8 @@ function VitalsCard({ vitals, t, today, adherencePct, missed }: { vitals: BookVi
           <span>{picked.source === "clinic" ? "วัดที่คลินิก" : picked.source === "cgm" ? "เครื่องวัดต่อเนื่อง" : "คนไข้วัดเอง"}{kind === "sugar" ? ` · ${picked.meal === "after" ? "หลังอาหาร" : "ก่อนอาหาร"}` : ""}</span>
           <span className={`lab-chip ${levelTone(picked.level)}`}>{levelArrow(picked.level) ? `${levelArrow(picked.level)} ` : ""}{splitLevelLabel(picked.label)[0]}</span>{splitLevelLabel(picked.label)[1] ? <span className="lv-advice">{splitLevelLabel(picked.label)[1]}</span> : null}
         </div>
-      ) : list.length ? <div className="muted small hb-hint">กดที่จุดในกราฟเพื่อดูรายละเอียดและแหล่งที่วัด</div> : null}
+      ) : range === 90 && !long ? <div className="muted small hb-hint">{longErr ? "โหลด 90 วันไม่สำเร็จ กดเลือกช่วงอื่นแล้วลองใหม่" : "กำลังโหลด 90 วัน…"}</div>
+      : list.length ? <div className="muted small hb-hint">กดที่จุดในกราฟเพื่อดูรายละเอียดและแหล่งที่วัด</div> : null}
     </section>
   );
 }
@@ -606,7 +622,7 @@ function Chart({ list, kind, t, from, days, picked, onPick }: { list: BookVital[
   const lo = Math.max(0, Math.floor((Math.min(...vals) - 10) / 10) * 10), hi = Math.ceil((Math.max(...vals) + 10) / 10) * 10;
   const Y = (v: number) => 12 + ((H - 36) * (hi - v)) / Math.max(1, hi - lo);
   // ป้ายวันที่ทุก 2 วัน (30 วัน: ทุก 5 วัน) · วันสุดท้ายมีชื่อเดือน และไม่ให้ป้ายชิดกันเกินไป
-  const step = days > 14 ? 5 : 2;
+  const step = days > 30 ? 15 : days > 14 ? 5 : 2;
   const ticks = Array.from({ length: days }, (_, i) => i).filter((i) => i === days - 1 || (i % step === 0 && i < days - 1 - step / 2)).map((i) => addDays(from, i));
   const last = addDays(from, days - 1);
   return (
@@ -630,7 +646,7 @@ function Chart({ list, kind, t, from, days, picked, onPick }: { list: BookVital[
           <text x={x1 + 10} y={Y(s.pts.at(-1)!.v) + 13} fontSize={13} fontWeight={700} fill={s.color}>{s.pts.at(-1)!.v}</text>
         </g>
       ))}
-      {ticks.map((d) => <text key={d} x={X(`${d}T12:00:00+07:00`)} y={H - 4} textAnchor="middle" fontSize={12} fill="var(--muted)">{d === last ? thDateShort(d, d) : Number(d.slice(8))}</text>)}
+      {ticks.map((d) => <text key={d} x={X(`${d}T12:00:00+07:00`)} y={H - 4} textAnchor="middle" fontSize={12} fill="var(--muted)">{d === last ? thDateShort(d, d) : days > 30 ? thDateShort(d, d).slice(0, 5) : Number(d.slice(8))}</text>)}
     </svg>
   );
 }

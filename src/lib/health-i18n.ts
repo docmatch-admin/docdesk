@@ -6,6 +6,21 @@
 export type HealthLang = "th" | "en";
 
 const WORDS: Record<string, string> = {
+  // กราฟค่าสุขภาพ
+  "กราฟความดัน": "Blood pressure chart", "กราฟน้ำตาล": "Blood sugar chart", "ค่าเฉลี่ย": "Average", "เฉลี่ยก่อนอาหาร": "Avg before meals", "เฉลี่ยหลังอาหาร": "Avg after meals",
+  "เฉลี่ยรายสัปดาห์": "Weekly average", "ปลายที่เกินเกณฑ์": "End that is above target", "ยังไม่มีค่าในช่วงนี้": "No readings in this period",
+  "เกินเกณฑ์ทั้งตัวบนและตัวล่าง": "Both numbers above target", "เกินเกณฑ์เฉพาะตัวบน": "Only the top number is above target", "เกินเกณฑ์เฉพาะตัวล่าง": "Only the bottom number is above target",
+  "วัดเอง": "Measured at home", "วันนั้นกินยาครบ": "All medicines taken that day", "วันนี้กินยาครบ": "All medicines taken today", "วันนั้นกินยา": "Medicines taken that day", "วันนี้กินยาแล้ว": "Medicines taken today",
+  "ค่าก่อนหน้า": "Previous reading", "ค่าถัดไป": "Next reading", "สัปดาห์": "Week of",
+  "วัด": "Readings", "ดูไฟล์ผล": "Open result file",
+  // ยาใกล้หมด
+  "เหลือ": "Left", "หมดแล้ว": "Ran out", "และอีก": "and", "กินแล้วทั้ง": "Mark all as taken", "เปิดสวิตช์ไว้ได้ จะเริ่มส่งเมื่อคลินิกเปิด": "You can leave yours on; they will start once the clinic does.",
+  "ยาใกล้หมด": "Medicine running low", "ยาหมดแล้ว": "Medicine has run out", "นัดรับยา": "Book a refill", "รับยาต่อเนื่อง": "Medicine refill", "หมดวันนี้": "Last day today",
+  // รูปแบบหน้าแรก
+  "รูปแบบหน้าแรก": "Home style", "มาตรฐาน": "Standard", "แผงยา": "Pill pack", "ตัวใหญ่": "Large", "แผงยาวันนี้": "Today's pill pack", "ช่วงนี้ไม่มียา": "No medicine at this time", "ไม่มียา": "None",
+  "ครบแล้ว": "Done", "กินแล้วทั้งหมด": "Mark all as taken", "กดเพื่อบันทึก": "Tap to record", "ใหม่": "New",
+  // เตือนกินยา
+  "คลินิกยังไม่เปิดส่ง": "Not yet switched on by the clinic", "คลินิกยังไม่เปิดส่งเตือนทาง LINE เปิดสวิตช์ไว้ได้ จะเริ่มส่งเมื่อคลินิกเปิด": "The clinic has not switched on LINE reminders yet. You can leave yours on; they will start once the clinic does.",
   // เมนูและหัวข้อ
   "สมุดสุขภาพ": "Health Book", "วันนี้": "Today", "ยา": "Medicines", "ค่าสุขภาพ": "Vitals", "ประวัติ": "History", "การตั้งค่า": "Settings",
   "เมนูหลัก": "Main menu", "ย้อนกลับ": "Back", "กราฟ": "Chart", "กราฟ 7 วัน": "7-day chart", "แฮปปี้เวลล์ คลินิกเวชกรรม": "HappiWell Clinic",
@@ -160,6 +175,14 @@ const THAI = /[ก-๙]/;
 const WD_EN: Record<string, string> = { "อา.": "Sun", "จ.": "Mon", "อ.": "Tue", "พ.": "Wed", "พฤ.": "Thu", "ศ.": "Fri", "ส.": "Sat" };
 /** รูปประโยคที่คำสลับลำดับหรือรวมกับตัวเลขในข้อความเดียว */
 const PATTERNS: [RegExp, (...m: string[]) => string][] = [
+  [/ และอีก (\d+) รายการ$/, (_m, n) => ` and ${n} more`],
+  [/^1 รายการ$/, () => "1 item"],
+  [/^เหลือ (\d+) วัน$/, (_m, n) => `${n} day${n === "1" ? "" : "s"} left`],
+  [/^หมดแล้ว (\d+) วัน$/, (_m, n) => `ran out ${n} day${n === "1" ? "" : "s"} ago`],
+  [/^วัด (\d+) ครั้ง$/, (_m, n) => `${n} reading${n === "1" ? "" : "s"}`],
+  [/^กินแล้วทั้ง (\d+) รายการ$/, (_m, n) => `Mark all ${n} as taken`],
+  [/^(วันนั้นกินยา|วันนี้กินยาแล้ว) (\d+) จาก (\d+)$/, (_m, k, a, b) => `${a} of ${b} doses taken ${k === "วันนั้นกินยา" ? "that day" : "today"}`],
+  [/^ยา(เช้า|กลางวัน|เย็น|ก่อนนอน)$/, (_m, p) => `${WORDS[p]} medicines`],
   [/^(อา\.|จ\.|อ\.|พ\.|พฤ\.|ศ\.|ส\.)(?= )/, (_m, d) => WD_EN[d]],
   [/^(อาทิตย์|จันทร์|อังคาร|พุธ|พฤหัสบดี|ศุกร์|เสาร์)(?= )/, (_m, d) => WORDS[d]],
   [/วัคซีน(\S.*?) เข็ม (\d+)/, (_m, name, n) => `${toEnglish(name)} vaccine, dose ${n}`],

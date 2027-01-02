@@ -4,7 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import s from "./health.module.css";
 import { toEnglish, usageToEnglish, type HealthLang } from "@/lib/health-i18n";
 import { PointsScreen, type PointsCode, type PointsData } from "./points";
-import { Btn, CHead, Card, Chart, Icon, Level, LEVEL_COLOR, Logo, Nav, Seg, Status, Switch, Tile, Top, type NavTab, type Tone } from "./ui";
+import { Btn, CHead, Card, Icon, Level, LEVEL_COLOR, Logo, Nav, Seg, Status, Switch, Tile, Top, type NavTab, type Tone } from "./ui";
+import { VitalChart, type VitalChartData } from "./vital-chart";
+import { BigMeds, BigRow, LookPicker, PackMeds, type HomeLayout } from "./home-looks";
+import { refillText } from "@/lib/refill-rules";
+import { spreadX, type VitalRange } from "@/lib/vitals-chart";
 import { mealText, normalizeDrugName, shortHn, thLongDate, thMonthYear, thShortDate, SLOT_PRESETS } from "@/lib/health-book-rules";
 import { thaiFullDate } from "@/lib/appointment-rules";
 
@@ -14,7 +18,7 @@ import { thaiFullDate } from "@/lib/appointment-rules";
 type Level = "ok" | "high" | "veryHigh" | "low";
 type LabLevel = "ok" | "high" | "veryHigh" | "low" | "abn";
 interface Person { subject: string; name: string; sub: string; hn: string | null; initial: string; self: boolean; relation: string }
-interface Prefs { activeSubject: string | null; homeCards: { id: "meds" | "lab" | "appt" | "bp" | "sugar" | "vaccine" | "labtrend"; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean; lang: HealthLang }
+interface Prefs { activeSubject: string | null; homeCards: { id: "meds" | "lab" | "appt" | "bp" | "sugar" | "vaccine" | "labtrend"; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean; lang: HealthLang; layout?: HomeLayout }
 interface DoseItem { medId: string; name: string; dose: string | null; taken: boolean; takenAt: string | null }
 interface Slot { time: string; label: string; meal: "before" | "after" | null; items: DoseItem[]; state: "done" | "now" | "next"; doneAt: string | null }
 interface Vital { id: string; kind: "bp" | "sugar"; sys: number | null; dia: number | null; pulse: number | null; glucose: number | null; meal: "before" | "after" | null; at: string; source: string; level: Level; label: string; mine: boolean }
@@ -24,6 +28,10 @@ interface Home {
   hasMeds?: boolean; bp?: Vital | null; sugar?: Vital | null; vaccine?: { name: string; doseNo: number; due: string } | null;
   lab?: { id: string; date: string; isNew: boolean; watch: number; watchLevel?: LabLevel } | null; appt?: { date: string; time: string; purpose: string } | null;
   points?: { balance: number; expires: string; soon: boolean } | null;
+  /** ยาประจำใกล้หมด และยังไม่มีนัดก่อนยาหมด */
+  refill?: { endDate: string; daysLeft: number; names: string[] } | null;
+  /** คลินิกเปิดส่งเตือนกินยาทาง LINE แล้ว */
+  remindOn?: boolean;
 }
 interface ApptView { id: string; who: string; hn: string | null; purpose: string; date: string; time: string; instructions: string | null; status: "scheduled" | "confirmed" | "reschedule_requested"; request: { date: string; time: string } | null }
 interface BookReq { id: string; who: string; purpose: string; date: string; time: string }
@@ -32,8 +40,8 @@ interface BookOptions { people: { subject: string; name: string }[]; purposes: {
 interface ResOptions { appointmentId: string; days: { date: string; slots: { id: string; label: string; start: string; end: string }[] }[] }
 interface Med { course?: boolean; changeAsked?: boolean; id: string; name: string; dose: string | null; times: string[]; meal: "before" | "after" | null; startDate: string; endDate: string | null; source: "clinic" | "self"; remind: boolean; dueToday: boolean; method: string | null; note: string | null; prn: boolean; altDay: boolean; usage: string; how: string; usedToday: string[] }
 interface ClinicDrug { vn: string; icode: string; name: string; visitDate: string; endDate: string | null; usage: string | null; note: string | null; known: boolean; requested: boolean; course: boolean }
-interface MedsData { subject: string; today: string; clock: string; slots: Slot[]; meds: Med[]; clinic?: ClinicDrug[] }
-interface VitalsData { subject: string; kind: "bp" | "sugar"; thresholds: { bpHome: { highSys: number; highDia: number }; sugar: { beforeMax: number; afterMax: number; low: number } }; week: Vital[]; recent: Vital[] }
+interface MedsData { subject: string; today: string; clock: string; slots: Slot[]; meds: Med[]; clinic?: ClinicDrug[]; remindOn?: boolean }
+interface VitalsData extends VitalChartData { subject: string; recent: Vital[] }
 interface Vax { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic" | "self" }
 interface VaxData { subject: string; today: string; next: { name: string; doseNo: number; due: string } | null; groups: { name: string; doses: Vax[] }[] }
 interface HItem { kind: "visit" | "lab" | "ekg" | "vaccine"; id: string; date: string; title: string; sub: string; flag: string | null }
@@ -106,7 +114,7 @@ const fromLocalInput = (v: string) => new Date(`${v}:00+07:00`).toISOString();
 // ---------------------------------------------------------------------------
 type Screen =
   | { n: "home" } | { n: "homeEdit" } | { n: "meds" } | { n: "medAdd" } | { n: "vitals"; kind: "bp" | "sugar" } | { n: "history" }
-  | { n: "visit"; vn: string } | { n: "lab"; id: string } | { n: "ekg"; id: string } | { n: "vaccines" } | { n: "vaccineAdd" } | { n: "me" } | { n: "familyAdd" } | { n: "appts" } | { n: "labs" } | { n: "trend"; name: string; unit: string } | { n: "points" };
+  | { n: "visit"; vn: string } | { n: "lab"; id: string } | { n: "ekg"; id: string } | { n: "vaccines" } | { n: "vaccineAdd" } | { n: "me" } | { n: "familyAdd" } | { n: "appts"; book?: string } | { n: "labs" } | { n: "trend"; name: string; unit: string } | { n: "points" };
 const TAB_OF: Record<Screen["n"], NavTab | "none" | null> = { trend: "history", points: "me", appts: "none", labs: "history", home: "home", homeEdit: null, meds: "meds", medAdd: null, vitals: "vitals", history: "history", visit: "history", lab: "history", ekg: "history", vaccines: "history", vaccineAdd: null, me: "me", familyAdd: null };
 
 const TEXT_ATTRS = ["aria-label", "placeholder", "title", "alt"] as const;
@@ -271,6 +279,7 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
     if (p.theme) setTheme(p.theme);
     if (p.textSize) setSize(p.textSize);
     if (p.lang) keepLang(p.lang);
+    if (p.layout) setHome((h) => (h ? { ...h, prefs: { ...h.prefs, layout: p.layout } } : h));
     try {
       const prefs = await api<Prefs>("prefs", p as Record<string, unknown>);
       setHome((h) => (h ? { ...h, prefs } : h));
@@ -283,7 +292,8 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
     try { await api("prefs", { activeSubject: sub }); await loadHome(sub); } catch (e) { fail(e); }
   }, [api, fail, loadHome]);
 
-  const rootCls = [s.root, theme === "dark" ? s.dark : theme === "system" ? s.system : "", size === "normal" ? s.small : ""].join(" ");
+  const look: HomeLayout = home?.prefs.layout ?? "classic";
+  const rootCls = [s.root, look === "pack" ? s.lookPack : look === "big" ? s.lookBig : "", theme === "dark" ? s.dark : theme === "system" ? s.system : "", size === "normal" ? s.small : ""].join(" ");
   if (boot === "loading") return <Root lang={lang} className={rootCls}><div className={s.center}><Logo big /><span>กำลังเปิดสมุดสุขภาพ…</span></div></Root>;
   if (typeof boot === "object") return <Root lang={lang} className={rootCls}><div className={s.center}><Logo big /><span>{boot.error}</span></div></Root>;
   if (!home) return null;
@@ -307,7 +317,7 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
     case "me": body = <MeScreen ctx={ctx} />; break;
     case "points": body = <PointsLoad key={subject} ctx={ctx} />; break;
     case "familyAdd": body = <FamilyAdd ctx={ctx} />; break;
-    case "appts": body = <ApptsScreen ctx={ctx} />; break;
+    case "appts": body = <ApptsScreen ctx={ctx} bookFor={screen.book} />; break;
     case "labs": body = <HistoryScreen key={subject + "lab"} ctx={ctx} initialKind="lab" />; break;
   }
   const navTab = home.isNew ? null : TAB_OF[screen.n];
@@ -521,7 +531,7 @@ function MedsCard({ ctx, slots, taken, total, onSlots }: { ctx: Ctx; slots: Slot
 function StatCard({ kind, v, onClick }: { kind: "bp" | "sugar"; v: Vital | null | undefined; onClick: () => void }) {
   const bp = kind === "bp";
   return (
-    <button type="button" className={s.stat} onClick={onClick} style={{ border: 0, textAlign: "left", cursor: "pointer", fontFamily: "inherit", fontSize: 17 }}>
+    <button type="button" className={`${s.stat} ${bp ? s.statBp : s.statSug}`} onClick={onClick} style={{ border: 0, textAlign: "left", cursor: "pointer", fontFamily: "inherit", fontSize: 17 }}>
       <div className={s.lab}><Tile n={bp ? "heart" : "drop"} tone={bp ? "bp" : "sugar"} size={28} icon={16} />{bp ? "ความดัน" : "น้ำตาล"}</div>
       {v ? (
         <>
@@ -553,6 +563,8 @@ function HomeScreen({ ctx }: { ctx: Ctx }) {
   useEffect(() => { setSlots(h.slots ?? []); }, [h.slots]);
   const taken = slots.reduce((n, x) => n + x.items.filter((i) => i.taken).length, 0);
   const total = slots.reduce((n, x) => n + x.items.length, 0);
+  const { busy, dose } = useDoses(ctx, (m) => setSlots(m.slots));
+  const [allBusy, setAllBusy] = useState(false);
   const p = h.active!;
   const fresh = !h.hasMeds && !h.bp && !h.sugar;
   const multi = h.people.length > 1;
@@ -582,10 +594,38 @@ function HomeScreen({ ctx }: { ctx: Ctx }) {
   const mini = (id: "lab" | "appt") => id === "lab"
     ? <MiniCard key="lab" n="flask" tone="lab" title="ผลแล็บ" line1={thShortDate(h.lab!.date, today)} line2={h.lab!.watch ? <Level level={h.lab!.watchLevel ?? "high"} label={`ต้องดู ${h.lab!.watch}`} /> : h.lab!.isNew ? <NewPill t="ผลใหม่" /> : <span className={s.muted}>ผลตรวจเลือด</span>} onClick={() => ctx.push({ n: "lab", id: h.lab!.id })} />
     : <MiniCard key="appt" n="cal" tone="clinic" title="นัดครั้งต่อไป" line1={`${WD[weekdayOf(h.appt!.date)]} ${thShortDate(h.appt!.date, today)}`} line2={<span className={s.muted}>{h.appt!.time.split("–")[0]} {h.appt!.purpose}</span>} onClick={() => ctx.push({ n: "appts" })} />;
+  const layout: HomeLayout = h.prefs.layout ?? "classic";
+  const look = {
+    slots, taken, total, busy, dose, openMeds: () => ctx.push({ n: "meds" }), addMed: () => ctx.push({ n: "medAdd" }),
+    takeAll: async (items: { medId: string; time: string }[]) => {
+      setAllBusy(true);
+      try {
+        await Promise.all(items.map((x) => ctx.api("dose", { medId: x.medId, slot: x.time, taken: true })));
+        setSlots((await ctx.api<MedsData>("meds", { subject: ctx.subject })).slots);
+      } catch (e) { ctx.fail(e); }
+      setAllBusy(false);
+    },
+  };
+  const refill = h.refill ? <RefillLine key="refill" r={h.refill} onBook={() => ctx.push({ n: "appts", book: "รับยาต่อเนื่อง" })} /> : null;
+  const medsBlock = layout === "pack" ? <PackMeds key="meds" m={{ ...look, busy: busy ?? (allBusy ? "all" : null) }} /> : layout === "big" ? <BigMeds key="meds" m={{ ...look, busy: busy ?? (allBusy ? "all" : null) }} />
+    : <MedsCard key="meds" ctx={ctx} slots={slots} taken={taken} total={total} onSlots={(m) => setSlots(m.slots)} />;
+  const daysTo = (d: string) => Math.round((Date.parse(d) - Date.parse(today)) / 86400_000);
+  const inDays = (d: string) => { const n = daysTo(d); return n <= 0 ? "วันนี้" : `${n} วัน`; };
   const blocks: ReactNode[] = [];
-  for (let i = 0; i < cards.length; i++) {
+  if (refill && !cards.some((c) => c.id === "meds")) blocks.push(refill);
+  if (layout === "big") for (const c of cards) {
+    const vital = (kind: "bp" | "sugar", v: Vital | null | undefined) => <BigRow key={kind} tone={kind} title={kind === "bp" ? "ความดัน" : "น้ำตาล"} onClick={() => ctx.push({ n: "vitals", kind })}
+      sub={v ? <Level level={v.level} label={v.label} time={clockOf(v.at)} /> : "กดเพื่อบันทึก"} value={v ? (kind === "bp" ? `${v.sys}/${v.dia}` : v.glucose) : "–"} />;
+    if (c.id === "meds") blocks.push(medsBlock, refill);
+    else if (c.id === "bp" || c.id === "sugar") blocks.push(vital(c.id, c.id === "bp" ? h.bp : h.sugar));
+    else if (c.id === "appt") blocks.push(<BigRow key="appt" tone="appt" title="นัดครั้งต่อไป" sub={<>{WD[weekdayOf(h.appt!.date)]} {thShortDate(h.appt!.date, today)} {h.appt!.time.split("–")[0]}<br />{h.appt!.purpose}</>} value={inDays(h.appt!.date)} onClick={() => ctx.push({ n: "appts" })} />);
+    else if (c.id === "lab") blocks.push(<BigRow key="lab" title="ผลแล็บ" sub={thShortDate(h.lab!.date, today)} value={h.lab!.watch ? <Level level={h.lab!.watchLevel ?? "high"} label={`ต้องดู ${h.lab!.watch}`} /> : h.lab!.isNew ? "ใหม่" : "ดูผล"} onClick={() => ctx.push({ n: "lab", id: h.lab!.id })} />);
+    else if (c.id === "vaccine") blocks.push(<BigRow key="vaccine" title={<>{"วัคซีน\u200b"}{h.vaccine!.name} เข็ม {h.vaccine!.doseNo}</>} sub={<>{WD[weekdayOf(h.vaccine!.due)]} {thShortDate(h.vaccine!.due, today)}</>} value={inDays(h.vaccine!.due)} onClick={() => ctx.push({ n: "vaccines" })} />);
+    else if (c.id === "labtrend") for (const x of h.trends!) blocks.push(<BigRow key={x.name + x.unit} title={x.name} sub={x.unit} value={<span style={{ color: x.level === "ok" ? "inherit" : LEVEL_COLOR[x.level] }}>{x.text}</span>} onClick={() => ctx.push({ n: "trend", name: x.name, unit: x.unit })} />);
+  }
+  else for (let i = 0; i < cards.length; i++) {
     const c = cards[i];
-    if (c.id === "meds") blocks.push(<MedsCard key="meds" ctx={ctx} slots={slots} taken={taken} total={total} onSlots={(m) => setSlots(m.slots)} />);
+    if (c.id === "meds") blocks.push(medsBlock, refill);
     else if (c.id === "vaccine" && h.vaccine) {
       const days = Math.round((Date.parse(h.vaccine.due) - Date.parse(today)) / 86400_000);
       blocks.push(
@@ -637,6 +677,16 @@ function HomeScreen({ ctx }: { ctx: Ctx }) {
       {blocks}
       <div style={{ height: 12 }} />
     </>
+  );
+}
+
+/** ยาใกล้หมด: บรรทัดเดียวใต้ยา ขึ้นเฉพาะตอนใกล้หมดและยังไม่มีนัด */
+function RefillLine({ r, onBook }: { r: NonNullable<Home["refill"]>; onBook: () => void }) {
+  return (
+    <section className={s.refill} aria-label="ยาใกล้หมด">
+      <span><b>{r.daysLeft >= 0 ? "ยาใกล้หมด" : "ยาหมดแล้ว"} <em>{refillText(r.daysLeft)}</em></b><small>{r.names.length > 1 ? `${r.names[0]} และอีก ${r.names.length - 1} รายการ` : r.names[0]}</small></span>
+      <button type="button" className={s.smallBtn} onClick={onBook}>นัดรับยา</button>
+    </section>
   );
 }
 
@@ -742,6 +792,7 @@ function MedsScreen({ ctx }: { ctx: Ctx }) {
       <Top title="ยาของฉัน" right={<button type="button" className={s.pill} onClick={() => ctx.push({ n: "medAdd" })}><Icon n="plus" size={18} color="var(--lk)" w={2.4} />เพิ่มยา</button>} />
       {!d ? <Loading err={err} /> : (
         <>
+          {d.remindOn === false && d.meds.some((m) => m.remind) ? <div className={`${s.sm} ${s.muted}`} style={{ padding: "0 20px 8px" }}>คลินิกยังไม่เปิดส่งเตือนทาง LINE เปิดสวิตช์ไว้ได้ จะเริ่มส่งเมื่อคลินิกเปิด</div> : null}
           {total ? (
             <Card first>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><CHead n="pill" tone="med" title="วันนี้" /><span className={`${s.sm} ${s.muted}`} style={{ whiteSpace: "nowrap" }}>กินแล้ว {taken} จาก {total}</span></div>
@@ -909,16 +960,22 @@ function MedAdd({ ctx }: { ctx: Ctx }) {
 // ---------------------------------------------------------------------------
 // ความดัน / น้ำตาล
 // ---------------------------------------------------------------------------
-function weekSeries(week: Vital[], today: string, pick: (v: Vital) => number | null) {
-  const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
-  const last = new Map<string, number>();
-  for (const v of week) { const n = pick(v); if (n != null) last.set(dayOf(v.at), n); }
-  return { labels: days.map((d) => WD[weekdayOf(d)]), values: days.map((d) => last.get(d) ?? null) };
-}
-
 function VitalsScreen({ ctx, kind, setKind }: { ctx: Ctx; kind: "bp" | "sugar"; setKind: (k: "bp" | "sugar") => void }) {
   const today = ctx.home.today!;
-  const [d, setD, err] = useLoad(() => ctx.api<VitalsData>("vitals", { subject: ctx.subject, kind }), [ctx.subject, kind]);
+  const [d, setD, err] = useLoad(() => ctx.api<VitalsData>("vitals", { subject: ctx.subject, kind, range: 7 }), [ctx.subject, kind]);
+  // เปลี่ยนช่วง: กราฟเดิมค้างไว้จนข้อมูลใหม่มา · ช่วงที่เคยโหลดแล้วขึ้นทันที
+  const [loading, setLoading] = useState(false);
+  const kept = useRef(new Map<number, VitalsData>());
+  const want = useRef<VitalRange>(7);
+  const pickRange = async (r: VitalRange) => {
+    if (d) kept.current.set(d.range, d);
+    want.current = r;
+    const hit = kept.current.get(r);
+    if (hit) { setD(hit); return; }
+    setLoading(true);
+    try { const x = await ctx.api<VitalsData>("vitals", { subject: ctx.subject, kind, range: r }); if (want.current === r) setD(x); } catch (e) { ctx.fail(e); }
+    setLoading(false);
+  };
   const [a, setA] = useState(""); const [b, setB] = useState(""); const [c, setC] = useState("");
   const [meal, setMeal] = useState<"before" | "after">("before");
   const [at, setAt] = useState<string | null>(null);
@@ -929,7 +986,8 @@ function VitalsScreen({ ctx, kind, setKind }: { ctx: Ctx; kind: "bp" | "sugar"; 
     setFe(null); setBusy(true);
     try {
       const body = bp ? { kind, sys: Number(a), dia: Number(b), pulse: c ? Number(c) : null } : { kind, glucose: Number(a), meal };
-      setD(await ctx.api<VitalsData>("addVital", { subject: ctx.subject, ...body, at: at ? fromLocalInput(at) : undefined }));
+      setD(await ctx.api<VitalsData>("addVital", { subject: ctx.subject, ...body, range: d?.range ?? 7, at: at ? fromLocalInput(at) : undefined }));
+      kept.current.clear();
       setA(""); setB(""); setC(""); setAt(null);
       ctx.flash("บันทึกแล้ว");
     } catch (e) { setFe(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ"); }
@@ -949,32 +1007,6 @@ function VitalsScreen({ ctx, kind, setKind }: { ctx: Ctx; kind: "bp" | "sugar"; 
       {at ? null : <button type="button" className={s.link} onClick={() => setAt(toLocalInput(new Date().toISOString()))}>เปลี่ยนเวลา</button>}
     </div>
   );
-  let chart: ReactNode = null;
-  if (d) {
-    if (bp) {
-      const sy = weekSeries(d.week, today, (v) => v.sys), di = weekSeries(d.week, today, (v) => v.dia);
-      const vals = [...sy.values, ...di.values].filter((x): x is number => x != null);
-      chart = (
-        <Card style={{ paddingBottom: 8 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><span style={{ fontWeight: 600 }}>7 วันล่าสุด</span><span className={s.legend}><span><i style={{ background: "var(--bp)" }} />ตัวบน</span><span><i style={{ background: "var(--dia)" }} />ตัวล่าง</span></span></div>
-          {vals.length ? <Chart labels={sy.labels} series={[{ values: sy.values, color: "var(--bp)", name: "ตัวบน" }, { values: di.values, color: "var(--dia)", name: "ตัวล่าง" }]} lines={[{ v: d.thresholds.bpHome.highSys, color: "var(--bp)" }, { v: d.thresholds.bpHome.highDia, color: "var(--dia)" }]} min={Math.min(60, ...vals) - 5} max={Math.max(160, ...vals) + 5} />
-            : <div className={`${s.sm} ${s.muted}`} style={{ padding: "16px 0" }}>ยังไม่มีค่าใน 7 วันนี้</div>}
-        </Card>
-      );
-    } else {
-      const be = weekSeries(d.week.filter((v) => v.meal !== "after"), today, (v) => v.glucose), af = weekSeries(d.week.filter((v) => v.meal === "after"), today, (v) => v.glucose);
-      const vals = [...be.values, ...af.values].filter((x): x is number => x != null);
-      const t = d.thresholds.sugar;
-      chart = (
-        <Card style={{ paddingBottom: 12 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><span style={{ fontWeight: 600 }}>7 วันล่าสุด</span><span className={s.legend}><span><i style={{ background: "var(--sug)" }} />ก่อนอาหาร</span><span><i style={{ background: "var(--med)" }} />หลังอาหาร</span></span></div>
-          {vals.length ? <Chart labels={be.labels} series={[{ values: be.values, color: "var(--sug)", name: "ก่อน" }, { values: af.values, color: "var(--med)", name: "หลัง" }]} lines={[{ v: t.afterMax, color: "var(--med)" }, { v: t.beforeMax, color: "var(--sug)" }]} band={[t.low, t.beforeMax]} min={Math.min(60, ...vals) - 5} max={Math.max(220, ...vals) + 5} />
-            : <div className={`${s.sm} ${s.muted}`} style={{ padding: "16px 0" }}>ยังไม่มีค่าใน 7 วันนี้</div>}
-          <div className={`${s.xs} ${s.muted}`}>เป้าหมาย ก่อนอาหาร {t.low}–{t.beforeMax} หลังอาหารไม่เกิน {t.afterMax}</div>
-        </Card>
-      );
-    }
-  }
   return (
     <>
       <Top title="ค่าสุขภาพ" />
@@ -998,7 +1030,7 @@ function VitalsScreen({ ctx, kind, setKind }: { ctx: Ctx; kind: "bp" | "sugar"; 
       </Card>
       {!d ? <Loading err={err} /> : (
         <>
-          {chart}
+          <VitalChart d={d} busy={loading} onRange={pickRange} />
           {d.recent.length ? (
             <Card flat>
               <div className={s.rows}>
@@ -1370,9 +1402,10 @@ function MeScreen({ ctx }: { ctx: Ctx }) {
       <div className={`${s.label} ${s.labelTight}`}>การตั้งค่า</div>
       <Card flat mt8>
         <div className={s.rows}>
-          <div className={s.setrow}><span><b>เตือนกินยาทาง LINE</b><span className={`${s.sm} ${s.muted}`}>ตามเวลาของยาแต่ละตัว</span></span><Switch on={h.prefs.reminders} label="เตือนกินยาทาง LINE" onChange={(v) => ctx.savePrefs({ reminders: v })} /></div>
+          <div className={s.setrow}><span><b>เตือนกินยาทาง LINE</b><span className={`${s.sm} ${s.muted}`}>{h.remindOn === false ? "คลินิกยังไม่เปิดส่ง" : "ตามเวลาของยาแต่ละตัว"}</span></span><Switch on={h.prefs.reminders} label="เตือนกินยาทาง LINE" onChange={(v) => ctx.savePrefs({ reminders: v })} /></div>
           <div className={s.setrow}><span><b>ขนาดตัวอักษร</b></span><div style={{ width: 170 }}><Seg items={[{ v: "normal", t: "ปกติ" }, { v: "large", t: "ใหญ่" }]} value={h.prefs.textSize} onChange={(v) => ctx.savePrefs({ textSize: v })} /></div></div>
           <div className={s.setrow}><span><b>ภาษา</b></span><div style={{ width: 170 }}><Seg items={[{ v: "th", t: "ไทย" }, { v: "en", t: "English" }]} value={ctx.lang} onChange={(v) => ctx.setLang(v as HealthLang)} /></div></div>
+          <div style={{ padding: "10px 0 12px" }}><b style={{ display: "block", fontWeight: 600, marginBottom: 8 }}>รูปแบบหน้าแรก</b><LookPicker value={h.prefs.layout ?? "classic"} onChange={(v) => ctx.savePrefs({ layout: v })} /></div>
           <button type="button" className={s.rowlink} style={{ minHeight: 56 }} onClick={() => ctx.push({ n: "homeEdit" })}><span className={s.grow}><b>ปรับแต่งหน้าแรก</b><small>เลือกและเรียงการ์ดในหน้าวันนี้</small></span><Icon n="chev" color="var(--q)" /></button>
           <div style={{ padding: "10px 0 12px" }}><b style={{ display: "block", fontWeight: 600, marginBottom: 8 }}>โหมดหน้าจอ</b><Seg items={[{ v: "system", t: "ตามเครื่อง" }, { v: "light", t: "สว่าง" }, { v: "dark", t: "มืด" }]} value={h.prefs.theme} onChange={(v) => ctx.savePrefs({ theme: v })} /></div>
         </div>
@@ -1430,11 +1463,11 @@ function StatusChip({ st, label }: { st: ApptView["status"]; label?: string }) {
   return <span style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 28, padding: "0 10px", borderRadius: 14, background: bg, color: col, fontSize: 14, fontWeight: 600, whiteSpace: "nowrap" }}><span style={{ width: 7, height: 7, borderRadius: 4, background: col }} />{t}</span>;
 }
 
-function ApptsScreen({ ctx }: { ctx: Ctx }) {
+function ApptsScreen({ ctx, bookFor }: { ctx: Ctx; bookFor?: string }) {
   const [d, setD, err] = useLoad(() => ctx.api<ApptData>("appts"), []);
   const [busy, setBusy] = useState<string | null>(null);
   const [res, setRes] = useState<ApptView | null>(null);
-  const [book, setBook] = useState(false);
+  const [book, setBook] = useState(!!bookFor);
   const cancelReq = async (r: BookReq) => {
     setBusy(r.id);
     try { setD(await ctx.api<ApptData>("bookCancel", { id: r.id })); ctx.flash("ยกเลิกคำขอนัดแล้ว"); } catch (e) { ctx.fail(e); }
@@ -1505,17 +1538,22 @@ function ApptsScreen({ ctx }: { ctx: Ctx }) {
         </>
       )}
       {res ? <RescheduleSheet ctx={ctx} appt={res} today={today} onClose={() => setRes(null)} onDone={(nd) => { setD(nd); setRes(null); }} /> : null}
-      {book ? <BookSheet ctx={ctx} today={today} onClose={() => setBook(false)} onDone={(nd) => { setD(nd); setBook(false); }} /> : null}
+      {book ? <BookSheet ctx={ctx} today={today} about={bookFor} onClose={() => setBook(false)} onDone={(nd) => { setD(nd); setBook(false); }} /> : null}
     </>
   );
 }
 
 /** นัดใหม่: นัดให้ใคร · เรื่อง · วัน · เวลา → คำขอให้คลินิกยืนยัน (ส่งซ้ำ = แก้คำขอเดิมของคนนั้น) */
-function BookSheet({ ctx, today, onClose, onDone }: { ctx: Ctx; today: string; onClose: () => void; onDone: (d: ApptData) => void }) {
+function BookSheet({ ctx, today, about, onClose, onDone }: { ctx: Ctx; today: string; about?: string; onClose: () => void; onDone: (d: ApptData) => void }) {
   const [opt, , err] = useLoad(() => ctx.api<BookOptions>("bookOptions"), []);
   const [who, setWho] = useState<string | null>(ctx.subject ?? null);
-  const [purpose, setPurpose] = useState<string | null>(null);
-  const [other, setOther] = useState("");
+  const [purpose, setPurpose] = useState<string | null>(about ? "other" : null);
+  const [other, setOther] = useState(about ?? "");
+  // มาจาก "นัดรับยา": คลินิกมีเรื่องนัดรับยาอยู่แล้ว เลือกอันนั้นให้ · ไม่มีจึงใช้ อื่นๆ
+  useEffect(() => {
+    const hit = about ? opt?.purposes.find((x) => /รับยา/.test(x.name)) : null;
+    if (hit) { setPurpose(hit.id); setOther(""); }
+  }, [opt, about]);
   const [day, setDay] = useState<string | null>(null);
   const [slot, setSlot] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1681,7 +1719,9 @@ function TrendChart({ points, refText, today }: { points: TrendData["points"]; r
   let lo = Math.min(...vals, ...(band.lo != null ? [band.lo] : [])), hi = Math.max(...vals, ...(band.hi != null ? [band.hi] : []));
   const padv = (hi - lo || Math.abs(hi) * 0.1 || 1) * 0.15;
   lo -= padv; hi += padv * 1.4;
-  const X = (i: number) => (points.length === 1 ? (x0 + x1) / 2 : x0 + (i * (x1 - x0)) / (points.length - 1));
+  // ระยะห่างตามวันที่ตรวจจริง แต่ไม่ชิดจนตัวเลขทับกัน
+  const xs = spreadX(points.map((p) => Date.parse(p.date)), x0 + 14, x1 - 14, 36);
+  const X = (i: number) => xs[i];
   const Y = (v: number) => y1 - ((v - lo) / (hi - lo)) * (y1 - y0);
   const fmt = (v: number) => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10));
   const bTop = band.hi != null ? Math.max(y0, Y(band.hi)) : y0, bBot = band.lo != null ? Math.min(y1, Y(band.lo)) : y1;
@@ -1700,7 +1740,7 @@ function TrendChart({ points, refText, today }: { points: TrendData["points"]; r
           <g key={p.date + i}>
             <circle cx={X(i)} cy={Y(p.value)} r={end ? 6 : 4} fill={end ? col : "var(--c)"} stroke={col} strokeWidth={2} />
             <text x={X(i)} y={Y(p.value) - 11} textAnchor="middle" fontSize={12} fontWeight={600} fill={end ? "var(--n)" : "var(--m)"}>{p.text}</text>
-            <text x={X(i)} y={H - 10} textAnchor={end && points.length > 1 ? "end" : "middle"} fontSize={11} fill="var(--q)">{thShortDate(p.date, today)}</text>
+            <text x={end && points.length > 1 ? x1 + 8 : X(i)} y={H - 10} textAnchor={end && points.length > 1 ? "end" : "middle"} fontSize={11} fill="var(--q)">{thShortDate(p.date, today)}</text>
           </g>
         );
       })}

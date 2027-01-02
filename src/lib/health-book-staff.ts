@@ -27,6 +27,8 @@ import {
  * - กล่องในแผงข้อมูลลูกค้า: สรุปที่ต้องใช้ระหว่างแชท
  * บันทึกยาไม่ส่งข้อความ LINE (ไม่ใช้โควตา) · คนไข้เห็นในสมุดทันทีที่เปิด
  */
+import { REMINDER_KEY, remindersEnabled, reminderStats } from "./med-reminders";
+import { refillPending, refillRows, type RefillRow } from "./refill-store";
 export class HbStaffError extends Error {
   status: number;
   constructor(message: string, status = 400) { super(message); this.status = status; }
@@ -80,8 +82,8 @@ export async function personPlansOf(subjects: string[], icodes: string[], today:
 const withPerson = (presets: Record<string, Plan>, mine: Record<string, PersonPlan> | undefined): Record<string, Plan> => ({ ...presets, ...(mine ?? {}) });
 
 export async function hbSettings() {
-  const [t, codes, course, labelClinic, stale] = await Promise.all([thresholds(), vaccineCodes(), completeCourse(), loadLabelClinic(), staleDays()]);
-  return { thresholds: t, vaccineCodes: codes, completeCourse: course, labelClinic, staleDays: stale };
+  const [t, codes, course, labelClinic, stale, remindersOn, reminderInfo] = await Promise.all([thresholds(), vaccineCodes(), completeCourse(), loadLabelClinic(), staleDays(), remindersEnabled(), reminderStats().catch(() => null)]);
+  return { thresholds: t, vaccineCodes: codes, completeCourse: course, labelClinic, staleDays: stale, remindersOn, reminderInfo };
 }
 /** ปิดคำขอของคนไข้โดยไม่ต้องแก้ยา (เช่น โทรคุยแล้ว) */
 export async function closeAsk(staffId: string, rawHn: unknown, id: unknown) {
@@ -101,6 +103,7 @@ export async function saveHbSettings(b: Record<string, unknown>) {
   }
   if (b.vaccineCodes !== undefined) rows.push({ key: "health_book_vaccine_codes", value: normalizeVaccineCodes(b.vaccineCodes) });
   if (b.completeCourse !== undefined) rows.push({ key: "health_book_complete_course", value: normalizeCourseList(b.completeCourse) });
+  if (typeof b.remindersOn === "boolean") rows.push({ key: REMINDER_KEY, value: { enabled: b.remindersOn } });
   if (b.staleDays !== undefined) {
     const n = Math.round(Number(b.staleDays));
     if (!Number.isFinite(n) || n < 1 || n > 365) throw new HbStaffError("จำนวนวันต้องอยู่ระหว่าง 1–365");
@@ -412,20 +415,21 @@ const pageOfSize = <T,>(rows: T[], page: number, size = HB_PAGE_SIZE) => {
   return { rows: rows.slice((p - 1) * size, p * size), total: rows.length, page: p, pageSize: size };
 };
 
-export interface HbSummary { waitMeds: number; waitVax: number; users: number; rxQuiet: boolean }
+export interface HbSummary { waitMeds: number; waitVax: number; users: number; refill: number; rxQuiet: boolean }
 /** การ์ดบนหน้า: งานที่ยังรอบันทึกในช่วง HB_WAIT_DAYS วัน · คนที่ใช้สมุด */
-async function summary(today: string, codes: VaccineCode[], medRows?: WaitRow[], vaxRows?: VaxWaitRow[]): Promise<HbSummary> {
+async function summary(today: string, codes: VaccineCode[], medRows?: WaitRow[], vaxRows?: VaxWaitRow[], refill?: RefillRow[]): Promise<HbSummary> {
   const from = addDays(today, -(HB_WAIT_DAYS - 1));
   const base = medRows && vaxRows ? undefined : rangeData(from, today, codes);
-  const [rows, vax, users, rxQuiet] = await Promise.all([
+  const [rows, vax, users, rxQuiet, refills] = await Promise.all([
     medRows ? Promise.resolve(medRows) : visitsOnDay(from, codes, today, true, today, base),
     vaxRows ? Promise.resolve(vaxRows) : vaxVisitsOnDay(from, codes, today, base),
     bookUserIds(),
     rxQuietToday(),
+    refill ?? completeCourse().then((c) => refillRows(c)).catch((): RefillRow[] => []),
   ]);
   // เตือนเฉพาะวันที่มีคนไข้ได้ยาแล้ว (เช้าก่อนมีคนไข้ไม่เตือน)
   const hadDrugsToday = rows.some((r) => r.date === today && r.drugs.length > 0);
-  return { waitMeds: rows.filter(medPending).length, waitVax: vax.filter((r) => !r.review).length, users: users.size, rxQuiet: rxQuiet && hadDrugsToday };
+  return { waitMeds: rows.filter(medPending).length, waitVax: vax.filter((r) => !r.review).length, users: users.size, refill: refills.filter(refillPending).length, rxQuiet: rxQuiet && hadDrugsToday };
 }
 
 /** badge ที่เมนู: visit วันนี้ที่รอบันทึกยา */
@@ -493,6 +497,17 @@ export async function listBook(o: { tab: HbStaffTab; date?: string | null; q?: s
     const rows = list.filter((r) => matchQ(q, r.name, r.hn, ...("drugs" in r ? r.drugs : r.vaccines)))
       .sort((a, b) => (dir === "asc" ? 1 : -1) * cmp[sort](a, b) || when(b).localeCompare(when(a)));
     return { tab: o.tab, sort, dir, from, date: day, summary: sum, fetchedAt, ...pageOf(rows, page) };
+  }
+  // ยาใกล้หมด: คนที่ยังต้องติดต่อขึ้นก่อน (ไม่มีนัดและยังไม่กดว่าติดต่อแล้ว) แล้วเรียงตามวันหมด
+  if (o.tab === "refill") {
+    const list = await refillRows(await completeCourse(), now);
+    const names = await patientNames(list.map((r) => r.hn));
+    const sort = parseHbSort(o.sort, "refill");
+    const dir = o.dir === "asc" || o.dir === "desc" ? o.dir : HB_SORT_DEFAULT_DIR[sort];
+    const line = new Set((await lineLinks(list.map((r) => r.hn))).map((l) => l.hn));
+    const rows = list.map((r) => ({ ...r, name: names.get(r.hn) ?? `HN ${shortHn(r.hn)}`, line: line.has(r.hn) })).filter((r) => matchQ(q, r.name, r.hn, ...r.drugs))
+      .sort((a, b) => Number(!refillPending(a)) - Number(!refillPending(b)) || (dir === "asc" ? 1 : -1) * (sort === "name" ? sortName(a.name).localeCompare(sortName(b.name), "th") : a.endDate.localeCompare(b.endDate)) || a.hn.localeCompare(b.hn));
+    return { tab: o.tab, sort, dir, summary: await summary(today, codes, undefined, undefined, list), ...pageOf(rows, page) };
   }
   if (o.tab === "users") return { tab: o.tab, ...(await bookUsers(q, page, size, o.sort, o.dir, o.nolink === true)), summary: await summary(today, codes) };
   // คนไข้ทั้งหมด: HN ที่ผูกกับแชท LINE · เรียงตามหัวคอลัมน์ (ค่าเริ่มต้น: ใช้สมุดล่าสุดก่อน)
@@ -709,6 +724,13 @@ const viewVital = (v: VitalDb, t: Thresholds): BookVital => {
   const level = v.kind === "bp" ? bpLevel(v.sys ?? 0, v.dia ?? 0, v.source, t) : sugarLevel(v.glucose ?? 0, v.meal, t);
   return { id: v.id, kind: v.kind, sys: v.sys, dia: v.dia, glucose: v.glucose, meal: v.meal, at: v.measured_at, source: v.source, level, label: levelLabel(v.kind, level) };
 };
+/** ค่าย้อนหลัง 90 วันของกราฟ (โหลดเมื่อกดเลือก 90 วันเท่านั้น) */
+export async function bookVitals90(rawHn: unknown, now = Date.now()): Promise<BookVital[]> {
+  const hn = hnOrThrow(rawHn);
+  const [t, { data }] = await Promise.all([thresholds(), db().from("hb_vitals").select("id, kind, sys, dia, glucose, meal, measured_at, source").eq("subject", subjectOfHn(hn))
+    .gte("measured_at", `${addDays(bangkokToday(now), -89)}T00:00:00+07:00`).order("measured_at", { ascending: false }).limit(1000)]);
+  return ((data ?? []) as VitalDb[]).map((v) => viewVital(v, t));
+}
 export interface BookVaccine { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic" | "self"; fromAppt?: boolean; fullName?: string | null }
 /** ค่าที่คลินิกวัดใน visit เป็นข้อความเดียว เช่น "ความดัน 147/71 · น้ำหนัก 74 กก. · BMI 28.9" */
 export function clinicVitalsText(v: { bps?: number | null; bpd?: number | null; temp?: number | null; bw?: number | null; bmi?: number | null }): string | null {

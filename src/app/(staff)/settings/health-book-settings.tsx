@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../icons";
-import { SetGroup, useAreaAccess, useSaveUnit } from "./settings-save";
+import { SetGroup, SetLine, Switch, useAreaAccess, useSaveUnit } from "./settings-save";
 import { DEFAULT_THRESHOLDS, type Thresholds } from "@/lib/health-book-rules";
 import { DEFAULT_STALE_DAYS, normalizeCourseList, normalizeStaleDays, normalizeVaccineCodes, type VaccineCode } from "@/lib/health-book-staff-rules";
 
@@ -30,6 +30,9 @@ export function HealthBookSettings() {
   const [clinic, setClinic] = useState<LabelClinicForm>(EMPTY_CLINIC);
   // visit เก่ากว่ากี่วันไม่ต้องบันทึกยา
   const [stale, setStale] = useState(DEFAULT_STALE_DAYS);
+  // เตือนกินยาทาง LINE: เปิด/ปิดทั้งคลินิก
+  const [remind, setRemind] = useState(false);
+  const [info, setInfo] = useState<{ accounts: number; monthly: number; sentToday: number; failedToday: number } | null>(null);
   const canEdit = useAreaAccess("hbThresholds") === "edit";
 
   useEffect(() => {
@@ -39,21 +42,25 @@ export function HealthBookSettings() {
       const co = normalizeCourseList(j?.completeCourse).join("\n");
       const cl = clinicForm(j?.labelClinic);
       const sd = normalizeStaleDays(j?.staleDays);
-      setT(th); setCodes(cs); setCourse(co); setClinic(cl); setStale(sd); setBase(JSON.stringify({ t: th, cs, co, cl, sd }));
-    }).catch(() => { setT(DEFAULT_THRESHOLDS); setBase(JSON.stringify({ t: DEFAULT_THRESHOLDS, cs: [], co: "", cl: EMPTY_CLINIC, sd: DEFAULT_STALE_DAYS })); });
+      const rm = j?.remindersOn === true;
+      setInfo(j?.reminderInfo ?? null);
+      setT(th); setCodes(cs); setCourse(co); setClinic(cl); setStale(sd); setRemind(rm); setBase(JSON.stringify({ t: th, cs, co, cl, sd, rm }));
+    }).catch(() => { setT(DEFAULT_THRESHOLDS); setBase(JSON.stringify({ t: DEFAULT_THRESHOLDS, cs: [], co: "", cl: EMPTY_CLINIC, sd: DEFAULT_STALE_DAYS, rm: false })); });
   }, []);
 
-  const cur = useMemo(() => JSON.stringify({ t, cs: codes, co: course, cl: clinic, sd: stale }), [t, codes, course, clinic, stale]);
+  const cur = useMemo(() => JSON.stringify({ t, cs: codes, co: course, cl: clinic, sd: stale, rm: remind }), [t, codes, course, clinic, stale, remind]);
   const dirty = canEdit && base !== null && cur !== base;
   useSaveUnit("health-book", "สมุดสุขภาพ", "healthbook", dirty, async () => {
-    const r = await fetch("/api/health-book/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thresholds: t, vaccineCodes: codes, completeCourse: course.split("\n"), labelClinic: clinic, staleDays: stale }) }).catch(() => null);
+    const r = await fetch("/api/health-book/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thresholds: t, vaccineCodes: codes, completeCourse: course.split("\n"), labelClinic: clinic, staleDays: stale, remindersOn: remind }) }).catch(() => null);
     const j = r ? await r.json().catch(() => null) : null;
     if (!r?.ok) return `สมุดสุขภาพ: ${j?.error ?? "บันทึกไม่สำเร็จ"}`;
     const cs = normalizeVaccineCodes(j?.vaccineCodes);
     const co = normalizeCourseList(j?.completeCourse).join("\n");
     const cl = j?.labelClinic ? clinicForm(j.labelClinic) : clinic;
     const sd = j?.staleDays != null ? normalizeStaleDays(j.staleDays) : stale;
-    setT(j.thresholds); setCodes(cs); setCourse(co); setClinic(cl); setStale(sd); setBase(JSON.stringify({ t: j.thresholds, cs, co, cl, sd }));
+    setT(j.thresholds); setCodes(cs); setCourse(co); setClinic(cl); const rm = typeof j?.remindersOn === "boolean" ? j.remindersOn : remind;
+    setInfo(j?.reminderInfo ?? info);
+    setStale(sd); setRemind(rm); setBase(JSON.stringify({ t: j.thresholds, cs, co, cl, sd, rm }));
     return null;
   });
 
@@ -72,6 +79,11 @@ export function HealthBookSettings() {
 
   return (
     <div className="hb-settings">
+      <SetGroup title="เตือนกินยาทาง LINE" area="hbThresholds" info="ส่งตามเวลายาที่คนไข้เปิดเตือนเอง มื้อละ 1 ข้อความรวมยาทุกตัว · กดใช้ยาไปแล้วไม่ส่ง · โควตา LINE เหลือน้อยกว่า 10% หยุดส่งเอง เก็บไว้ให้นัดหมายและผลแล็บ">
+        <SetLine label="ส่งเตือนกินยา" htmlFor="set-hb-remind" desc={info ? `${remind ? "" : "ถ้าเปิด "}มี ${info.accounts.toLocaleString("th-TH")} บัญชีที่เปิดเตือนไว้ · ใช้ไม่เกินเดือนละประมาณ ${info.monthly.toLocaleString("th-TH")} ข้อความ${info.sentToday || info.failedToday ? ` · วันนี้ส่งแล้ว ${info.sentToday}${info.failedToday ? ` ไม่สำเร็จ ${info.failedToday}` : ""}` : ""}` : undefined}>
+          <Switch id="set-hb-remind" checked={remind} disabled={!canEdit} onChange={setRemind} label={remind ? "เปิด" : "ปิด"} />
+        </SetLine>
+      </SetGroup>
       <SetGroup title="เกณฑ์ความดัน" area="hbThresholds" dirty={dirty} info="ใช้กับสมุดของคนไข้ทาง LINE และหน้าสมุดสุขภาพของเจ้าหน้าที่ · ค่าที่ถึงเกณฑ์ขึ้นสถานะ สูง / สูงมาก ควรพบแพทย์">
         <div className="hb-two">{field("วัดที่บ้าน สูงเมื่อตัวบนถึง", t.bpHome.highSys, bh("highSys"))}{field("หรือตัวล่างถึง", t.bpHome.highDia, bh("highDia"))}</div>
         <div className="hb-two">{field("สูงมาก ควรพบแพทย์ ตัวบนถึง", t.bpHome.veryHighSys, bh("veryHighSys"))}{field("หรือตัวล่างถึง", t.bpHome.veryHighDia, bh("veryHighDia"))}</div>

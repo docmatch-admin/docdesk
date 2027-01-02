@@ -8,10 +8,15 @@
   --vac: #0e8a82; --vacT: #e2f3f1; --pts: #b45309; --ptsT: #fdf0d5; --lab: #4a56c8; --labT: #ecedfa; --dia: #12a19c; --band: #e5f4ea; --labBand: #e5f4ea;
   --ok: #15803d; --wa: #b45309; --da: #b91c1c; --hi: #c2410c; --hiT: #ffedd5; --lo: #1d4ed8; --loT: #dbeafe; --okT: #dcfce7; --vh: #c81e1e; --vhOn: #fff; --sw: #c9ced8; --sh: rgba(15, 27, 61, .10); --ov: rgba(15, 27, 61, .45); --segOn: #fff;
   --happi: #2f5fd0; --well: #e0393e;
+  --pill: #fff; --pillSh: #b4c2e2; --pk: #f6f9ff; --pkCol: #e6edfb; --pkOn: #4060e0; --pkWell: #c9d7f5; --pkWellOn: #e3ecff; --pkDone: #d6e3ff; --pkBp: #4060e0; --pkSug: #a9c6fb; --pkSugT: #14235c;
+  --bBg: #fff; --bBlock: #88b4fa; --bInk: #14235c; --bSoft: #b9d3fd; --bAppt: #14235c; --bBp: #3450c8; --bSug: #dfe9ff;
   min-height: 100dvh; background: var(--bg); color: var(--n);
   font-family: var(--font-plex), "IBM Plex Sans Thai", sans-serif; font-size: 17px; line-height: 1.45;
   color-scheme: light; -webkit-tap-highlight-color: transparent; padding-bottom: calc(80px + env(safe-area-inset-bottom));
 }
+/* หน้าตาที่คนไข้เลือก (วางก่อน .dark ให้โหมดมืดชนะ): แผงยา / ตัวใหญ่ ใช้น้ำเงินของโลโก้ */
+.lookPack { --bg: #d9e5ff; --n: #14235c; --m: #42527f; --q: #6a78a0; --l: #dfe7f8; --a: #14235c; --al: #e3ecff; --lk: #2b45b8; --navOn: #2b45b8; }
+.lookBig { --bg: #eef3ff; --n: #14235c; --m: #42527f; --q: #6a78a0; --a: #14235c; --al: #e3ecff; --lk: #2b45b8; --navOn: #2b45b8; }
 .dark {
   --bg: #0b1020; --c: #151b2e; --n: #e9edf7; --m: #a3acc2; --q: #7c86a0; --l: #262e45; --s: #1e2539; --ib: #3a4560;
   --a: #4f6bef; --at: #fff; --al: #1d2750; --lk: #9aaeff; --navOn: #9aaeff;
@@ -19,6 +24,8 @@
   --vac: #40d0c3; --vacT: #103431; --pts: #fbbf24; --ptsT: #3a2a0b; --lab: #9da6ff; --labT: #222750; --dia: #4fd6cf; --band: #123020; --labBand: #1f5a35;
   --ok: #4ade80; --wa: #fbbf24; --da: #f87171; --hi: #fb923c; --hiT: #43230f; --lo: #60a5fa; --loT: #15274a; --okT: #12301f; --vh: #dc2626; --vhOn: #fff; --sw: #3a4560; --sh: rgba(0, 0, 0, .5); --ov: rgba(0, 0, 0, .6); --segOn: #2e3958;
   --happi: #93a6ff; --well: #ff8a8a;
+  --pill: #e9edf7; --pillSh: #8d9ac0; --pk: #151b2e; --pkCol: #1e2539; --pkOn: #3450c8; --pkWell: #2b3552; --pkWellOn: #4b66dc; --pkDone: #1d2750; --pkBp: #3450c8; --pkSug: #26345f; --pkSugT: #e9edf7;
+  --bBg: #0b1020; --bBlock: #1d2f66; --bInk: #e9edf7; --bSoft: #2b418a; --bAppt: #26345f; --bBp: #3450c8; --bSug: #1a2340;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -29,6 +36,8 @@
     --vac: #40d0c3; --vacT: #103431; --pts: #fbbf24; --ptsT: #3a2a0b; --lab: #9da6ff; --labT: #222750; --dia: #4fd6cf; --band: #123020; --labBand: #1f5a35;
     --ok: #4ade80; --wa: #fbbf24; --da: #f87171; --hi: #fb923c; --hiT: #43230f; --lo: #60a5fa; --loT: #15274a; --okT: #12301f; --vh: #dc2626; --vhOn: #fff; --sw: #3a4560; --sh: rgba(0, 0, 0, .5); --ov: rgba(0, 0, 0, .6); --segOn: #2e3958;
     --happi: #93a6ff; --well: #ff8a8a;
+  --pill: #e9edf7; --pillSh: #8d9ac0; --pk: #151b2e; --pkCol: #1e2539; --pkOn: #3450c8; --pkWell: #2b3552; --pkWellOn: #4b66dc; --pkDone: #1d2750; --pkBp: #3450c8; --pkSug: #26345f; --pkSugT: #e9edf7;
+  --bBg: #0b1020; --bBlock: #1d2f66; --bInk: #e9edf7; --bSoft: #2b418a; --bAppt: #26345f; --bBp: #3450c8; --bSug: #1a2340;
     color-scheme: dark;
   }
 }
@@ -254,3 +263,85 @@
 .ptsChip { position: relative; height: 36px; padding: 0 12px 0 10px; border-radius: 18px; border: 0; background: var(--ptsT); color: var(--n); display: flex; align-items: center; gap: 5px; font-family: inherit; font-size: 16px; cursor: pointer; }
 .ptsChip b { font-weight: 700; font-variant-numeric: tabular-nums; }
 .ptsChip i { position: absolute; top: 2px; right: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--hi); box-shadow: 0 0 0 2px var(--bg); }
+
+/* กราฟค่าสุขภาพ */
+.vsum { display: flex; align-items: flex-end; gap: 20px; margin: 14px 0 6px; }
+.vsum > div > span { display: block; font-size: 15px; color: var(--m); }
+.vsum b { font-size: 30px; font-weight: 600; line-height: 1.15; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+.vcount { margin-left: auto; font-size: 15px; color: var(--m); padding-bottom: 3px; white-space: nowrap; }
+.vpick { display: flex; align-items: center; gap: 4px; margin: 12px -8px 0; padding: 10px 0; border-radius: 14px; background: var(--s); min-height: 132px; }
+.vpick > div { flex: 1; min-width: 0; }
+.vpick .iconBtn:disabled { opacity: .25; }
+.vpickTop { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.vpickTop > b { font-size: 26px; font-weight: 600; line-height: 1.2; }
+
+/* ยาใกล้หมด */
+.refill { margin: 12px 16px 0; padding: 12px 16px; border-radius: 18px; corner-shape: squircle; background: var(--hiT); color: var(--n); display: flex; align-items: center; gap: 12px; }
+.refill > span { flex: 1; min-width: 0; }
+.refill b { display: block; font-weight: 600; }
+.refill em { font-style: normal; color: var(--hi); white-space: nowrap; }
+.refill small { display: block; font-size: 15px; color: var(--m); }
+
+/* เลือกรูปแบบหน้าแรก */
+.looks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.looks button { border: 2px solid var(--l); border-radius: 14px; padding: 6px 6px 8px; background: var(--c); color: var(--n); font-size: 15px; font-weight: 500; cursor: pointer; }
+.looks svg { display: block; border-radius: 9px; background: var(--s); }
+.looks span { display: block; margin-top: 6px; }
+.looks .lookOn { border-color: var(--lk); font-weight: 600; }
+
+/* แผงยา */
+.pack { margin: 12px 16px 0; padding: 10px; border-radius: 30px; corner-shape: squircle; background: var(--pk); }
+.packHead { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; border: 0; background: none; color: var(--n); padding: 6px 8px 12px; cursor: pointer; text-align: left; }
+.packHead b { font-size: 20px; font-weight: 600; }
+.packHead span { font-size: 15px; color: var(--m); white-space: nowrap; }
+.packGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.packCol { border-radius: 22px; background: var(--pkCol); padding: 8px 0 10px; display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 140px; }
+.packCol > button:first-child { width: 100%; min-height: 48px; border: 0; background: none; padding: 0; color: var(--n); cursor: pointer; }
+.packCol > button:first-child b { display: block; font-size: 15px; font-weight: 600; white-space: nowrap; }
+.packCol > button:first-child span { font-size: 15px; }
+.packOn { background: var(--pkOn); }
+.packOn > button:first-child { color: #fff; }
+.cell { border: 0; border-radius: 50%; padding: 0; background: var(--pkWell); display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none; box-shadow: inset 0 -4px 0 rgba(20, 35, 92, .12); }
+.packOn .cell { background: var(--pkWellOn); }
+.cell.cellDone, .packOn .cell.cellDone { background: var(--pkDone); box-shadow: inset 0 3px 5px rgba(20, 35, 92, .18); }
+.packList { padding: 10px 6px; }
+.packList > div { display: flex; align-items: center; gap: 12px; padding: 7px 0; }
+.packList > div > svg { flex: none; }
+.packList span { flex: 1; min-width: 0; }
+.packList b { display: block; font-size: 17px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.packList small { font-size: 15px; color: var(--m); }
+.packList em { font-style: normal; font-size: 15px; font-weight: 600; color: var(--lk); white-space: nowrap; }
+.pack .btn { border-radius: 20px; height: 54px; }
+.pack .btn:disabled { opacity: 1; background: var(--pkDone); color: var(--lk); }
+.lookPack .statBp { background: var(--pkBp); color: #fff; }
+.lookPack .statBp .lab, .lookPack .statBp .val span, .lookPack .statBp .lvTime, .lookPack .statBp .statEmpty { color: #fff; }
+.lookPack .statSug { background: var(--pkSug); color: var(--pkSugT); }
+.lookPack .statSug .lab, .lookPack .statSug .val span, .lookPack .statSug .lvTime, .lookPack .statSug .statEmpty { color: var(--pkSugT); }
+
+/* ตัวใหญ่ */
+.bigMeds { margin-top: 10px; padding: 16px 20px 20px; background: var(--bBlock); color: var(--bInk); }
+.bigMeds .muted { color: inherit; font-size: 18px; }
+.bigMeds h2 { margin: 0 0 10px; font-size: 42px; line-height: 1.22; font-weight: 700; letter-spacing: -.5px; }
+.bigRow { width: 100%; min-height: 76px; padding: 8px 0; border: 0; border-top: 2px solid var(--bInk); background: none; color: inherit; display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer; }
+.bigRow span { flex: 1; min-width: 0; }
+.bigRow b { display: block; font-size: 21px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.bigRow small { font-size: 18px; }
+.bigRow i { width: 42px; height: 42px; flex: none; box-sizing: border-box; border: 3px solid var(--bInk); border-radius: 11px; background: var(--bBg); display: flex; align-items: center; justify-content: center; }
+.bigRow .bigTick { background: var(--bInk); }
+.bigBtn { margin-top: 8px; width: 100%; height: 66px; border: 0; border-radius: 14px; background: var(--bInk); color: var(--bBg); font-size: 23px; font-weight: 700; cursor: pointer; }
+.bigBtn:disabled { background: var(--bSoft); color: var(--bInk); cursor: default; }
+.bigTabs { margin-top: 16px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.bigTabs button { border: 0; border-radius: 12px; padding: 8px 0; min-height: 58px; background: var(--bSoft); color: var(--bInk); white-space: nowrap; cursor: pointer; }
+.bigTabs b { display: block; font-size: 16px; font-weight: 700; line-height: 1.35; }
+.bigTabs span { font-size: 15px; }
+.bigTabs .bigTabOn { background: var(--bBg); }
+.bigStat { width: 100%; border: 0; border-bottom: 1px solid var(--l); padding: 14px 20px; min-height: 92px; background: var(--bBg); color: var(--n); display: flex; align-items: center; justify-content: space-between; gap: 14px; text-align: left; cursor: pointer; }
+.bigStat > span { min-width: 0; }
+.bigStat > span > b { display: block; font-size: 20px; font-weight: 700; line-height: 1.35; }
+.bigStat > span > small { display: block; font-size: 17px; line-height: 1.4; }
+.bigStat > strong { font-size: 42px; font-weight: 700; line-height: 1.2; letter-spacing: -1px; white-space: nowrap; flex: none; font-variant-numeric: tabular-nums; }
+.bigBp { background: var(--bBp); color: #fff; border: 0; }
+.bigBp .muted { color: #fff; }
+.bigSug { background: var(--bSug); border: 0; }
+.bigAppt { background: var(--bAppt); color: #fff; border: 0; }
+.lookBig .refill { margin: 0; border-radius: 0; padding: 14px 20px; }

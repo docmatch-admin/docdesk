@@ -284,19 +284,19 @@ export function adherence(meds: MedLite[], logs: DayLog[], today: string, clock:
 // ---------------------------------------------------------------------------
 // หน้ารายการ
 // ---------------------------------------------------------------------------
-export type HbStaffTab = "wait" | "vaccine" | "users" | "all";
+export type HbStaffTab = "wait" | "vaccine" | "refill" | "users" | "all";
 export const HB_STAFF_TABS: { key: HbStaffTab; label: string }[] = [
-  { key: "wait", label: "รอบันทึกยา" }, { key: "vaccine", label: "รอบันทึกวัคซีน" }, { key: "users", label: "คนที่ใช้สมุด" }, { key: "all", label: "คนไข้ทั้งหมด" },
+  { key: "wait", label: "รอบันทึกยา" }, { key: "vaccine", label: "รอบันทึกวัคซีน" }, { key: "refill", label: "ยาใกล้หมด" }, { key: "users", label: "คนที่ใช้สมุด" }, { key: "all", label: "คนไข้ทั้งหมด" },
 ];
 /** ลิงก์เก่า tab=self (แท็บบันทึกเองที่ตัดออก) → คนที่ใช้สมุด */
 export const parseHbTab = (v: unknown): HbStaffTab => (v === "self" ? "users" : HB_STAFF_TABS.some((t) => t.key === v) ? (v as HbStaffTab) : "wait");
 export const HB_PAGE_SIZE = 12;
 /** เรียงแท็บคนไข้ทั้งหมด: ใช้สมุดล่าสุด (ค่าเริ่มต้น) · ชื่อ · HN · ผูก LINE */
-export type HbSort = "active" | "name" | "hn" | "linked" | "date" | "status" | "used";
-export const HB_SORT_DEFAULT_DIR: Record<HbSort, "asc" | "desc"> = { active: "desc", name: "asc", hn: "asc", linked: "desc", date: "desc", status: "asc", used: "desc" };
+export type HbSort = "active" | "name" | "hn" | "linked" | "date" | "status" | "used" | "end";
+export const HB_SORT_DEFAULT_DIR: Record<HbSort, "asc" | "desc"> = { active: "desc", name: "asc", hn: "asc", linked: "desc", date: "desc", status: "asc", used: "desc", end: "asc" };
 /** การเรียงที่แต่ละแท็บรับ · ตัวแรกคือค่าเริ่มต้น (รอบันทึก: วันล่าสุดก่อน · คนที่ใช้สมุด: ใช้ล่าสุดก่อน) */
 export const HB_TAB_SORTS: Record<HbStaffTab, HbSort[]> = {
-  wait: ["date", "name", "status"], vaccine: ["date", "name", "status"], users: ["used", "name"], all: ["active", "name", "hn", "linked"],
+  wait: ["date", "name", "status"], vaccine: ["date", "name", "status"], refill: ["end", "name"], users: ["used", "name"], all: ["active", "name", "hn", "linked"],
 };
 export const parseHbSort = (v: unknown, tab: HbStaffTab = "all"): HbSort => {
   const ok = HB_TAB_SORTS[tab];

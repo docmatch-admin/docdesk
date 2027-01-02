@@ -1,10 +1,10 @@
 import type { ChannelType } from "./types";
 
 /** สรุปการใช้ LINE (ใช้ได้ทั้ง server และหน้าเว็บ) */
-export type LineSendKind = "chat" | "appointment" | "reminder" | "broadcast" | "lab";
+export type LineSendKind = "chat" | "appointment" | "reminder" | "broadcast" | "lab" | "med";
 
-export const LINE_KINDS: LineSendKind[] = ["chat", "appointment", "reminder", "lab", "broadcast"];
-export const LINE_KIND_LABEL: Record<LineSendKind, string> = { chat: "ตอบแชท", appointment: "นัด", reminder: "เตือนนัด", lab: "ผลแล็บ", broadcast: "บรอดแคสต์" };
+export const LINE_KINDS: LineSendKind[] = ["chat", "appointment", "reminder", "med", "lab", "broadcast"];
+export const LINE_KIND_LABEL: Record<LineSendKind, string> = { chat: "ตอบแชท", appointment: "นัด", reminder: "เตือนนัด", med: "เตือนกินยา", lab: "ผลแล็บ", broadcast: "บรอดแคสต์" };
 
 export interface LineUsageSummary {
   month: string;
