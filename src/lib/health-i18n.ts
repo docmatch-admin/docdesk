@@ -179,7 +179,7 @@ const WD_EN: Record<string, string> = { "อา.": "Sun", "จ.": "Mon", "อ.":
 /** รูปประโยคที่คำสลับลำดับหรือรวมกับตัวเลขในข้อความเดียว */
 const LOOK_EN: Record<string, string> = { "ขาว": "white", "ครีม": "cream", "เหลือง": "yellow", "ส้ม": "orange", "ชมพู": "pink", "แดง": "red", "น้ำตาล": "brown", "เขียว": "green", "ฟ้า": "blue", "ม่วง": "purple", "เทา": "gray", "ดำ": "black" };
 const PATTERNS: [RegExp, (...m: string[]) => string][] = [
-  [/^(เม็ดกลม|เม็ดรี|เม็ดยาว|แคปซูล) สี([ก-๙]+)(?:-([ก-๙]+))?$/, (_m, k, a, b) => `${k === "แคปซูล" ? "Capsule" : WORDS[k]}, ${LOOK_EN[a] ?? a}${b ? `/${LOOK_EN[b] ?? b}` : ""}`],
+  [/^(เม็ดกลม|เม็ดรี|เม็ดยาว|แคปซูล) สี([ก-๙]+)(?:-([ก-๙]+))?( มีขีดกลาง)?$/, (_m, k, a, b, sc) => `${k === "แคปซูล" ? "Capsule" : WORDS[k]}, ${LOOK_EN[a] ?? a}${b ? `/${LOOK_EN[b] ?? b}` : ""}${sc ? ", with a score line" : ""}`],
   [/ และอีก (\d+) รายการ$/, (_m, n) => ` and ${n} more`],
   [/^1 รายการ$/, () => "1 item"],
   [/^เหลือ (\d+) วัน$/, (_m, n) => `${n} day${n === "1" ? "" : "s"} left`],

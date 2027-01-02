@@ -9,7 +9,7 @@ import {
   type DrugLabelInfo, type LabelLang, type LabelTextField, type LabelView,
 } from "@/lib/drug-label-rules";
 import { Pill } from "@/components/pill";
-import { isCapsuleUnit, LOOK_COLORS, LOOK_SHAPES, lookText, type DrugLook, type LookColor } from "@/lib/drug-look-rules";
+import { LOOK_COLORS, LOOK_SHAPES, lookText, unitKind, type DrugLook, type LookColor } from "@/lib/drug-look-rules";
 import { pillShape } from "@/lib/home-looks-rules";
 import type { LabelSheet } from "@/lib/drug-label-store";
 
@@ -31,21 +31,36 @@ const sameFields = (a: Fields, b: Fields) => (Object.keys(a) as LabelTextField[]
 /** รูปยาในสมุดคนไข้: เทียบกับเม็ดจริงในมือ เลือกรูปและสีแล้วบันทึกเอง · มีผลกับยาที่จ่ายตั้งแต่วันนี้ของ visit */
 function LookPicker({ look, capsule, busy, onSave }: { look: DrugLook | null; capsule: boolean; busy: boolean; onSave: (l: DrugLook | null) => void }) {
   const [shape, setShape] = useState(look?.shape ?? (capsule ? "capsule" : "round"));
-  useEffect(() => { if (look) setShape(look.shape); }, [look]);
-  const colors = Object.entries(LOOK_COLORS) as [LookColor, readonly [string, string]][];
-  const row = (label: string, on: LookColor | null, pick: (c: LookColor) => void) => (
+  // แคปซูล: เลือกครึ่งไหนก่อนก็ได้ · เลือกครึ่งเดียว = ยังไม่บันทึก จนครบ 2 ครึ่ง (คนไข้จะไม่เห็นสีที่เลือกค้างไว้)
+  const [half, setHalf] = useState<{ c1?: LookColor; c2?: LookColor }>({});
+  const [line, setLine] = useState(!!look?.scored);
+  useEffect(() => { setHalf({}); if (look) { setShape(look.shape); setLine(!!look.scored); } }, [look]);
+  const scored = line ? { scored: true as const } : {};
+  const cap = shape === "capsule", colors = Object.entries(LOOK_COLORS) as [LookColor, readonly [string, string]][];
+  const c1 = half.c1 ?? look?.c1 ?? null, c2 = half.c2 ?? look?.c2 ?? look?.c1 ?? null;
+  const pick = (v: { c1?: LookColor; c2?: LookColor }) => {
+    const a = v.c1 ?? c1, b = v.c2 ?? c2;
+    if (!cap) return onSave({ shape, c1: v.c1!, c2: null, ...scored });
+    if (a && b) onSave({ shape, c1: a, c2: b }); else setHalf(v);
+  };
+  const row = (label: string, on: LookColor | null, set: (c: LookColor) => void) => (
     <div className="lk-colors" role="group" aria-label={label}>
-      {colors.map(([k, [name, hex]]) => <button key={k} type="button" title={name} aria-label={name} aria-pressed={on === k} className={on === k ? "on" : ""} style={{ background: hex }} disabled={busy} onClick={() => pick(k)} />)}
+      {colors.map(([k, [name, hex]]) => <button key={k} type="button" title={name} aria-label={name} aria-pressed={on === k} className={on === k ? "on" : ""} style={{ background: hex }} disabled={busy} onClick={() => set(k)} />)}
     </div>
   );
   return (
     <div className="lk">
       <div className="lk-shapes" role="group" aria-label="รูปยา">
-        {LOOK_SHAPES.map((x) => <button key={x.key} type="button" aria-pressed={shape === x.key} className={shape === x.key ? "on" : ""} disabled={busy} onClick={() => { setShape(x.key); if (look) onSave({ shape: x.key, c1: look.c1, c2: look.c2 }); }}>{x.label}</button>)}
+        {LOOK_SHAPES.map((x) => <button key={x.key} type="button" aria-pressed={shape === x.key} className={shape === x.key ? "on" : ""} disabled={busy} onClick={() => { setShape(x.key); if (look) onSave({ shape: x.key, c1: look.c1, c2: look.c2, ...scored }); }}>{x.label}</button>)}
       </div>
-      {row(shape === "capsule" ? "สีด้านซ้าย" : "สี", look?.c1 ?? null, (c) => onSave({ shape, c1: c, c2: look?.c2 ?? null }))}
-      {shape === "capsule" && look && row("สีด้านขวา", look.c2 ?? look.c1, (c) => onSave({ shape, c1: look.c1, c2: c }))}
-      <div className="muted small">{look ? lookText(look) : "ยังไม่ได้ตั้ง คนไข้เห็นเป็นสีกลาง"}</div>
+      {cap && <span className="small">ครึ่งซ้าย</span>}
+      {row(cap ? "สีครึ่งซ้าย" : "สี", cap ? c1 : look?.c1 ?? null, (c) => pick({ c1: c }))}
+      {cap && <><span className="small">ครึ่งขวา</span>{row("สีครึ่งขวา", c2, (c) => pick({ c2: c }))}</>}
+      {!cap && <label className="lbl-chk"><input type="checkbox" checked={line} disabled={busy} onChange={(e) => { setLine(e.target.checked); if (look) onSave({ shape: look.shape, c1: look.c1, c2: look.c2, ...(e.target.checked ? { scored: true as const } : {}) }); }} />เม็ดจริงมีขีดกลาง</label>}
+      <div className="lk-now muted small">
+        <Pill kind={cap ? "capsule" : "tablet"} look={look} size={40} />
+        <span>{half.c1 ? "เลือกครึ่งขวาต่อ (สีเดียวทั้งเม็ดเลือกสีเดิมซ้ำ)" : half.c2 ? "เลือกครึ่งซ้ายต่อ (สีเดียวทั้งเม็ดเลือกสีเดิมซ้ำ)" : look ? lookText(look) : "ยังไม่ได้ตั้ง คนไข้เห็นเป็นสีกลาง"}</span>
+      </div>
     </div>
   );
 }
@@ -246,7 +261,7 @@ export function LabelDrawer({ hn, source, onClose, onPrinted }: { hn: string; so
                     <div key={it.med.id} className={`lbl-item ${on && (miss.length || dirty(ic)) ? "need" : ""}`}>
                       <label className="lbl-row">
                         <input type="checkbox" checked={on} onChange={() => setOff((cur) => { const s = new Set(cur); if (s.has(it.med.id)) s.delete(it.med.id); else s.add(it.med.id); return s; })} />
-                        <span className="one lk-name" title={it.look ? `${it.med.name} · ${lookText(it.look)}` : it.med.name}><Pill kind={pillShape(it.med.name, it.med.dose, isCapsuleUnit(it.med.unit))} look={it.look} size={26} /><span>{it.med.name}</span></span>
+                        <span className="one lk-name" title={it.look ? `${it.med.name} · ${lookText(it.look)}` : it.med.name}><Pill kind={pillShape(it.med.name, it.med.dose, unitKind(it.med.unit))} look={it.look} size={26} /><span>{it.med.name}</span></span>
                         <span className={`lab-chip ${chip[0]}`}>{chip[1]}</span>
                       </label>
                       {busyAi ? (
@@ -272,8 +287,8 @@ export function LabelDrawer({ hn, source, onClose, onPrinted }: { hn: string; so
                               onChange={(e) => setExps((cur) => ({ ...cur, [ic]: e.target.value.slice(0, 10) }))} onBlur={(e) => setExps((cur) => ({ ...cur, [ic]: normalizeExp(e.target.value) }))} />
                             {it.stock && exps[ic] === it.stock.expiry && <span className="muted small">จากระบบยา{it.stock.lotNo ? ` · ล็อต ${it.stock.lotNo}` : ""}</span>}
                           </div>
-                          {["tablet", "capsule"].includes(pillShape(it.med.name, it.med.dose, isCapsuleUnit(it.med.unit))) && (
-                            <><span>รูปยาจริง</span><LookPicker look={it.look ?? null} capsule={isCapsuleUnit(it.med.unit)} busy={busy} onSave={(l) => saveLook(ic, it.date, l)} /></>
+                          {["tablet", "capsule"].includes(pillShape(it.med.name, it.med.dose, unitKind(it.med.unit))) && (
+                            <><span>รูปยาจริง</span><LookPicker look={it.look ?? null} capsule={unitKind(it.med.unit) === "capsule"} busy={busy} onSave={(l) => saveLook(ic, it.date, l)} /></>
                           )}
                           <div className="full">
                             {!info?.confirmed

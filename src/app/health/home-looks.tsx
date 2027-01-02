@@ -5,12 +5,12 @@ import s from "./health.module.css";
 import { Btn, Icon } from "./ui";
 import { mealText, slotLabel } from "@/lib/health-book-rules";
 import { Pill } from "@/components/pill";
-import { lookText, type DrugLook } from "@/lib/drug-look-rules";
+import { lookText, type DrugLook, type UnitKind } from "@/lib/drug-look-rules";
 import { doseWords, groupPeriods, pillAmount, pillShape, PERIODS, type Period } from "@/lib/home-looks-rules";
 
 /** รูปแบบหน้าแรกที่เลือกได้ นอกจากแบบมาตรฐาน: แผงยา (pack) และ ตัวใหญ่ (big) */
 export type HomeLayout = "classic" | "pack" | "big";
-interface DoseItem { medId: string; name: string; dose: string | null; taken: boolean; takenAt: string | null; look?: DrugLook | null; capsule?: boolean }
+interface DoseItem { medId: string; name: string; dose: string | null; taken: boolean; takenAt: string | null; look?: DrugLook | null; unit?: UnitKind | null }
 export interface LookSlot { time: string; label: string; meal: "before" | "after" | null; items: DoseItem[]; state: "done" | "now" | "next"; doneAt: string | null }
 export interface LookMeds { slots: LookSlot[]; taken: number; total: number; busy: string | null; dose: (medId: string, time: string, taken: boolean) => void; takeAll: (items: { medId: string; time: string }[]) => void; openMeds: () => void; addMed: () => void }
 
@@ -51,7 +51,7 @@ export function PackMeds({ m }: { m: LookMeds }) {
                   {by[p].map((x) => (
                     <button key={x.medId + x.time} type="button" className={`${s.cell} ${x.taken ? s.cellDone : ""}`} style={{ width: size, height: size }} aria-pressed={x.taken} aria-label={`${x.name} ${x.time}`} disabled={m.busy === x.medId}
                       onClick={() => { setSel(p); m.dose(x.medId, x.time, !x.taken); }}>
-                      {x.taken ? <Icon n="check" size={size * 0.45} color="var(--lk)" w={3.2} /> : <Pill kind={pillShape(x.name, x.dose, x.capsule)} look={x.look} amount={pillAmount(x.dose)} size={size * 0.78} />}
+                      {x.taken ? <Icon n="check" size={size * 0.45} color="var(--lk)" w={3.2} /> : <Pill kind={pillShape(x.name, x.dose, x.unit)} look={x.look} amount={pillAmount(x.dose)} size={size * 0.78} />}
                     </button>
                   ))}
                 </div>
@@ -63,7 +63,7 @@ export function PackMeds({ m }: { m: LookMeds }) {
               <div className={s.packList}>
                 {list.map((x) => (
                   <div key={x.medId + x.time}>
-                    <Pill kind={pillShape(x.name, x.dose, x.capsule)} look={x.look} amount={pillAmount(x.dose)} size={30} />
+                    <Pill kind={pillShape(x.name, x.dose, x.unit)} look={x.look} amount={pillAmount(x.dose)} size={30} />
                     <span><b>{x.name}</b><small>{doseLine(x)}</small><Face look={x.look} /></span>
                     {x.taken ? <em>กินแล้ว</em> : null}
                   </div>
@@ -91,7 +91,7 @@ export function BigMeds({ m }: { m: LookMeds }) {
       <h2>{`ยา${sel}`}<br />{!list.length ? "ไม่มียา" : left.length ? `${left.length} รายการ` : "ครบแล้ว"}</h2>
       {list.map((x) => (
         <button key={x.medId + x.time} type="button" className={s.bigRow} aria-pressed={x.taken} disabled={m.busy === x.medId} onClick={() => m.dose(x.medId, x.time, !x.taken)}>
-          {faces ? <Pill kind={pillShape(x.name, x.dose, x.capsule)} look={x.look} amount={pillAmount(x.dose)} size={44} /> : null}
+          {faces ? <Pill kind={pillShape(x.name, x.dose, x.unit)} look={x.look} amount={pillAmount(x.dose)} size={44} /> : null}
           <span><b>{x.name}</b><small>{doseLine(x)}</small><Face look={x.look} /></span>
           <i className={x.taken ? s.bigTick : ""}>{x.taken ? <Icon n="check" size={26} color="var(--bBg)" w={3.6} /> : null}</i>
         </button>

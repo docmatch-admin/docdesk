@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
+import type { PillShape } from "@/lib/home-looks-rules";
 import { LOOK_COLORS, type DrugLook } from "@/lib/drug-look-rules";
 
-export type PillShape = "tablet" | "capsule" | "drop" | "bottle";
 const EDGE = "rgba(20, 35, 92, .38)";
 
 /** เม็ดยา 1 เม็ดหรือเศษของเม็ด · เศษ = ตัดตามรอยบาก ส่วนที่ไม่ต้องกินเป็นเส้นประ */
@@ -15,8 +15,8 @@ function One({ look, part }: { look?: DrugLook | null; part: number }) {
   const body = (
     <>
       {outline({ style: { fill: a }, stroke, strokeWidth: look ? 1.6 : 2 })}
-      {shape === "capsule" ? <path d="M26 15h11a11 11 0 010 22H26z" fill={b} stroke={stroke} strokeWidth="1.6" /> : whole && shape !== "round" ? <path d={shape === "oval" ? "M26 12.5v27" : "M26 16.5v19"} style={{ stroke }} strokeWidth={look ? 1.6 : 2} />
-        : shape === "round" ? <circle cx="26" cy="26" r="13.5" fill="none" stroke={stroke} strokeOpacity=".4" strokeWidth="1.2" /> : null}
+      {shape === "capsule" ? <path d="M26 15h11a11 11 0 010 22H26z" fill={b} stroke={stroke} strokeWidth="1.6" /> : shape !== "oblong" ? <ellipse cx="26" cy="26" rx={shape === "round" ? 13.5 : 16} ry={shape === "round" ? 13.5 : 9.5} fill="none" stroke={stroke} strokeOpacity={look ? 0.4 : 0.7} strokeWidth="1.2" /> : null}
+      {whole && look?.scored ? <path d={shape === "round" ? "M26 9v34" : shape === "oval" ? "M26 12.5v27" : "M26 16.5v19"} fill="none" stroke="rgba(20, 35, 92, .62)" strokeWidth="2.2" /> : null}
     </>
   );
   // ครึ่ง = ซีกซ้าย · 1/4 = มุมซ้ายบน · 3/4 = ขาดมุมขวาล่าง
@@ -39,6 +39,17 @@ function One({ look, part }: { look?: DrugLook | null; part: number }) {
   );
 }
 
+const SH = { fill: "var(--pillSh, #b4c2e2)" }, BODY = { fill: "var(--pill, #fff)", stroke: "var(--pillSh, #b4c2e2)" }, BLUE = { fill: "var(--happi, #2f5fd0)" };
+/** ยาที่ไม่ใช่เม็ด: รูปภาชนะ สีกลาง ไม่ใช่สีของจริง */
+const OTHER = {
+  drop: <><path d="M26 5C34 16 40 23 40 31a14 14 0 01-28 0C12 23 18 16 26 5z" style={BLUE} /><path d="M19 31a7 7 0 006 7" fill="none" stroke="#fff" strokeOpacity=".75" strokeWidth="3.5" strokeLinecap="round" /></>,
+  bottle: <><rect x="18" y="5" width="16" height="9" rx="2.5" style={BLUE} /><path d="M19 14h14l4 7v21a4 4 0 01-4 4H19a4 4 0 01-4-4V21z" style={BODY} strokeWidth="2" /><rect x="16" y="25" width="20" height="12" style={SH} /></>,
+  tube: <g transform="rotate(35 26 26)"><path d="M15 4h22l-3.5 32h-15z" style={BODY} strokeWidth="2" strokeLinejoin="round" /><path d="M14 2.5h24v5H14z" style={SH} /><path d="M17.3 16h17.4l-1.1 10H18.4z" style={SH} /><rect x="19.5" y="37" width="13" height="11" rx="2.5" style={BLUE} /></g>,
+  jar: <><rect x="9" y="11" width="34" height="11" rx="3.5" style={BLUE} /><path d="M11 23h30v13a6 6 0 01-6 6H17a6 6 0 01-6-6z" style={BODY} strokeWidth="2" /><rect x="12" y="28" width="28" height="7" style={SH} /></>,
+  inhaler: <><path d="M17 20h17v19a4 4 0 01-4 4H9a3 3 0 01-3-3v-6a3 3 0 013-3h8z" style={BLUE} /><rect x="19" y="5" width="13" height="15" rx="3" style={BODY} strokeWidth="2" /><path d="M9.5 34v6" stroke="#fff" strokeOpacity=".75" strokeWidth="2.5" strokeLinecap="round" /></>,
+  sachet: <><path d="M12 5h28v42H12z" style={BODY} strokeWidth="2" strokeLinejoin="round" /><path d="M12 5h28v6H12zM12 41h28v6H12z" style={SH} /><path d="M26 18c4 5 6 7.5 6 10.5a6 6 0 01-12 0C20 25.5 22 23 26 18z" style={BLUE} /></>,
+};
+
 /**
  * รูปยา: ตั้งสีจริงไว้แล้วใช้สีนั้น · ยังไม่ตั้งใช้สีกลางตามชนิดยา (ไม่เดาสี)
  * amount = จำนวนเม็ดต่อครั้ง: 0.5 ครึ่งเม็ด · 1.5 เม็ดเต็มกับครึ่งเม็ด · 2 สองเม็ด · มากกว่านั้นเขียนจำนวนกำกับ
@@ -49,7 +60,7 @@ export function Pill({ kind, look, size, amount = 1 }: { kind: PillShape; look?:
   const count = kind === "tablet" || kind === "capsule" || look;
   if (count) {
     const one = (part: number) => face === null
-      ? <g transform="rotate(-35 26 26)"><rect x="4" y="15" width="44" height="22" rx="11" style={{ fill: sh }} /><path d="M26 15h11a11 11 0 010 22H26z" style={{ fill: body }} /></g>
+      ? <g transform="rotate(-35 26 26)"><rect x="4" y="15" width="44" height="22" rx="11" style={{ fill: sh }} /><path d="M26 15h11a11 11 0 010 22H26z" style={{ fill: body }} /><rect x="4" y="15" width="44" height="22" rx="11" fill="none" style={{ stroke: sh }} strokeWidth="2" /></g>
       : <One look={face} part={part} />;
     const two = amount > 1 && amount <= 2;
     return (
@@ -59,10 +70,5 @@ export function Pill({ kind, look, size, amount = 1 }: { kind: PillShape; look?:
       </svg>
     );
   }
-  return (
-    <svg width={size} height={size} viewBox="0 0 52 52" aria-hidden="true">
-      {kind === "drop" ? <><path d="M26 5C34 16 40 23 40 31a14 14 0 01-28 0C12 23 18 16 26 5z" style={{ fill: "var(--happi, #2f5fd0)" }} /><path d="M19 31a7 7 0 006 7" fill="none" stroke="#fff" strokeOpacity=".75" strokeWidth="3.5" strokeLinecap="round" /></>
-        : <><rect x="18" y="5" width="16" height="9" rx="2.5" style={{ fill: "var(--happi, #2f5fd0)" }} /><path d="M19 14h14l4 7v21a4 4 0 01-4 4H19a4 4 0 01-4-4V21z" style={{ fill: body }} /><rect x="15" y="25" width="22" height="12" style={{ fill: sh }} /></>}
-    </svg>
-  );
+  return <svg width={size} height={size} viewBox="0 0 52 52" aria-hidden="true">{OTHER[kind as keyof typeof OTHER] ?? OTHER.bottle}</svg>;
 }

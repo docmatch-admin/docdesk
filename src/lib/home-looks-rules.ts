@@ -1,10 +1,10 @@
-import type { DrugLook } from "./drug-look-rules";
+import type { DrugLook, UnitKind } from "./drug-look-rules";
 import { slotLabel } from "./health-book-rules";
 
 /** หน้าแรกแบบแผงยา/ตัวใหญ่: จัดยาเป็น 4 ช่วงของวัน (เทสต์ scripts/home-looks.test.mjs) */
 export const PERIODS = ["เช้า", "กลางวัน", "เย็น", "ก่อนนอน"] as const;
 export type Period = (typeof PERIODS)[number];
-type Item = { medId: string; name: string; dose: string | null; taken: boolean; look?: DrugLook | null; capsule?: boolean };
+type Item = { medId: string; name: string; dose: string | null; taken: boolean; look?: DrugLook | null; unit?: UnitKind | null };
 type SlotIn = { time: string; meal: "before" | "after" | null; items: Item[] };
 
 export function groupPeriods(slots: SlotIn[]): Record<Period, (Item & { time: string; meal: SlotIn["meal"] })[]> {
@@ -13,14 +13,18 @@ export function groupPeriods(slots: SlotIn[]): Record<Period, (Item & { time: st
   return out;
 }
 
-export type PillShape = "tablet" | "capsule" | "drop" | "bottle";
-/** รูปตามหน่วยที่ใช้ · capsule = หน่วยใน iService เป็นแคปซูล (วิธีกินมักเขียน "1 เม็ด" แม้เป็นแคปซูล)
- * ไม่รู้ชนิด = ขวดยา (ไม่เดาเป็นเม็ด) */
-export function pillShape(name: string, dose: string | null, capsule = false): PillShape {
+export type PillShape = "tablet" | "capsule" | "drop" | "tube" | "jar" | "inhaler" | "sachet" | "bottle";
+/** รูปตามชนิดยา: หน่วยใน iService มาก่อน (วิธีกินมักเขียน "1 เม็ด" แม้เป็นแคปซูล) แล้วดูขนาดยาและชื่อ
+ * ซองที่กินเป็นเม็ด (วิตามินซี ยาอม) = เม็ด · น้ำยาพ่นฝอยไม่ใช่กระบอกพ่น · ไม่รู้ชนิด = ขวดยา (ไม่เดาเป็นเม็ด) */
+export function pillShape(name: string, dose: string | null, unit: UnitKind | null = null): PillShape {
   const d = dose ?? "", n = name.toUpperCase();
+  if (unit === "capsule" || unit === "tube" || unit === "jar") return unit;
   if (/หยด|หยอด/.test(d) || /\bDROPS?\b/.test(n)) return "drop";
-  if (capsule || /แคปซูล/.test(d) || /\bCAP(SULE)?S?\b/.test(n)) return "capsule";
-  return /เม็ด/.test(d) ? "tablet" : "bottle";
+  if (/แคปซูล/.test(d) || /\bCAP(SULE)?S?\b/.test(n)) return "capsule";
+  if (/เม็ด/.test(d)) return "tablet";
+  if (unit === "sachet" || /ซอง/.test(d) || /\b(ORS|SACHETS?)\b/.test(n)) return "sachet";
+  if (/INHALER|EVOHALER|ACCUHALER|TURBUHALER|\bMDI\b/.test(n) && !/SOLUTION|NEBUL/.test(n)) return "inhaler";
+  return /\b(CREAM|OINT|OINTMENT)\b/.test(n) ? "tube" : "bottle";
 }
 
 const GLYPH: Record<string, number> = { "½": 0.5, "¼": 0.25, "¾": 0.75 };
