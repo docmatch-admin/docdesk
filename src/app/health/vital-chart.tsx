@@ -16,7 +16,7 @@ export interface VitalChartData { kind: "bp" | "sugar"; thresholds: Thresholds; 
 
 /**
  * กราฟค่าสุขภาพ: ทุกครั้งที่วัด (90 วัน = เฉลี่ยรายสัปดาห์) · แตะที่กราฟเพื่อดูค่าที่ใกล้ที่สุด
- * ความดัน = แท่งจากตัวล่างถึงตัวบน เน้นสีเฉพาะปลายที่เกินเกณฑ์ · น้ำตาล = จุด ก่อนอาหารทึบ หลังอาหารวงกลวง
+ * ความดัน = 2 เส้น ตัวบนกับตัวล่าง เส้นประคือเกณฑ์ของแต่ละตัว จุดส้มคือครั้งที่เกิน · น้ำตาล = จุด ก่อนอาหารทึบ หลังอาหารวงกลวง
  */
 export function VitalChart({ d, busy, onRange }: { d: VitalChartData; busy: boolean; onRange: (r: VitalRange) => void }) {
   const bp = d.kind === "bp", weekly = d.range === 90;
@@ -25,7 +25,7 @@ export function VitalChart({ d, busy, onRange }: { d: VitalChartData; busy: bool
   useEffect(() => { setPick(pts.length - 1); }, [pts]);
   const svg = useRef<SVGSVGElement>(null);
 
-  const W = 326, H = 196, x0 = 32, x1 = W - 6, y0 = 10, y1 = H - 26;
+  const W = 326, H = d.kind === "bp" ? 224 : 196, x0 = 32, x1 = W - 6, y0 = 10, y1 = H - 26;
   const days = weekly ? 91 : d.range;
   const start = Date.parse(`${plus(d.today, -(days - 1))}T00:00:00+07:00`);
   const barW = weekly ? 10 : d.range === 7 ? 9 : 4;
@@ -40,6 +40,7 @@ export function VitalChart({ d, busy, onRange }: { d: VitalChartData; busy: bool
   /** เกณฑ์ของค่านี้ (วัดที่คลินิกใช้เกณฑ์คลินิก) */
   const over = (p: ChartPoint) => { const t = p.source === "clinic" ? d.thresholds.bpClinic : d.thresholds.bpHome; return { sys: p.sys! >= t.highSys, dia: p.dia! >= t.highDia, t }; };
 
+  const overN = bp ? pts.filter((p) => { const v = over(p); return v.sys || v.dia; }).length : 0;
   const ticks = weekly
     ? [0, 4, 8, 12].map((w) => plus(d.today, -(12 - w) * 7 - 3)).map((day) => ({ day, t: thShortDate(day).slice(0, 5) }))
     : d.range === 7 ? Array.from({ length: 7 }, (_, i) => plus(d.today, i - 6)).map((day) => ({ day, t: WD[new Date(`${day}T12:00:00Z`).getUTCDay()] }))
@@ -71,12 +72,10 @@ export function VitalChart({ d, busy, onRange }: { d: VitalChartData; busy: bool
               {sum.before != null ? <div><span>เฉลี่ยก่อนอาหาร</span><b>{sum.before}</b></div> : null}
               {sum.after != null ? <div><span>เฉลี่ยหลังอาหาร</span><b>{sum.after}</b></div> : null}
             </>}
-            <span className={s.vcount}>{`วัด ${sum.n} ครั้ง`}</span>
+            <span className={s.vcount}>{`วัด ${sum.n} ครั้ง`}{bp && !weekly ? <b style={{ display: "block", fontSize: 15, lineHeight: 1.4, letterSpacing: 0, textAlign: "right", color: overN ? "var(--hi)" : "var(--ok)", fontWeight: 600 }}>{overN ? `เกินเกณฑ์ ${overN} ครั้ง` : "ไม่เกินเกณฑ์เลย"}</b> : null}</span>
           </div>
           <svg ref={svg} viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={bp ? "กราฟความดัน" : "กราฟน้ำตาล"} style={{ display: "block", maxWidth: 448, cursor: "pointer", touchAction: "pan-y" }} onPointerDown={(e) => onTap(e.clientX)}>
-            {bp
-              ? <rect x={x0} y={Y(hs)} width={x1 - x0} height={Y(hd) - Y(hs)} style={{ fill: "var(--band)" }} />
-              : <rect x={x0} y={Y(sg.beforeMax)} width={x1 - x0} height={Y(sg.low) - Y(sg.beforeMax)} style={{ fill: "var(--band)" }} />}
+            {!bp ? <rect x={x0} y={Y(sg.beforeMax)} width={x1 - x0} height={Y(sg.low) - Y(sg.beforeMax)} style={{ fill: "var(--band)" }} /> : null}
             {(bp ? [hs, hd] : [sg.afterMax, sg.beforeMax, sg.low]).map((v) => (
               <g key={v}>
                 <line x1={x0} x2={x1} y1={Y(v)} y2={Y(v)} style={{ stroke: "var(--q)" }} strokeWidth={1} strokeDasharray="3 4" />
@@ -84,25 +83,31 @@ export function VitalChart({ d, busy, onRange }: { d: VitalChartData; busy: bool
               </g>
             ))}
             {cur ? <line x1={xs[pick]} x2={xs[pick]} y1={y0 - 6} y2={y1 + 4} style={{ stroke: "var(--ib)" }} strokeWidth={barW + 8} strokeLinecap="round" opacity={0.45} /> : null}
-            {pts.map((p, i) => {
-              if (!bp) {
-                const after = p.meal === "after", l = levelOf(p), col = l === "ok" ? (after ? "var(--med)" : "var(--sug)") : LEVEL_COLOR[l];
-                return <circle key={p.id} cx={xs[i]} cy={Y(p.glucose!)} r={d.range === 30 ? 3.2 : 5} style={{ fill: after ? "var(--c)" : col, stroke: col }} strokeWidth={2.2} />;
-              }
-              const v = over(p), top = Y(p.sys!) + barW / 2, bot = Y(p.dia!) - barW / 2, cap = Math.min(13, Math.max(1, (bot - top) * 0.35));
-              const vh = d.thresholds.bpHome;
+            {bp ? (["sys", "dia"] as const).map((k) => {
+              const color = k === "sys" ? "var(--bp)" : "var(--dia)", lim = d.thresholds.bpHome;
               return (
-                <g key={p.id} strokeWidth={barW} strokeLinecap="round">
-                  <line x1={xs[i]} x2={xs[i]} y1={top} y2={bot} style={{ stroke: "var(--bp)" }} />
-                  {v.sys ? <line x1={xs[i]} x2={xs[i]} y1={top} y2={top + cap} style={{ stroke: p.sys! >= vh.veryHighSys ? "var(--vh)" : "var(--hi)" }} /> : null}
-                  {v.dia ? <line x1={xs[i]} x2={xs[i]} y1={bot - cap} y2={bot} style={{ stroke: p.dia! >= vh.veryHighDia ? "var(--vh)" : "var(--hi)" }} /> : null}
+                <g key={k}>
+                  <polyline points={pts.map((p, i) => `${xs[i].toFixed(1)},${Y(p[k]!).toFixed(1)}`).join(" ")} fill="none" style={{ stroke: color }} strokeWidth={d.range === 30 ? 2 : 2.5} strokeLinejoin="round" strokeLinecap="round" />
+                  {pts.map((p, i) => {
+                    const hot = over(p)[k], on = i === pick, very = p[k]! >= (k === "sys" ? lim.veryHighSys : lim.veryHighDia);
+                    // 30 วัน: วาดเฉพาะจุดที่เกินเกณฑ์กับจุดที่เลือก เส้นจะได้ไม่รก
+                    if (d.range === 30 && !hot && !on) return null;
+                    return <circle key={p.id} cx={xs[i]} cy={Y(p[k]!)} r={on ? 6 : d.range === 30 ? 3.2 : 4.2} style={{ fill: very ? "var(--vh)" : hot ? "var(--hi)" : color, stroke: "var(--c)" }} strokeWidth={on ? 2.5 : 1} />;
+                  })}
                 </g>
               );
+            }) : pts.map((p, i) => {
+              const after = p.meal === "after", l = levelOf(p), col = l === "ok" ? (after ? "var(--med)" : "var(--sug)") : LEVEL_COLOR[l];
+              return <circle key={p.id} cx={xs[i]} cy={Y(p.glucose!)} r={d.range === 30 ? 3.2 : 5} style={{ fill: after ? "var(--c)" : col, stroke: col }} strokeWidth={2.2} />;
             })}
             {ticks.map((t) => <text key={t.day} x={tx(t.day)} y={H - 5} textAnchor="middle" fontSize={13} style={{ fill: "var(--m)" }}>{t.t}</text>)}
           </svg>
           <div className={s.legend} style={{ flexWrap: "wrap", rowGap: 4, marginTop: 6 }}>
-            {bp ? <span><i style={{ background: "var(--hi)" }} />ปลายที่เกินเกณฑ์</span> : <>
+            {bp ? <>
+              <span><i style={{ background: "var(--bp)" }} />ตัวบน</span>
+              <span><i style={{ background: "var(--dia)" }} />ตัวล่าง</span>
+              <span><i style={{ background: "var(--hi)" }} />เกินเกณฑ์</span>
+            </> : <>
               <span><i style={{ background: "var(--sug)" }} />ก่อนอาหาร</span>
               <span><i style={{ background: "var(--c)", boxShadow: "inset 0 0 0 2.5px var(--med)" }} />หลังอาหาร</span>
             </>}

@@ -19,22 +19,13 @@ test("ยังไม่ตั้ง = ไม่มีสี · แคปซู�
   assert.equal(f.has("3"), false);
   assert.equal(pillShape("AMOXICILLIN 500 MG", "1 เม็ด", "capsule"), "capsule");
 });
+const lookRow = (icode, from_date, l) => ({ icode, from_date, shape: l.shape, color1: l.c1, color2: l.c2, scored: !!l.scored, coated: !!l.coated });
 test("เปลี่ยนยี่ห้อ: ยาที่จ่ายก่อนวันเปลี่ยนเห็นสีเดิม ยาที่จ่ายก่อนตั้งครั้งแรกไม่เดา", async () => {
-  await S.saveLook("B", "2026-12-10", white, "s"); await S.saveLook("B", "2027-01-05", yellow, "s");
+  state.tables.hb_drug_looks = [lookRow("B", "2026-12-10", white), lookRow("B", "2027-01-05", yellow)];
   const day = (d) => S.facesOf([{ id: "x", icode: "B", vn: "V2", start_date: d }]).then((m) => m.get("x").look);
   assert.equal(await day("2026-12-01"), null);
   assert.deepEqual(await day("2027-01-04"), white);
   assert.deepEqual(await day("2027-01-05"), yellow);
-});
-test("ตั้งซ้ำเหมือนเดิมไม่เพิ่มแถว · วันเดิมแก้ทับ · ลบได้ · ค่าแปลกไม่รับ", async () => {
-  await S.saveLook("B", "2026-12-10", white, "s"); await S.saveLook("B", "2026-12-20", white, "s");
-  assert.equal(state.tables.hb_drug_looks.length, 1);
-  await S.saveLook("B", "2026-12-10", yellow, "s");
-  assert.equal(state.tables.hb_drug_looks.length, 1); assert.equal(state.tables.hb_drug_looks[0].color1, "yellow");
-  await S.saveLook("B", "2026-12-10", null, "s");
-  assert.equal(state.tables.hb_drug_looks.length, 0);
-  await assert.rejects(() => S.saveLook("B", "2026-12-10", { shape: "star", c1: "white" }, "s"));
-  await assert.rejects(() => S.saveLook("B", "x", white, "s"));
 });
 test("ข้อความ: สีที่ 2 เฉพาะแคปซูล · อังกฤษ", () => {
   assert.equal(R.lookText(R.parseLook({ shape: "capsule", c1: "red", c2: "pink" })), "แคปซูล สีแดง-ชมพู");
@@ -57,14 +48,11 @@ test("รูปตามชนิดยา: หน่วยจริงในท
   ];
   for (const [n, d, u, want] of cases) assert.equal(pillShape(n, d, R.unitKind(u)), want, n);
 });
-test("ขีดกลาง: วาดเฉพาะที่ติ๊ก · แคปซูลไม่มี · เก็บแล้วอ่านกลับได้", async () => {
-  await S.saveLook("B", "2026-12-10", { ...white, scored: true }, "s");
-  assert.equal(state.tables.hb_drug_looks[0].scored, true);
-  const f = await S.facesOf([{ id: "x", icode: "B", vn: "V2", start_date: "2026-12-10" }]);
-  assert.equal(f.get("x").look.scored, true);
-  await S.saveLook("B", "2026-12-10", white, "s");
-  assert.equal(state.tables.hb_drug_looks[0].scored, false);
-  assert.equal(R.parseLook({ shape: "capsule", c1: "red", scored: true }).scored, undefined);
+test("ขีดกลาง / เม็ดเคลือบ: เฉพาะยาเม็ด · ข้อความไทย อังกฤษ", () => {
+  assert.equal(R.parseLook({ shape: "capsule", c1: "red", scored: true, coated: true }).scored, undefined);
+  assert.equal(R.parseLook({ shape: "capsule", c1: "red", coated: true }).coated, undefined);
   assert.equal(R.lookText({ ...white, scored: true }), "เม็ดกลม สีขาว มีขีดกลาง");
   assert.equal(toEnglish("เม็ดกลม สีขาว มีขีดกลาง"), "Round tablet, white, with a score line");
+  assert.equal(R.lookText({ ...yellow, coated: true }), "เม็ดรี สีเหลือง เคลือบ");
+  assert.equal(toEnglish("เม็ดรี สีเหลือง เคลือบ"), "Oval tablet, yellow, coated");
 });

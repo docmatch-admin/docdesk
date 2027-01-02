@@ -1,13 +1,14 @@
 import { supabaseAdmin } from "./supabase/admin";
 import { lookOn, type DrugLook } from "./drug-look-rules";
 import { looksFor } from "./drug-looks";
+import { masterOn } from "./drug-master";
 import { callModel } from "./ai";
 import { loadAppointmentSettings } from "./appointment-store";
 import { drugExpiries, type DrugExpiry } from "./drug-expiry";
 import { hnVariants, normalizeHn } from "./patient-link-store";
 import { cleanHisText, normalizeDrugName, shortHn, subjectOfHn } from "./health-book-rules";
 import {
-  checkLabelInput, formFromUnit, LABEL_AI_SYSTEM, labelAiUser, normalizeExp, parseLabelDraft, validExp,
+  checkLabelInput, formFromUnit, LABEL_TEXT_FIELDS, LABEL_AI_SYSTEM, labelAiUser, normalizeExp, parseLabelDraft, validExp,
   type DrugLabelInfo, type LabelHeader, type LabelLang, type LabelMed,
 } from "./drug-label-rules";
 
@@ -124,7 +125,7 @@ export async function draftDrugLabel(icode: unknown, timeoutMs = LABEL_DRAFT_TIM
  * status "drafting" = ยาที่ยังไม่มีข้อมูลฉลาก (info = null): หน้าต่างฉลากเรียก POST action "draft" ทีละยาเอง ไม่รอ AI ในนี้
  */
 export interface LabelItem { med: LabelMed; info: DrugLabelInfo | null; status: "ready" | "drafting"; date: string; stock: DrugExpiry | null; relabel?: boolean; /** รูปยาที่ตั้งไว้ ณ วันที่จ่าย */ look?: DrugLook | null }
-export interface LabelSheet { header: Omit<LabelHeader, "date">; lang: LabelLang; items: LabelItem[] }
+export interface LabelSheet { header: Omit<LabelHeader, "date">; lang: LabelLang; items: LabelItem[]; /** ข้อความฉลากที่ตรวจแล้วแก้ได้ที่ระบบยาที่เดียว */ master: boolean }
 
 /**
  * ยาที่จะพิมพ์ฉลาก: ทั้ง visit (vn) หรือยาที่เลือก (ids) · เฉพาะยาที่คลินิกสั่งและมีรหัสยา
@@ -148,7 +149,7 @@ export async function labelSheet(rawHn: unknown, opts: { vn?: unknown; ids?: unk
   if (!rows.length) throw new LabelError("ยังไม่มียาที่บันทึกว่าจ่ายจริง จึงพิมพ์ฉลากไม่ได้", 404);
   const vns = [...new Set(rows.map((r) => r.vn).filter(isId))];
   const icodes = [...new Set(rows.map((r) => r.icode))];
-  const [{ data: lines }, { data: visits }, { data: labels }, settings, clinic, lang, stock, { data: edits }, looks] = await Promise.all([
+  const [{ data: lines }, { data: visits }, { data: labels }, settings, clinic, lang, stock, { data: edits }, looks, master] = await Promise.all([
     vns.length ? db().from("his_visit_drug_cache").select("vn, icode, qty, unit").in("vn", vns).in("icode", icodes) : Promise.resolve({ data: [] }),
     db().from("his_visit_cache").select("vn, patient_name, visit_date").in("hn", vars).order("visit_date", { ascending: false }).limit(20),
     db().from("hb_drug_labels").select(LABEL_COLS).in("icode", icodes),
@@ -159,6 +160,7 @@ export async function labelSheet(rawHn: unknown, opts: { vn?: unknown; ids?: unk
     // จำนวนที่เจ้าหน้าที่แก้ + ฉลากที่ต้องพิมพ์ใหม่ (ยังไม่ได้รัน migration 101 = error → ใช้จำนวนจาก iService)
     db().from("hb_meds").select("id, qty, unit, relabel").in("id", rows.map((r) => r.id)),
     looksFor(icodes).catch(() => []),
+    masterOn(),
   ]);
   const editOf = new Map(((edits ?? []) as { id: string; qty: number | string | null; unit: string | null; relabel: boolean | null }[]).map((e) => [e.id, e]));
   const lineOf = new Map(((lines ?? []) as { vn: string; icode: string; qty: number | string | null; unit: string | null }[]).map((l) => [`${l.vn}:${l.icode}`, l]));
@@ -168,7 +170,7 @@ export async function labelSheet(rawHn: unknown, opts: { vn?: unknown; ids?: unk
   const patient = cleanHisText(vRows.find((v) => v.patient_name)?.patient_name ?? "") || (await linkedName(vars)) || `HN ${shortHn(hn)}`;
   return {
     header: { clinicTh: clinic.th, clinicEn: settings.clinic_name_en?.trim() || clinic.th, address: clinic.address, addressEn: clinic.addressEn, phone: settings.clinic_phone?.trim() ?? "", patient, hn: shortHn(hn) },
-    lang,
+    lang, master,
     items: rows.map((r) => {
       const l = r.vn ? lineOf.get(`${r.vn}:${r.icode}`) : undefined;
       const e = editOf.get(r.id);
@@ -216,6 +218,10 @@ export async function saveDrugLabel(staffId: string, icode: unknown, b: Record<s
   }
   if (!name) throw new LabelError("ไม่พบยานี้", 404);
   const v = checked.value;
+  if (cur && (cur as LabelDb).confirmed && (await masterOn())) {
+    const was = viewInfo(cur as LabelDb);
+    if (LABEL_TEXT_FIELDS.some((k) => v[k] !== undefined && was[k].trim() && v[k] !== was[k])) throw new LabelError("ฉลากที่ตรวจแล้วแก้ที่ระบบยา หน้าข้อมูลยา");
+  }
   const row: Record<string, unknown> = {
     icode, name: normalizeDrugName(name), updated_by: staffId, updated_at: new Date().toISOString(),
     ...(v.thName !== undefined ? { th_name: v.thName } : {}), ...(v.formTh !== undefined ? { form_th: v.formTh } : {}), ...(v.formEn !== undefined ? { form_en: v.formEn } : {}),

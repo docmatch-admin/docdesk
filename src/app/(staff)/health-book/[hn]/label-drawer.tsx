@@ -9,7 +9,7 @@ import {
   type DrugLabelInfo, type LabelLang, type LabelTextField, type LabelView,
 } from "@/lib/drug-label-rules";
 import { Pill } from "@/components/pill";
-import { LOOK_COLORS, LOOK_SHAPES, lookText, unitKind, type DrugLook, type LookColor } from "@/lib/drug-look-rules";
+import { lookText, unitKind } from "@/lib/drug-look-rules";
 import { pillShape } from "@/lib/home-looks-rules";
 import type { LabelSheet } from "@/lib/drug-label-store";
 
@@ -27,43 +27,6 @@ const pickFields = (i: DrugLabelInfo | null): Fields => ({
   thName: i?.thName ?? "", formTh: i?.formTh ?? "", formEn: i?.formEn ?? "", indTh: i?.indTh ?? "", indEn: i?.indEn ?? "", warnTh: i?.warnTh ?? "", warnEn: i?.warnEn ?? "",
 });
 const sameFields = (a: Fields, b: Fields) => (Object.keys(a) as LabelTextField[]).every((k) => a[k].trim() === b[k].trim());
-
-/** รูปยาในสมุดคนไข้: เทียบกับเม็ดจริงในมือ เลือกรูปและสีแล้วบันทึกเอง · มีผลกับยาที่จ่ายตั้งแต่วันนี้ของ visit */
-function LookPicker({ look, capsule, busy, onSave }: { look: DrugLook | null; capsule: boolean; busy: boolean; onSave: (l: DrugLook | null) => void }) {
-  const [shape, setShape] = useState(look?.shape ?? (capsule ? "capsule" : "round"));
-  // แคปซูล: เลือกครึ่งไหนก่อนก็ได้ · เลือกครึ่งเดียว = ยังไม่บันทึก จนครบ 2 ครึ่ง (คนไข้จะไม่เห็นสีที่เลือกค้างไว้)
-  const [half, setHalf] = useState<{ c1?: LookColor; c2?: LookColor }>({});
-  const [line, setLine] = useState(!!look?.scored);
-  useEffect(() => { setHalf({}); if (look) { setShape(look.shape); setLine(!!look.scored); } }, [look]);
-  const scored = line ? { scored: true as const } : {};
-  const cap = shape === "capsule", colors = Object.entries(LOOK_COLORS) as [LookColor, readonly [string, string]][];
-  const c1 = half.c1 ?? look?.c1 ?? null, c2 = half.c2 ?? look?.c2 ?? look?.c1 ?? null;
-  const pick = (v: { c1?: LookColor; c2?: LookColor }) => {
-    const a = v.c1 ?? c1, b = v.c2 ?? c2;
-    if (!cap) return onSave({ shape, c1: v.c1!, c2: null, ...scored });
-    if (a && b) onSave({ shape, c1: a, c2: b }); else setHalf(v);
-  };
-  const row = (label: string, on: LookColor | null, set: (c: LookColor) => void) => (
-    <div className="lk-colors" role="group" aria-label={label}>
-      {colors.map(([k, [name, hex]]) => <button key={k} type="button" title={name} aria-label={name} aria-pressed={on === k} className={on === k ? "on" : ""} style={{ background: hex }} disabled={busy} onClick={() => set(k)} />)}
-    </div>
-  );
-  return (
-    <div className="lk">
-      <div className="lk-shapes" role="group" aria-label="รูปยา">
-        {LOOK_SHAPES.map((x) => <button key={x.key} type="button" aria-pressed={shape === x.key} className={shape === x.key ? "on" : ""} disabled={busy} onClick={() => { setShape(x.key); if (look) onSave({ shape: x.key, c1: look.c1, c2: look.c2, ...scored }); }}>{x.label}</button>)}
-      </div>
-      {cap && <span className="small">ครึ่งซ้าย</span>}
-      {row(cap ? "สีครึ่งซ้าย" : "สี", cap ? c1 : look?.c1 ?? null, (c) => pick({ c1: c }))}
-      {cap && <><span className="small">ครึ่งขวา</span>{row("สีครึ่งขวา", c2, (c) => pick({ c2: c }))}</>}
-      {!cap && <label className="lbl-chk"><input type="checkbox" checked={line} disabled={busy} onChange={(e) => { setLine(e.target.checked); if (look) onSave({ shape: look.shape, c1: look.c1, c2: look.c2, ...(e.target.checked ? { scored: true as const } : {}) }); }} />เม็ดจริงมีขีดกลาง</label>}
-      <div className="lk-now muted small">
-        <Pill kind={cap ? "capsule" : "tablet"} look={look} size={40} />
-        <span>{half.c1 ? "เลือกครึ่งขวาต่อ (สีเดียวทั้งเม็ดเลือกสีเดิมซ้ำ)" : half.c2 ? "เลือกครึ่งซ้ายต่อ (สีเดียวทั้งเม็ดเลือกสีเดิมซ้ำ)" : look ? lookText(look) : "ยังไม่ได้ตั้ง คนไข้เห็นเป็นสีกลาง"}</span>
-      </div>
-    </div>
-  );
-}
 
 /** ฉลาก 80 × 50 มม. 1 ดวง (พรีวิวและที่พิมพ์ใช้ตัวเดียวกัน) */
 export function RxLabel({ v }: { v: LabelView }) {
@@ -183,14 +146,6 @@ export function LabelDrawer({ hn, source, onClose, onPrinted }: { hn: string; so
       return true;
     } catch { setErr("บันทึกไม่สำเร็จ"); return false; } finally { setBusy(false); }
   }
-  /** รูปยา: บันทึกทันทีที่เลือก · ไม่เกี่ยวกับการพิมพ์ ไม่ตั้งก็พิมพ์ได้ */
-  async function saveLook(ic: string, day: string, look: DrugLook | null) {
-    const apply = (l: DrugLook | null) => setSheet((cur) => (cur ? { ...cur, items: cur.items.map((x) => (x.med.icode === ic && x.date >= day ? { ...x, look: l } : x)) } : cur));
-    const before = sheet;
-    apply(look); setErr(null);
-    const r = await fetch(`/api/health-book/staff/${encodeURIComponent(hn)}/labels`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "look", icode: ic, day, look }) }).catch(() => null);
-    if (!r?.ok) { setSheet(before); setErr("บันทึกรูปยาไม่สำเร็จ ลองใหม่อีกครั้ง"); }
-  }
   async function confirmAndNext(ic: string) {
     if (!(await save(ic, true))) return;
     const next = chosen.find((it) => it.med.icode !== ic && missingOf(it.med.icode!).length)?.med.icode ?? null;
@@ -216,12 +171,14 @@ export function LabelDrawer({ hn, source, onClose, onPrinted }: { hn: string; so
   const setField = (ic: string, k: LabelTextField, v: string) => setDrafts((cur) => ({ ...cur, [ic]: { ...(cur[ic] ?? pickFields(null)), [k]: v.slice(0, LABEL_LIMITS[k]) } }));
   const field = (ic: string, k: LabelTextField, label: string, area = false) => {
     const v = drafts[ic]?.[k] ?? "";
+    // ตรวจแล้ว = แก้ที่ระบบยา (ที่นี่ดูอย่างเดียว) · ช่องที่ยังว่างเติมได้ เช่น ภาษาอังกฤษของคนไข้ต่างชาติ
+    const lock = !!sheet?.master && !!infos[ic]?.confirmed && !!infos[ic]?.[k]?.trim();
     return (
       <>
         <span>{label}</span>
         {area
-          ? <textarea value={v} maxLength={LABEL_LIMITS[k]} onChange={(e) => setField(ic, k, e.target.value)} aria-label={label} />
-          : <input value={v} maxLength={LABEL_LIMITS[k]} onChange={(e) => setField(ic, k, e.target.value)} aria-label={label} />}
+          ? <textarea value={v} readOnly={lock} maxLength={LABEL_LIMITS[k]} onChange={(e) => setField(ic, k, e.target.value)} aria-label={label} />
+          : <input value={v} readOnly={lock} maxLength={LABEL_LIMITS[k]} onChange={(e) => setField(ic, k, e.target.value)} aria-label={label} />}
       </>
     );
   };
@@ -287,9 +244,6 @@ export function LabelDrawer({ hn, source, onClose, onPrinted }: { hn: string; so
                               onChange={(e) => setExps((cur) => ({ ...cur, [ic]: e.target.value.slice(0, 10) }))} onBlur={(e) => setExps((cur) => ({ ...cur, [ic]: normalizeExp(e.target.value) }))} />
                             {it.stock && exps[ic] === it.stock.expiry && <span className="muted small">จากระบบยา{it.stock.lotNo ? ` · ล็อต ${it.stock.lotNo}` : ""}</span>}
                           </div>
-                          {["tablet", "capsule"].includes(pillShape(it.med.name, it.med.dose, unitKind(it.med.unit))) && (
-                            <><span>รูปยาจริง</span><LookPicker look={it.look ?? null} capsule={unitKind(it.med.unit) === "capsule"} busy={busy} onSave={(l) => saveLook(ic, it.date, l)} /></>
-                          )}
                           <div className="full">
                             {!info?.confirmed
                               ? <button type="button" className="btn primary small" disabled={busy} onClick={() => confirmAndNext(ic)}>ยืนยันข้อมูลยานี้</button>

@@ -15,7 +15,8 @@ function One({ look, part }: { look?: DrugLook | null; part: number }) {
   const body = (
     <>
       {outline({ style: { fill: a }, stroke, strokeWidth: look ? 1.6 : 2 })}
-      {shape === "capsule" ? <path d="M26 15h11a11 11 0 010 22H26z" fill={b} stroke={stroke} strokeWidth="1.6" /> : shape !== "oblong" ? <ellipse cx="26" cy="26" rx={shape === "round" ? 13.5 : 16} ry={shape === "round" ? 13.5 : 9.5} fill="none" stroke={stroke} strokeOpacity={look ? 0.4 : 0.7} strokeWidth="1.2" /> : null}
+      {shape === "capsule" ? <path d="M26 15h11a11 11 0 010 22H26z" fill={b} stroke={stroke} strokeWidth="1.6" /> : look?.coated ? <path d={shape === "round" ? "M14.5 23a12.5 12.5 0 018.5-8.5" : shape === "oval" ? "M11 23.5a17 10 0 0110-6" : "M12 20.5h15"} fill="none" stroke={look.c1 === "white" || look.c1 === "cream" ? "#c9d2e4" : "#fff"} strokeOpacity=".85" strokeWidth="3.2" strokeLinecap="round" />
+        : shape !== "oblong" ? <ellipse cx="26" cy="26" rx={shape === "round" ? 13.5 : 16} ry={shape === "round" ? 13.5 : 9.5} fill="none" stroke={stroke} strokeOpacity={look ? 0.4 : 0.7} strokeWidth="1.2" /> : null}
       {whole && look?.scored ? <path d={shape === "round" ? "M26 9v34" : shape === "oval" ? "M26 12.5v27" : "M26 16.5v19"} fill="none" stroke="rgba(20, 35, 92, .62)" strokeWidth="2.2" /> : null}
     </>
   );

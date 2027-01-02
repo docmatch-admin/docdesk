@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { pushPendingBookings } from "@/lib/booking-store";
+import { syncDrugMaster } from "@/lib/drug-master";
 import { touchHeartbeat } from "@/lib/health";
 import { purgeExpiredMedia, purgeStaleUploads } from "@/lib/media-store";
 import { autoCloseQuietChats, runFallback } from "@/lib/pipeline";
@@ -48,7 +49,13 @@ async function handle(req: Request) {
   } catch (e) {
     console.error("website sync failed", e);
   }
-  return NextResponse.json({ ...result, mediaPurged, autoClosed, pushed, knowledgeExpired, websiteSynced });
+  let drugsSynced: number | null = null;
+  try {
+    drugsSynced = await syncDrugMaster();
+  } catch (e) {
+    console.error("drug master sync failed", e instanceof Error ? e.message : e);
+  }
+  return NextResponse.json({ ...result, mediaPurged, autoClosed, pushed, knowledgeExpired, websiteSynced, drugsSynced });
 }
 
 export const GET = handle;

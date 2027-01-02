@@ -9,6 +9,7 @@
   --ok: #15803d; --wa: #b45309; --da: #b91c1c; --hi: #c2410c; --hiT: #ffedd5; --lo: #1d4ed8; --loT: #dbeafe; --okT: #dcfce7; --vh: #c81e1e; --vhOn: #fff; --sw: #c9ced8; --sh: rgba(15, 27, 61, .10); --ov: rgba(15, 27, 61, .45); --segOn: #fff;
   --happi: #2f5fd0; --well: #e0393e;
   --pill: #fff; --pillSh: #b4c2e2; --pk: #f6f9ff; --pkCol: #e6edfb; --pkOn: #4060e0; --pkWell: #c9d7f5; --pkWellOn: #e3ecff; --pkDone: #d6e3ff; --pkBp: #4060e0; --pkSug: #a9c6fb; --pkSugT: #14235c;
+  --skyArt: #cfe0ff; --skyOrb: #f84858; --skyHill: #88b8f8; --skyL1: #4060e0; --skyL2: #14235c; --skyVax: #d3e2ff;
   --bBg: #fff; --bBlock: #88b4fa; --bInk: #14235c; --bSoft: #b9d3fd; --bAppt: #14235c; --bBp: #3450c8; --bSug: #dfe9ff;
   min-height: 100dvh; background: var(--bg); color: var(--n);
   font-family: var(--font-plex), "IBM Plex Sans Thai", sans-serif; font-size: 17px; line-height: 1.45;
@@ -16,6 +17,7 @@
 }
 /* หน้าตาที่คนไข้เลือก (วางก่อน .dark ให้โหมดมืดชนะ): แผงยา / ตัวใหญ่ ใช้น้ำเงินของโลโก้ */
 .lookPack { --bg: #d9e5ff; --n: #14235c; --m: #42527f; --q: #6a78a0; --l: #dfe7f8; --a: #14235c; --al: #e3ecff; --lk: #2b45b8; --navOn: #2b45b8; }
+.lookSky { --bg: #f3f6fd; --n: #14235c; --q: #8b97a8; --l: #e2e8f5; --a: #14235c; --al: #e3ecff; --lk: #2b45b8; --navOn: #14235c; }
 .lookBig { --bg: #eef3ff; --n: #14235c; --m: #42527f; --q: #6a78a0; --a: #14235c; --al: #e3ecff; --lk: #2b45b8; --navOn: #2b45b8; }
 .dark {
   --bg: #0b1020; --c: #151b2e; --n: #e9edf7; --m: #a3acc2; --q: #7c86a0; --l: #262e45; --s: #1e2539; --ib: #3a4560;
@@ -25,6 +27,7 @@
   --ok: #4ade80; --wa: #fbbf24; --da: #f87171; --hi: #fb923c; --hiT: #43230f; --lo: #60a5fa; --loT: #15274a; --okT: #12301f; --vh: #dc2626; --vhOn: #fff; --sw: #3a4560; --sh: rgba(0, 0, 0, .5); --ov: rgba(0, 0, 0, .6); --segOn: #2e3958;
   --happi: #93a6ff; --well: #ff8a8a;
   --pill: #e9edf7; --pillSh: #8d9ac0; --pk: #151b2e; --pkCol: #1e2539; --pkOn: #3450c8; --pkWell: #2b3552; --pkWellOn: #4b66dc; --pkDone: #1d2750; --pkBp: #3450c8; --pkSug: #26345f; --pkSugT: #e9edf7;
+  --skyArt: #26345f; --skyOrb: #f86878; --skyHill: #3450c8; --skyL1: #7f97ff; --skyL2: #e9edf7; --skyVax: #26345f;
   --bBg: #0b1020; --bBlock: #1d2f66; --bInk: #e9edf7; --bSoft: #2b418a; --bAppt: #26345f; --bBp: #3450c8; --bSug: #1a2340;
   color-scheme: dark;
 }
@@ -37,6 +40,7 @@
     --ok: #4ade80; --wa: #fbbf24; --da: #f87171; --hi: #fb923c; --hiT: #43230f; --lo: #60a5fa; --loT: #15274a; --okT: #12301f; --vh: #dc2626; --vhOn: #fff; --sw: #3a4560; --sh: rgba(0, 0, 0, .5); --ov: rgba(0, 0, 0, .6); --segOn: #2e3958;
     --happi: #93a6ff; --well: #ff8a8a;
   --pill: #e9edf7; --pillSh: #8d9ac0; --pk: #151b2e; --pkCol: #1e2539; --pkOn: #3450c8; --pkWell: #2b3552; --pkWellOn: #4b66dc; --pkDone: #1d2750; --pkBp: #3450c8; --pkSug: #26345f; --pkSugT: #e9edf7;
+  --skyArt: #26345f; --skyOrb: #f86878; --skyHill: #3450c8; --skyL1: #7f97ff; --skyL2: #e9edf7; --skyVax: #26345f;
   --bBg: #0b1020; --bBlock: #1d2f66; --bInk: #e9edf7; --bSoft: #2b418a; --bAppt: #26345f; --bBp: #3450c8; --bSug: #1a2340;
     color-scheme: dark;
   }
@@ -283,7 +287,7 @@
 .refill small { display: block; font-size: 15px; color: var(--m); }
 
 /* เลือกรูปแบบหน้าแรก */
-.looks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .looks button { border: 2px solid var(--l); border-radius: 14px; padding: 6px 6px 8px; background: var(--c); color: var(--n); font-size: 15px; font-weight: 500; cursor: pointer; }
 .looks svg { display: block; border-radius: 9px; background: var(--s); }
 .looks span { display: block; margin-top: 6px; }
@@ -319,6 +323,75 @@
 .lookPack .statBp .lab, .lookPack .statBp .val span, .lookPack .statBp .lvTime, .lookPack .statBp .statEmpty { color: #fff; }
 .lookPack .statSug { background: var(--pkSug); color: var(--pkSugT); }
 .lookPack .statSug .lab, .lookPack .statSug .val span, .lookPack .statSug .lvTime, .lookPack .statSug .statEmpty { color: var(--pkSugT); }
+
+/* ท้องฟ้าวันนี้ */
+.sky { position: relative; color: var(--ink); background: var(--sky); }
+.skyDawn { --sky: #ffdfe2; --hillB: #a9c6fb; --hillF: #5888e8; --ink: #14235c; --onInk: #fff; --orb: #f86878; --orbTick: #fff; }
+.skyNoon { --sky: #cfe0ff; --hillB: #88b8f8; --hillF: #4868e8; --ink: #14235c; --onInk: #fff; --orb: #f84858; --orbTick: #fff; }
+.skyDusk { --sky: #f9b3ba; --hillB: #7f92e6; --hillF: #3a50c4; --ink: #14235c; --onInk: #fff; --orb: #e0303f; --orbTick: #fff; }
+.skyNight { --sky: #1b2a6e; --hillB: #2f469f; --hillF: #4868e8; --ink: #fff; --onInk: #14235c; --orb: #fff; --orbTick: #14235c; }
+.dark .skyDawn { --sky: #3b2747; --hillB: #2b3d78; --hillF: #1f2f66; --ink: #fff; --onInk: #14235c; }
+.dark .skyNoon { --sky: #1e3470; --hillB: #2a4796; --hillF: #1a2c63; --ink: #fff; --onInk: #14235c; }
+.dark .skyDusk { --sky: #4d2440; --hillB: #2e3a7c; --hillF: #1f2a60; --ink: #fff; --onInk: #14235c; }
+.dark .skyNight { --sky: #121a40; --hillB: #1d2b63; --hillF: #24367d; }
+@media (prefers-color-scheme: dark) {
+  .system .skyDawn { --sky: #3b2747; --hillB: #2b3d78; --hillF: #1f2f66; --ink: #fff; --onInk: #14235c; }
+  .system .skyNoon { --sky: #1e3470; --hillB: #2a4796; --hillF: #1a2c63; --ink: #fff; --onInk: #14235c; }
+  .system .skyDusk { --sky: #4d2440; --hillB: #2e3a7c; --hillF: #1f2a60; --ink: #fff; --onInk: #14235c; }
+  .system .skyNight { --sky: #121a40; --hillB: #1d2b63; --hillF: #24367d; }
+  .system .skyHead img { background: #fff; border-radius: 12px; padding: 4px; }
+}
+.skyHead { display: flex; align-items: center; gap: 8px; padding: 12px 16px 0 20px; }
+.skyHead img { width: 38px; height: 38px; object-fit: contain; flex: none; box-sizing: border-box; }
+.skyNight .skyHead img, .dark .skyHead img { background: #fff; border-radius: 12px; padding: 4px; }
+.skyHead > b { flex: 1; min-width: 0; font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skyHead .ptsChip { height: 44px; padding: 0 14px; border-radius: 22px; background: #fff; color: #14235c; font-size: 17px; }
+.skyHead .ptsChip i { box-shadow: 0 0 0 2px var(--sky); }
+.skyHead .iconBtn { color: inherit; }
+.skyFam { display: flex; gap: 6px; padding: 10px 20px 0; overflow-x: auto; scrollbar-width: none; }
+.skyFam button { height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: none; color: inherit; font-size: 17px; font-weight: 500; white-space: nowrap; flex: none; cursor: pointer; }
+.skyFam .skyFamOn { padding: 0 18px; background: var(--ink); color: var(--onInk); font-weight: 600; }
+.skyTop { padding: 12px 20px 0; font-size: 16px; }
+.skyTop h1 { margin: 0; font-size: clamp(27px, 8.7vw, 34px); line-height: 1.25; font-weight: 600; letter-spacing: -.3px; }
+.skyArc { position: relative; height: 252px; }
+.skyArc > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.skyArc > button { position: absolute; width: 24%; height: 104px; margin-left: -12%; padding: 0; border: 0; background: none; color: inherit; display: flex; flex-direction: column; align-items: center; cursor: pointer; }
+.skyArc i { width: 30px; height: 30px; margin: 13px 0; flex: none; box-sizing: border-box; border: 2px solid var(--ink); border-radius: 50%; background: var(--sky); display: flex; align-items: center; justify-content: center; }
+.skyArc .orbDone { background: var(--ink); --orbTick: var(--sky); }
+.skyArc .orbOn { width: 56px; height: 56px; margin: 0; border: 0; background: var(--orb); }
+.skyDawn .orbOn, .skyNoon .orbOn, .skyDusk .orbOn { --orbTick: #fff; }
+.skyNight .orbOn { --orbTick: #14235c; }
+.skyArc b { font-size: 17px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
+.skyArc span { font-size: 15px; line-height: 1.3; }
+.skyCard { position: relative; margin: -58px 16px 0; padding: 6px 18px 18px; border-radius: 27px; corner-shape: squircle; background: var(--c); color: var(--n); }
+.skyRow { width: 100%; min-height: 68px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--l); background: none; color: inherit; display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer; }
+.skyRow > svg { flex: none; }
+.skyRow > span { flex: 1; min-width: 0; }
+.skyRow b { display: block; font-size: 18px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.skyRow small { font-size: 16px; color: var(--m); }
+.skyRow .face { display: block; }
+.skyRow i { width: 34px; height: 34px; flex: none; box-sizing: border-box; border: 2px solid var(--q); border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+.skyRow .skyTick { border-color: var(--skyL1); background: var(--skyL1); }
+.skyBtn { margin-top: 16px; width: 100%; height: 56px; border: 0; border-radius: 16px; background: var(--a); color: var(--at); font-size: 19px; font-weight: 600; cursor: pointer; }
+.skyBtn:disabled { background: var(--al); color: var(--lk); cursor: default; }
+@media (max-width: 350px) { .skyMini { padding-left: 14px !important; padding-right: 10px !important; } }
+.skyMini { border: 0; padding: 16px 18px; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; border-radius: 27px; corner-shape: squircle; background: var(--c); color: var(--n); text-align: left; cursor: pointer; min-width: 0; }
+.skyMini > span { display: block; font-size: 16px; color: var(--m); overflow-wrap: anywhere; }
+.skyMini > b { display: block; margin: 4px 0 2px; font-size: clamp(18px, 5.9vw, 23px); font-weight: 600; line-height: 1.3; white-space: nowrap; }
+.skyVitals { margin: 12px 16px 0; padding: 4px 18px; border-radius: 27px; corner-shape: squircle; background: var(--c); }
+.skyVitals > button { width: 100%; padding: 14px 0; border: 0; background: none; color: var(--n); display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer; }
+.skyVitals > button + button { border-top: 1px solid var(--l); }
+.skyVitals > button > span { flex: 1; min-width: 0; }
+.skyVitals small { display: block; font-size: 16px; color: var(--m); }
+.skyVitals b { font-size: 31px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; margin-right: 8px; }
+.skyVitals .status b { font-size: 16px; margin: 0; }
+.skyVitals svg { flex: none; }
+.skyVax { width: calc(100% - 32px); margin: 12px 16px 0; padding: 16px 18px; border: 0; border-radius: 27px; corner-shape: squircle; background: var(--skyVax); color: var(--n); display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer; }
+.skyVax > span { flex: 1; min-width: 0; font-size: 16px; }
+.skyVax > span > b { display: block; font-size: 18px; font-weight: 600; }
+.skyVax > b { font-size: 20px; font-weight: 600; white-space: nowrap; }
+.lookSky .card, .lookSky .stat, .lookSky .linkRow, .lookSky .banner, .lookSky .refill, .lookPack .card, .lookPack .stat, .lookPack .linkRow, .lookPack .banner, .lookPack .refill { border-radius: 27px; }
+.lookSky .btn, .lookPack .btn { border-radius: 16px; }
 
 /* ตัวใหญ่ */
 .bigMeds { margin-top: 10px; padding: 16px 20px 20px; background: var(--bBlock); color: var(--bInk); }

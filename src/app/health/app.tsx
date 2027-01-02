@@ -6,7 +6,7 @@ import { toEnglish, usageToEnglish, type HealthLang } from "@/lib/health-i18n";
 import { PointsScreen, type PointsCode, type PointsData } from "./points";
 import { Btn, CHead, Card, Icon, Level, LEVEL_COLOR, Logo, Nav, Seg, Status, Switch, Tile, Top, type NavTab, type Tone } from "./ui";
 import { VitalChart, type VitalChartData } from "./vital-chart";
-import { BigMeds, BigRow, LookPicker, PackMeds, type HomeLayout } from "./home-looks";
+import { BigMeds, BigRow, LookPicker, PackMeds, SkyMeds, SkyVital, type HomeLayout } from "./home-looks";
 import type { DrugLook, UnitKind } from "@/lib/drug-look-rules";
 import { refillText } from "@/lib/refill-rules";
 import { spreadX, type VitalRange } from "@/lib/vitals-chart";
@@ -33,6 +33,8 @@ interface Home {
   refill?: { endDate: string; daysLeft: number; names: string[] } | null;
   /** คลินิกเปิดส่งเตือนกินยาทาง LINE แล้ว */
   remindOn?: boolean;
+  /** เส้น 7 วันของแบบท้องฟ้า */
+  week?: { bp: { values: number[]; band: [number, number] }; sugar: { values: number[]; band: [number, number] } } | null;
 }
 interface ApptView { id: string; who: string; hn: string | null; purpose: string; date: string; time: string; instructions: string | null; status: "scheduled" | "confirmed" | "reschedule_requested"; request: { date: string; time: string } | null }
 interface BookReq { id: string; who: string; purpose: string; date: string; time: string }
@@ -294,7 +296,7 @@ export function HealthApp({ liffId, demo }: { liffId: string; demo: boolean }) {
   }, [api, fail, loadHome]);
 
   const look: HomeLayout = home?.prefs.layout ?? "classic";
-  const rootCls = [s.root, look === "pack" ? s.lookPack : look === "big" ? s.lookBig : "", theme === "dark" ? s.dark : theme === "system" ? s.system : "", size === "normal" ? s.small : ""].join(" ");
+  const rootCls = [s.root, look === "pack" ? s.lookPack : look === "sky" ? s.lookSky : look === "big" ? s.lookBig : "", theme === "dark" ? s.dark : theme === "system" ? s.system : "", size === "normal" ? s.small : ""].join(" ");
   if (boot === "loading") return <Root lang={lang} className={rootCls}><div className={s.center}><Logo big /><span>กำลังเปิดสมุดสุขภาพ…</span></div></Root>;
   if (typeof boot === "object") return <Root lang={lang} className={rootCls}><div className={s.center}><Logo big /><span>{boot.error}</span></div></Root>;
   if (!home) return null;
@@ -458,19 +460,17 @@ function Onboard({ ctx }: { ctx: Ctx }) {
 // ---------------------------------------------------------------------------
 // หน้าแรก
 // ---------------------------------------------------------------------------
-function HomeHead({ ctx }: { ctx: Ctx }) {
+function HeadActions({ ctx }: { ctx: Ctx }) {
   return (
-    <header className={s.head}>
-      <Logo />
       <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
       {ctx.home.points ? <button type="button" className={s.ptsChip} aria-label={`แต้มสุขภาพ ${ctx.home.points.balance} แต้ม`} onClick={() => ctx.push({ n: "points" })}>
         <Icon n="star" size={18} color="var(--pts)" w={2.2} /><b>{ctx.home.points.balance.toLocaleString("en-US")}</b>{ctx.home.points.soon && ctx.home.points.balance > 0 ? <i aria-hidden="true" /> : null}
       </button> : null}
       <button type="button" aria-label="การเตือนกินยา" className={`${s.iconBtn} ${s.edge}`} onClick={() => ctx.push({ n: "meds" })}><Icon n="bell" size={24} w={1.8} /></button>
       </span>
-    </header>
   );
 }
+const HomeHead = ({ ctx }: { ctx: Ctx }) => <header className={s.head}><Logo /><HeadActions ctx={ctx} /></header>;
 
 function SlotRow({ slot, open, onToggle, onDose, busy }: { slot: Slot; open: boolean; onToggle: () => void; onDose: (medId: string, time: string, taken: boolean) => void; busy: string | null }) {
   const sub = slot.state === "done" ? `กินครบแล้ว ${clockOf(slot.doneAt!)}`
@@ -610,6 +610,15 @@ function HomeScreen({ ctx }: { ctx: Ctx }) {
   const refill = h.refill ? <RefillLine key="refill" r={h.refill} onBook={() => ctx.push({ n: "appts", book: "รับยาต่อเนื่อง" })} /> : null;
   const medsBlock = layout === "pack" ? <PackMeds key="meds" m={{ ...look, busy: busy ?? (allBusy ? "all" : null) }} /> : layout === "big" ? <BigMeds key="meds" m={{ ...look, busy: busy ?? (allBusy ? "all" : null) }} />
     : <MedsCard key="meds" ctx={ctx} slots={slots} taken={taken} total={total} onSlots={(m) => setSlots(m.slots)} />;
+  const sky = layout === "sky";
+  const skyMini = (id: "lab" | "appt") => id === "lab"
+    ? <button key="lab" type="button" className={s.skyMini} onClick={() => ctx.push({ n: "lab", id: h.lab!.id })}><span>ผลแล็บ</span><b>{thShortDate(h.lab!.date, today)}</b>{h.lab!.watch ? <Level level={h.lab!.watchLevel ?? "high"} label={`ต้องดู ${h.lab!.watch}`} /> : h.lab!.isNew ? <span style={{ color: "var(--lk)", fontWeight: 600 }}>ผลใหม่</span> : <span>ผลตรวจเลือด</span>}</button>
+    : <button key="appt" type="button" className={s.skyMini} onClick={() => ctx.push({ n: "appts" })}><span>นัดครั้งต่อไป</span><b>{WD[weekdayOf(h.appt!.date)]} {thShortDate(h.appt!.date, today)}</b><span>{h.appt!.time.split("–")[0]} {h.appt!.purpose}</span></button>;
+  const skyVital = (kind: "bp" | "sugar") => {
+    const v = kind === "bp" ? h.bp : h.sugar;
+    return <SkyVital key={kind} kind={kind} title={<>{kind === "bp" ? "ความดัน" : "น้ำตาล"}{v ? <> {clockOf(v.at)}</> : null}</>} value={v ? (kind === "bp" ? `${v.sys}/${v.dia}` : v.glucose) : "–"}
+      status={v ? <Level level={v.level} label={v.label} /> : <span className={s.muted}>กดเพื่อบันทึก</span>} line={h.week?.[kind]} onClick={() => ctx.push({ n: "vitals", kind })} />;
+  };
   const daysTo = (d: string) => Math.round((Date.parse(d) - Date.parse(today)) / 86400_000);
   const inDays = (d: string) => { const n = daysTo(d); return n <= 0 ? "วันนี้" : `${n} วัน`; };
   const blocks: ReactNode[] = [];
@@ -626,8 +635,11 @@ function HomeScreen({ ctx }: { ctx: Ctx }) {
   }
   else for (let i = 0; i < cards.length; i++) {
     const c = cards[i];
-    if (c.id === "meds") blocks.push(medsBlock, refill);
-    else if (c.id === "vaccine" && h.vaccine) {
+    if (c.id === "meds") blocks.push(sky ? null : medsBlock, refill);
+    else if (sky && c.id === "vaccine" && h.vaccine) {
+      const days = daysTo(h.vaccine.due);
+      blocks.push(<button key="vac" type="button" className={s.skyVax} onClick={() => ctx.push({ n: "vaccines" })}><span><b>{"วัคซีน\u200b"}{h.vaccine.name} เข็ม {h.vaccine.doseNo}</b>{WD[weekdayOf(h.vaccine.due)]} {thShortDate(h.vaccine.due, today)}</span><b>{days <= 0 ? "วันนี้" : `อีก ${days} วัน`}</b></button>);
+    } else if (c.id === "vaccine" && h.vaccine) {
       const days = Math.round((Date.parse(h.vaccine.due) - Date.parse(today)) / 86400_000);
       blocks.push(
         <button key="vac" type="button" className={s.linkRow} onClick={() => ctx.push({ n: "vaccines" })} style={{ border: 0, width: "calc(100% - 32px)", textAlign: "left", cursor: "pointer", fontFamily: "inherit", fontSize: 17 }}>
@@ -639,12 +651,12 @@ function HomeScreen({ ctx }: { ctx: Ctx }) {
     } else if (c.id === "lab" || c.id === "appt") {
       const next = cards[i + 1];
       const pair = next && (next.id === "lab" || next.id === "appt") && next.id !== c.id;
-      blocks.push(<div key={c.id + "-row"} className={s.stats}>{mini(c.id)}{pair ? mini(next.id as "lab" | "appt") : null}</div>);
+      blocks.push(<div key={c.id + "-row"} className={s.stats}>{(sky ? skyMini : mini)(c.id)}{pair ? (sky ? skyMini : mini)(next.id as "lab" | "appt") : null}</div>);
       if (pair) i++;
     } else if (c.id === "bp" || c.id === "sugar") {
       const next = cards[i + 1];
       const pair = next && (next.id === "bp" || next.id === "sugar") && next.id !== c.id;
-      blocks.push(
+      blocks.push(sky ? <section key={c.id} className={s.skyVitals}>{skyVital(c.id)}{pair ? skyVital(next.id as "bp" | "sugar") : null}</section> :
         <div key={c.id} className={s.stats}>
           <StatCard kind={c.id} v={c.id === "bp" ? h.bp : h.sugar} onClick={() => ctx.push({ n: "vitals", kind: c.id as "bp" | "sugar" })} />
           {pair ? <StatCard kind={next.id as "bp" | "sugar"} v={next.id === "bp" ? h.bp : h.sugar} onClick={() => ctx.push({ n: "vitals", kind: next.id as "bp" | "sugar" })} /> : null}
@@ -668,6 +680,16 @@ function HomeScreen({ ctx }: { ctx: Ctx }) {
       );
     }
   }
+  if (sky) return (
+    <>
+      <SkyMeds m={{ ...look, busy: busy ?? (allBusy ? "all" : null) }} showMeds={cards.some((c) => c.id === "meds")}
+        head={<><header className={s.skyHead}><img src="/health/logo-mark.png" alt="HappiWell Clinic" /><b>สมุดสุขภาพ</b><HeadActions ctx={ctx} /></header>
+          {multi ? <div className={s.skyFam}>{h.people.map((x) => <button key={x.subject} type="button" aria-pressed={x.subject === ctx.subject} className={x.subject === ctx.subject ? s.skyFamOn : ""} onClick={() => ctx.setSheet("switch")}>{firstName(x.name)}</button>)}</div> : null}</>}
+        title={<div>{WD_FULL[weekdayOf(today)]} {thLongDate(today)}</div>} />
+      {blocks}
+      <div style={{ height: 12 }} />
+    </>
+  );
   return (
     <>
       <HomeHead ctx={ctx} />

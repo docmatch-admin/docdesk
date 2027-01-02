@@ -1,6 +1,6 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { requireAppointmentStaff } from "@/lib/auth";
-import { saveLook } from "@/lib/drug-looks";
+import { syncDrugMaster } from "@/lib/drug-master";
 import { draftDrugLabel, LabelError, labelSheet, logLabelPrint, saveDrugLabel } from "@/lib/drug-label-store";
 
 export const runtime = "nodejs";
@@ -19,6 +19,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ hn: stri
   const ids = u.searchParams.get("ids");
   try {
     const sheet = await labelSheet(hn, vn ? { vn } : { ids: (ids ?? "").split(",").filter(Boolean) });
+    // ตามข้อมูลยาล่าสุดจากระบบยาหลังตอบ (ไม่ทำให้เปิดช้า)
+    after(() => syncDrugMaster(60_000).then(() => undefined, (e) => console.error("drug master sync failed", e instanceof Error ? e.message : e)));
     return NextResponse.json(sheet, { headers: { "Cache-Control": "no-store" } });
   } catch (e) { return fail(e); }
 }
@@ -35,10 +37,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ hn: str
     if (b.action === "save") {
       const fields = (b.fields && typeof b.fields === "object" ? b.fields : {}) as Record<string, unknown>;
       return NextResponse.json({ info: await saveDrugLabel(user.id, b.icode, fields, b.confirm === true) });
-    }
-    if (b.action === "look") {
-      if (typeof b.icode !== "string" || !/^[\w-]{1,20}$/.test(b.icode)) return NextResponse.json({ error: "ไม่พบยานี้" }, { status: 400 });
-      return NextResponse.json({ look: await saveLook(b.icode, b.day, b.look ?? null, user.id) });
     }
     if (b.action === "printed") {
       await logLabelPrint(user.id, hn, b);

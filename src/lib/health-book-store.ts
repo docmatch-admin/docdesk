@@ -140,8 +140,9 @@ async function personFor(userId: string, subject: unknown): Promise<Person> {
 // ---------------------------------------------------------------------------
 // ค่าที่คนไข้ตั้ง + เกณฑ์
 // ---------------------------------------------------------------------------
-export interface Prefs { activeSubject: string | null; homeCards: { id: string; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean; lang: "th" | "en"; /** รูปแบบหน้าแรก: เดิม · แผงยา · ตัวใหญ่ */ layout: HomeLayout }
-export type HomeLayout = "classic" | "pack" | "big";
+export interface Prefs { activeSubject: string | null; homeCards: { id: string; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean; lang: "th" | "en"; /** รูปแบบหน้าแรก: เดิม · แผงยา · ตัวใหญ่ · ท้องฟ้าวันนี้ */ layout: HomeLayout }
+export type HomeLayout = "classic" | "sky" | "pack" | "big";
+export const HOME_LAYOUTS: HomeLayout[] = ["classic", "sky", "pack", "big"];
 /** ภาษาของสมุด = ภาษาที่ตั้งไว้ในแชท (contacts.language) ตัวเดียวกับข้อความนัด/ผลแล็บ · ไทยหรือยังไม่ตั้ง = ไทย ภาษาอื่น = อังกฤษ */
 async function contactLang(userId: string): Promise<"th" | "en"> {
   const { data } = await supabaseAdmin().from("contacts").select("language").eq("external_id", userId);
@@ -161,7 +162,7 @@ async function prefsOf(userId: string): Promise<Prefs> {
     theme: r?.theme === "light" || r?.theme === "dark" ? r.theme : "system",
     reminders: r?.reminders ?? true,
     lang,
-    layout: r?.layout === "pack" || r?.layout === "big" ? r.layout : "classic",
+    layout: HOME_LAYOUTS.find((x) => x === r?.layout) ?? "classic",
   };
 }
 
@@ -170,7 +171,7 @@ export async function updatePrefs(userId: string, p: Record<string, unknown>) {
   if (p.homeCards !== undefined) row.home_cards = normalizeHomeCards(p.homeCards);
   if (p.textSize === "normal" || p.textSize === "large") row.text_size = p.textSize;
   if (p.theme === "system" || p.theme === "light" || p.theme === "dark") row.theme = p.theme;
-  if (p.layout === "classic" || p.layout === "pack" || p.layout === "big") row.layout = p.layout;
+  if (HOME_LAYOUTS.some((x) => x === p.layout)) row.layout = p.layout;
   if (typeof p.reminders === "boolean") row.reminders = p.reminders;
   if (p.activeSubject !== undefined) row.active_subject = (await personFor(userId, p.activeSubject)).subject;
   const { error } = await supabaseAdmin().from("hb_prefs").upsert(row, { onConflict: "line_user_id" });
@@ -303,7 +304,7 @@ export async function homeData(userId: string, subject?: unknown, now = Date.now
   const nextAppt = appts.find((a) => (want.hn ? a.hn === want.hn : true) || (!a.hn && want.self)) ?? null;
   const plain = daySlots(meds, logs, day, clock);
   // ที่เหลือดึงพร้อมกันทีเดียว (เดิมรอทีละอย่าง)
-  const [vaccines, points, body, trends, watch, refill, remindOn, slots] = await Promise.all([
+  const [vaccines, points, body, trends, watch, refill, remindOn, slots, week] = await Promise.all([
     withSeries(((vax ?? []) as Parameters<typeof viewVax>[0][]).map(viewVax), want.hn),
     pointsBalance(want.subject, now).catch(() => null),
     bodyOf(want.subject, want.hn),
@@ -312,9 +313,10 @@ export async function homeData(userId: string, subject?: unknown, now = Date.now
     want.hn ? patientRefill(want, meds, nextAppt?.date ?? null, want.self ? convIds : [], day, now).catch(() => null) : Promise.resolve(null),
     remindersEnabled().catch(() => false),
     withFaces(plain, meds),
+    prefs.layout === "sky" ? weekLines(want.subject, t, now).catch(() => null) : Promise.resolve(null),
   ]);
   return {
-    points, refill, remindOn,
+    points, refill, remindOn, week,
     people, prefs, active: want, isNew: false, today: day, clock, body, trends,
     slots, takenCount: slots.reduce((n, s) => n + s.items.filter((i) => i.taken).length, 0), doseCount: slots.reduce((n, s) => n + s.items.length, 0),
     hasMeds: (everMeds ?? 0) > 0,
@@ -324,6 +326,15 @@ export async function homeData(userId: string, subject?: unknown, now = Date.now
     lab: lastLab && watch ? { id: lastLab.id, date: (lastLab.notified_at ?? lastLab.order_datetime ?? "").slice(0, 10), isNew: !lastLab.first_viewed_at, watch: watch.n, watchLevel: watch.worst } : null,
     appt: nextAppt ? { date: nextAppt.date, time: nextAppt.time, purpose: nextAppt.purpose } : null,
   };
+}
+
+/** เส้นเล็ก 7 วันของหน้าแรกแบบท้องฟ้า: ความดันตัวบน / น้ำตาล + ช่วงปกติ */
+export interface WeekLine { values: number[]; band: [number, number] }
+async function weekLines(subject: string, t: Thresholds, now: number): Promise<{ bp: WeekLine; sugar: WeekLine }> {
+  const { data } = await supabaseAdmin().from("hb_vitals").select("kind, sys, glucose").eq("subject", subject).gte("measured_at", new Date(now - 7 * 86400_000).toISOString()).order("measured_at", { ascending: false }).limit(60);
+  const rows = (data ?? []) as { kind: string; sys: number | null; glucose: number | null }[];
+  const pick = (k: "bp" | "sugar") => rows.flatMap((r) => { const v = r.kind === k ? (k === "bp" ? r.sys : r.glucose) : null; return v == null ? [] : [Number(v)]; }).slice(0, 14).reverse();
+  return { bp: { values: pick("bp"), band: [t.bpHome.lowSys, t.bpHome.highSys] }, sugar: { values: pick("sugar"), band: [t.sugar.low, t.sugar.beforeMax] } };
 }
 
 /** ยาใกล้หมดที่จะเตือนบนหน้าแรก: มีนัดหรือคำขอนัดก่อนยาหมดอยู่แล้ว = ไม่ขึ้น */
