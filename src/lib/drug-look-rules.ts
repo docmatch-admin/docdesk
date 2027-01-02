@@ -1,0 +1,31 @@
+/** รูปและสีของเม็ดยาจริง (เทสต์ scripts/drug-looks.test.mjs) · ไม่มีข้อมูล = สีกลาง ไม่เดาสี */
+export type LookShape = "round" | "oval" | "oblong" | "capsule";
+export const LOOK_SHAPES: { key: LookShape; label: string }[] = [
+  { key: "round", label: "เม็ดกลม" }, { key: "oval", label: "เม็ดรี" }, { key: "oblong", label: "เม็ดยาว" }, { key: "capsule", label: "แคปซูล" },
+];
+export const LOOK_COLORS = {
+  white: ["ขาว", "#ffffff"], cream: ["ครีม", "#f6e7c1"], yellow: ["เหลือง", "#ffd23f"], orange: ["ส้ม", "#f58a2c"], pink: ["ชมพู", "#f7a3bb"], red: ["แดง", "#d9363e"],
+  brown: ["น้ำตาล", "#8a5a3b"], green: ["เขียว", "#5bb974"], blue: ["ฟ้า", "#6aa9f0"], purple: ["ม่วง", "#a98be0"], gray: ["เทา", "#aab0bd"], black: ["ดำ", "#33363f"],
+} as const;
+export type LookColor = keyof typeof LOOK_COLORS;
+export interface DrugLook { shape: LookShape; c1: LookColor; c2: LookColor | null }
+
+const isColor = (v: unknown): v is LookColor => typeof v === "string" && Object.hasOwn(LOOK_COLORS, v);
+/** ตรวจค่าที่ส่งมา · สีที่ 2 ใช้เฉพาะแคปซูล และไม่เก็บถ้าเหมือนสีแรก */
+export function parseLook(v: unknown): DrugLook | null {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const shape = LOOK_SHAPES.find((s) => s.key === o.shape)?.key;
+  if (!shape || !isColor(o.c1)) return null;
+  return { shape, c1: o.c1, c2: shape === "capsule" && isColor(o.c2) && o.c2 !== o.c1 ? o.c2 : null };
+}
+/** "เม็ดกลม สีเหลือง" · "แคปซูล สีแดง-ชมพู" */
+export const lookText = (l: DrugLook) => `${LOOK_SHAPES.find((s) => s.key === l.shape)!.label} สี${LOOK_COLORS[l.c1][0]}${l.c2 ? `-${LOOK_COLORS[l.c2][0]}` : ""}`;
+
+export interface LookRow { icode: string; from_date: string; shape: string; color1: string; color2: string | null }
+/** หน้าตาที่ใช้ ณ วันที่จ่าย: แถวล่าสุดที่ไม่เกินวันนั้น · ยังไม่มี = null */
+export function lookOn(rows: LookRow[], icode: string, day: string): DrugLook | null {
+  const r = rows.filter((x) => x.icode === icode && x.from_date <= day).sort((a, b) => b.from_date.localeCompare(a.from_date))[0];
+  return r ? parseLook({ shape: r.shape, c1: r.color1, c2: r.color2 }) : null;
+}
+/** หน่วยจาก iService บอกว่าเป็นแคปซูล */
+export const isCapsuleUnit = (unit: string | null | undefined) => /^\s*(CAP|CAPS|CAPSULES?|แคปซูล)\.?\s*$/i.test(unit ?? "");

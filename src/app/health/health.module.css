@@ -310,6 +310,8 @@
 .packList span { flex: 1; min-width: 0; }
 .packList b { display: block; font-size: 17px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .packList small { font-size: 15px; color: var(--m); }
+.packList .face, .bigRow .face { display: block; }
+.face { font-weight: 500; }
 .packList em { font-style: normal; font-size: 15px; font-weight: 600; color: var(--lk); white-space: nowrap; }
 .pack .btn { border-radius: 20px; height: 54px; }
 .pack .btn:disabled { opacity: 1; background: var(--pkDone); color: var(--lk); }
@@ -323,6 +325,7 @@
 .bigMeds .muted { color: inherit; font-size: 18px; }
 .bigMeds h2 { margin: 0 0 10px; font-size: 42px; line-height: 1.22; font-weight: 700; letter-spacing: -.5px; }
 .bigRow { width: 100%; min-height: 76px; padding: 8px 0; border: 0; border-top: 2px solid var(--bInk); background: none; color: inherit; display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer; }
+.bigRow > svg { flex: none; }
 .bigRow span { flex: 1; min-width: 0; }
 .bigRow b { display: block; font-size: 21px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
 .bigRow small { font-size: 18px; }

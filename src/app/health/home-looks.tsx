@@ -4,25 +4,15 @@ import { useEffect, useState, type ReactNode } from "react";
 import s from "./health.module.css";
 import { Btn, Icon } from "./ui";
 import { mealText, slotLabel } from "@/lib/health-book-rules";
-import { groupPeriods, pillShape, PERIODS, type Period, type PillShape } from "@/lib/home-looks-rules";
+import { Pill } from "@/components/pill";
+import { lookText, type DrugLook } from "@/lib/drug-look-rules";
+import { doseWords, groupPeriods, pillAmount, pillShape, PERIODS, type Period } from "@/lib/home-looks-rules";
 
 /** รูปแบบหน้าแรกที่เลือกได้ นอกจากแบบมาตรฐาน: แผงยา (pack) และ ตัวใหญ่ (big) */
 export type HomeLayout = "classic" | "pack" | "big";
-interface DoseItem { medId: string; name: string; dose: string | null; taken: boolean; takenAt: string | null }
+interface DoseItem { medId: string; name: string; dose: string | null; taken: boolean; takenAt: string | null; look?: DrugLook | null; capsule?: boolean }
 export interface LookSlot { time: string; label: string; meal: "before" | "after" | null; items: DoseItem[]; state: "done" | "now" | "next"; doneAt: string | null }
 export interface LookMeds { slots: LookSlot[]; taken: number; total: number; busy: string | null; dose: (medId: string, time: string, taken: boolean) => void; takeAll: (items: { medId: string; time: string }[]) => void; openMeds: () => void; addMed: () => void }
-
-/** รูปตามชนิดยา สีกลาง ๆ ไม่ใช่สีของยาจริง */
-function Pill({ k, size }: { k: PillShape; size: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 52 52" aria-hidden="true">
-      {k === "tablet" ? <><ellipse cx="26" cy="29" rx="21" ry="14" style={{ fill: "var(--pillSh)" }} /><ellipse cx="26" cy="25" rx="21" ry="14" style={{ fill: "var(--pill)" }} /><path d="M26 13v24" style={{ stroke: "var(--pillSh)" }} strokeWidth="2" /></>
-        : k === "capsule" ? <g transform="rotate(-35 26 26)"><rect x="4" y="15" width="44" height="22" rx="11" style={{ fill: "var(--well)" }} /><path d="M26 15h11a11 11 0 010 22H26z" style={{ fill: "var(--pill)" }} /></g>
-          : k === "drop" ? <><path d="M26 5C34 16 40 23 40 31a14 14 0 01-28 0C12 23 18 16 26 5z" style={{ fill: "var(--happi)" }} /><path d="M19 31a7 7 0 006 7" fill="none" stroke="#fff" strokeOpacity=".75" strokeWidth="3.5" strokeLinecap="round" /></>
-            : <><rect x="18" y="5" width="16" height="9" rx="2.5" style={{ fill: "var(--happi)" }} /><path d="M19 14h14l4 7v21a4 4 0 01-4 4H19a4 4 0 01-4-4V21z" style={{ fill: "var(--pill)" }} /><rect x="15" y="25" width="22" height="12" style={{ fill: "var(--pillSh)" }} /></>}
-    </svg>
-  );
-}
 
 const nowPeriod = (slots: LookSlot[]): Period => { const n = slots.find((x) => x.state === "now") ?? slots.at(-1); return (n ? slotLabel(n.time).slice(2) : "เช้า") as Period; };
 /** ช่วงที่เลือก: ตามมื้อปัจจุบัน จนกว่าจะแตะเอง */
@@ -32,7 +22,9 @@ function usePeriod(slots: LookSlot[]) {
   useEffect(() => { setSel(now); }, [now]);
   return [sel, setSel] as const;
 }
-const doseLine = (d: { dose: string | null; meal: LookSlot["meal"] }) => [d.dose, mealText(d.meal)].filter(Boolean).join(" ");
+const doseLine = (d: { dose: string | null; meal: LookSlot["meal"] }) => [doseWords(d.dose), mealText(d.meal)].filter(Boolean).join(" ");
+/** หน้าตายาจริงที่คลินิกตั้งไว้: "เม็ดกลม สีเหลือง" */
+const Face = ({ look }: { look?: DrugLook | null }) => (look ? <small className={s.face}>{lookText(look)}</small> : null);
 
 function Empty({ m }: { m: LookMeds }) {
   return <><div className={`${s.sm} ${s.muted}`} style={{ margin: "6px 0 12px" }}>วันนี้ไม่มียาที่ต้องกิน</div><Btn sec onClick={m.addMed}><Icon n="plus" size={18} color="var(--lk)" w={2.4} />เพิ่มยาเอง</Btn></>;
@@ -59,7 +51,7 @@ export function PackMeds({ m }: { m: LookMeds }) {
                   {by[p].map((x) => (
                     <button key={x.medId + x.time} type="button" className={`${s.cell} ${x.taken ? s.cellDone : ""}`} style={{ width: size, height: size }} aria-pressed={x.taken} aria-label={`${x.name} ${x.time}`} disabled={m.busy === x.medId}
                       onClick={() => { setSel(p); m.dose(x.medId, x.time, !x.taken); }}>
-                      {x.taken ? <Icon n="check" size={size * 0.45} color="var(--lk)" w={3.2} /> : <Pill k={pillShape(x.name, x.dose)} size={size * 0.78} />}
+                      {x.taken ? <Icon n="check" size={size * 0.45} color="var(--lk)" w={3.2} /> : <Pill kind={pillShape(x.name, x.dose, x.capsule)} look={x.look} amount={pillAmount(x.dose)} size={size * 0.78} />}
                     </button>
                   ))}
                 </div>
@@ -71,8 +63,8 @@ export function PackMeds({ m }: { m: LookMeds }) {
               <div className={s.packList}>
                 {list.map((x) => (
                   <div key={x.medId + x.time}>
-                    <Pill k={pillShape(x.name, x.dose)} size={30} />
-                    <span><b>{x.name}</b><small>{doseLine(x)}</small></span>
+                    <Pill kind={pillShape(x.name, x.dose, x.capsule)} look={x.look} amount={pillAmount(x.dose)} size={30} />
+                    <span><b>{x.name}</b><small>{doseLine(x)}</small><Face look={x.look} /></span>
                     {x.taken ? <em>กินแล้ว</em> : null}
                   </div>
                 ))}
@@ -91,13 +83,16 @@ export function BigMeds({ m }: { m: LookMeds }) {
   const by = groupPeriods(m.slots);
   const [sel, setSel] = usePeriod(m.slots);
   const list = by[sel], left = list.filter((x) => !x.taken);
+  // มียาที่ตั้งรูปไว้ = แสดงรูปทุกแถว ชื่อยาจึงตรงแนวเดียวกัน
+  const faces = list.some((x) => x.look);
   if (!m.total) return <section className={s.bigMeds}><h2>ยาวันนี้</h2><Empty m={m} /></section>;
   return (
     <section className={s.bigMeds}>
       <h2>{`ยา${sel}`}<br />{!list.length ? "ไม่มียา" : left.length ? `${left.length} รายการ` : "ครบแล้ว"}</h2>
       {list.map((x) => (
         <button key={x.medId + x.time} type="button" className={s.bigRow} aria-pressed={x.taken} disabled={m.busy === x.medId} onClick={() => m.dose(x.medId, x.time, !x.taken)}>
-          <span><b>{x.name}</b><small>{doseLine(x)}</small></span>
+          {faces ? <Pill kind={pillShape(x.name, x.dose, x.capsule)} look={x.look} amount={pillAmount(x.dose)} size={44} /> : null}
+          <span><b>{x.name}</b><small>{doseLine(x)}</small><Face look={x.look} /></span>
           <i className={x.taken ? s.bigTick : ""}>{x.taken ? <Icon n="check" size={26} color="var(--bBg)" w={3.6} /> : null}</i>
         </button>
       ))}

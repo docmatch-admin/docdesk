@@ -13,6 +13,9 @@ const WORDS: Record<string, string> = {
   "วัดเอง": "Measured at home", "วันนั้นกินยาครบ": "All medicines taken that day", "วันนี้กินยาครบ": "All medicines taken today", "วันนั้นกินยา": "Medicines taken that day", "วันนี้กินยาแล้ว": "Medicines taken today",
   "ค่าก่อนหน้า": "Previous reading", "ค่าถัดไป": "Next reading", "สัปดาห์": "Week of",
   "วัด": "Readings", "ดูไฟล์ผล": "Open result file",
+  // รูปยา
+  "ครึ่งเม็ด": "Half a tablet",
+  "เม็ดกลม": "Round tablet", "เม็ดรี": "Oval tablet", "เม็ดยาว": "Oblong tablet",
   // ยาใกล้หมด
   "เหลือ": "Left", "หมดแล้ว": "Ran out", "และอีก": "and", "กินแล้วทั้ง": "Mark all as taken", "เปิดสวิตช์ไว้ได้ จะเริ่มส่งเมื่อคลินิกเปิด": "You can leave yours on; they will start once the clinic does.",
   "ยาใกล้หมด": "Medicine running low", "ยาหมดแล้ว": "Medicine has run out", "นัดรับยา": "Book a refill", "รับยาต่อเนื่อง": "Medicine refill", "หมดวันนี้": "Last day today",
@@ -174,7 +177,9 @@ const PHRASES = DICT.filter(([k]) => k.length >= 4).sort((a, b) => b[0].length -
 const THAI = /[ก-๙]/;
 const WD_EN: Record<string, string> = { "อา.": "Sun", "จ.": "Mon", "อ.": "Tue", "พ.": "Wed", "พฤ.": "Thu", "ศ.": "Fri", "ส.": "Sat" };
 /** รูปประโยคที่คำสลับลำดับหรือรวมกับตัวเลขในข้อความเดียว */
+const LOOK_EN: Record<string, string> = { "ขาว": "white", "ครีม": "cream", "เหลือง": "yellow", "ส้ม": "orange", "ชมพู": "pink", "แดง": "red", "น้ำตาล": "brown", "เขียว": "green", "ฟ้า": "blue", "ม่วง": "purple", "เทา": "gray", "ดำ": "black" };
 const PATTERNS: [RegExp, (...m: string[]) => string][] = [
+  [/^(เม็ดกลม|เม็ดรี|เม็ดยาว|แคปซูล) สี([ก-๙]+)(?:-([ก-๙]+))?$/, (_m, k, a, b) => `${k === "แคปซูล" ? "Capsule" : WORDS[k]}, ${LOOK_EN[a] ?? a}${b ? `/${LOOK_EN[b] ?? b}` : ""}`],
   [/ และอีก (\d+) รายการ$/, (_m, n) => ` and ${n} more`],
   [/^1 รายการ$/, () => "1 item"],
   [/^เหลือ (\d+) วัน$/, (_m, n) => `${n} day${n === "1" ? "" : "s"} left`],

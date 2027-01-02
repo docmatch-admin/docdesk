@@ -22,6 +22,7 @@ import {
   bmiFrom, bpLevel, checkBp, checkSugar, daySlots, medActiveOn, medDueOn, isDate, isTime, levelLabel, mealText, mergeThresholds, normalizeDrugName, normalizeHomeCards, parseSubject,
   heightFromBmi, parseHeight, shortHn, subjectOfHn, subjectOfPerson, sugarLevel, type LogLite, type MedLite, type Thresholds, type VitalLevel,
 } from "./health-book-rules";
+import { facesOf } from "./drug-looks";
 import { remindersEnabled } from "./med-reminders";
 import { refillOf, type RefillMed } from "./refill-rules";
 import { parseRange, summarize, weekly, type ChartPoint } from "./vitals-chart";
@@ -197,8 +198,8 @@ const viewVital = (v: VitalRow, t: Thresholds): VitalView => {
   return { id: v.id, kind: v.kind, sys: v.sys, dia: v.dia, pulse: v.pulse, glucose: v.glucose, meal: v.meal, at: v.measured_at, source: v.source, level, label: levelLabel(v.kind, level), mine: v.source === "self" };
 };
 
-const MED_COLS = "id, name, dose, times, meal, start_date, end_date, source, remind, active, method, note, prn, alt_day";
-type MedRow = MedLite & { source: "clinic" | "self"; remind: boolean; method: string | null; note: string | null };
+const MED_COLS = "id, name, dose, times, meal, start_date, end_date, source, remind, active, method, note, prn, alt_day, icode, vn";
+type MedRow = MedLite & { icode?: string | null; vn?: string | null; source: "clinic" | "self"; remind: boolean; method: string | null; note: string | null };
 
 async function todayMeds(subject: string, day: string) {
   const db = supabaseAdmin();
@@ -207,6 +208,13 @@ async function todayMeds(subject: string, day: string) {
   const ids = meds.map((m) => m.id);
   const { data: logs } = ids.length ? await db.from("hb_med_logs").select("med_id, slot, taken_at").in("med_id", ids).eq("day", day) : { data: [] };
   return { meds, logs: (logs ?? []) as LogLite[] };
+}
+
+/** ใส่รูปยา (สีจริงที่ตั้งไว้ / เป็นแคปซูล) ให้ยาแต่ละตัวในมื้อ · อ่านไม่ได้ = ใช้รูปกลาง */
+async function withFaces(slots: ReturnType<typeof daySlots>, meds: MedRow[]) {
+  const due = new Set(slots.flatMap((x) => x.items.map((i) => i.medId)));
+  const faces = await facesOf(meds.filter((m) => due.has(m.id))).catch(() => null);
+  return faces?.size ? slots.map((x) => ({ ...x, items: x.items.map((i) => ({ ...i, ...faces.get(i.medId) })) })) : slots;
 }
 
 export interface VaccineView { id: string; name: string; doseNo: number; doseTotal: number | null; givenOn: string; nextDue: string | null; place: string | null; source: "clinic" | "self"; fromAppt?: boolean }
@@ -293,9 +301,9 @@ export async function homeData(userId: string, subject?: unknown, now = Date.now
   const lastLab = ((lab ?? []) as { id: string; order_datetime: string | null; notified_at: string | null; first_viewed_at: string | null }[])[0];
   // นัดของคนที่กำลังดู: HN ตรงกัน หรือนัดที่ยังไม่มี HN ที่ส่งถึงแชทของบัญชีนี้ (เฉพาะตอนดูของตัวเอง)
   const nextAppt = appts.find((a) => (want.hn ? a.hn === want.hn : true) || (!a.hn && want.self)) ?? null;
-  const slots = daySlots(meds, logs, day, clock);
+  const plain = daySlots(meds, logs, day, clock);
   // ที่เหลือดึงพร้อมกันทีเดียว (เดิมรอทีละอย่าง)
-  const [vaccines, points, body, trends, watch, refill, remindOn] = await Promise.all([
+  const [vaccines, points, body, trends, watch, refill, remindOn, slots] = await Promise.all([
     withSeries(((vax ?? []) as Parameters<typeof viewVax>[0][]).map(viewVax), want.hn),
     pointsBalance(want.subject, now).catch(() => null),
     bodyOf(want.subject, want.hn),
@@ -303,6 +311,7 @@ export async function homeData(userId: string, subject?: unknown, now = Date.now
     lastLab ? watchCount(lastLab.id) : Promise.resolve(null),
     want.hn ? patientRefill(want, meds, nextAppt?.date ?? null, want.self ? convIds : [], day, now).catch(() => null) : Promise.resolve(null),
     remindersEnabled().catch(() => false),
+    withFaces(plain, meds),
   ]);
   return {
     points, refill, remindOn,
@@ -357,7 +366,7 @@ export async function medsData(userId: string, subject: unknown, now = Date.now(
   const p = await personFor(userId, subject);
   const day = bangkokToday(now), clock = bangkokClock(now);
   const { meds, logs } = await todayMeds(p.subject, day);
-  const slots = daySlots(meds, logs, day, clock);
+  const slots = await withFaces(daySlots(meds, logs, day, clock), meds);
   // ยาใช้เมื่อมีอาการ: ครั้งที่ใช้วันนี้ (เวลา)
   const uses = new Map<string, string[]>();
   for (const l of logs) if (meds.some((m) => m.prn && m.id === l.med_id)) (uses.get(l.med_id) ?? uses.set(l.med_id, []).get(l.med_id)!).push(l.slot);

@@ -1,4 +1,6 @@
 import { supabaseAdmin } from "./supabase/admin";
+import { lookOn, type DrugLook } from "./drug-look-rules";
+import { looksFor } from "./drug-looks";
 import { callModel } from "./ai";
 import { loadAppointmentSettings } from "./appointment-store";
 import { drugExpiries, type DrugExpiry } from "./drug-expiry";
@@ -121,7 +123,7 @@ export async function draftDrugLabel(icode: unknown, timeoutMs = LABEL_DRAFT_TIM
  * stock = วันหมดอายุของล็อตที่จ่ายตาม FEFO จากระบบจัดซื้อยา (ไม่มี = null)
  * status "drafting" = ยาที่ยังไม่มีข้อมูลฉลาก (info = null): หน้าต่างฉลากเรียก POST action "draft" ทีละยาเอง ไม่รอ AI ในนี้
  */
-export interface LabelItem { med: LabelMed; info: DrugLabelInfo | null; status: "ready" | "drafting"; date: string; stock: DrugExpiry | null; relabel?: boolean }
+export interface LabelItem { med: LabelMed; info: DrugLabelInfo | null; status: "ready" | "drafting"; date: string; stock: DrugExpiry | null; relabel?: boolean; /** รูปยาที่ตั้งไว้ ณ วันที่จ่าย */ look?: DrugLook | null }
 export interface LabelSheet { header: Omit<LabelHeader, "date">; lang: LabelLang; items: LabelItem[] }
 
 /**
@@ -146,7 +148,7 @@ export async function labelSheet(rawHn: unknown, opts: { vn?: unknown; ids?: unk
   if (!rows.length) throw new LabelError("ยังไม่มียาที่บันทึกว่าจ่ายจริง จึงพิมพ์ฉลากไม่ได้", 404);
   const vns = [...new Set(rows.map((r) => r.vn).filter(isId))];
   const icodes = [...new Set(rows.map((r) => r.icode))];
-  const [{ data: lines }, { data: visits }, { data: labels }, settings, clinic, lang, stock, { data: edits }] = await Promise.all([
+  const [{ data: lines }, { data: visits }, { data: labels }, settings, clinic, lang, stock, { data: edits }, looks] = await Promise.all([
     vns.length ? db().from("his_visit_drug_cache").select("vn, icode, qty, unit").in("vn", vns).in("icode", icodes) : Promise.resolve({ data: [] }),
     db().from("his_visit_cache").select("vn, patient_name, visit_date").in("hn", vars).order("visit_date", { ascending: false }).limit(20),
     db().from("hb_drug_labels").select(LABEL_COLS).in("icode", icodes),
@@ -156,6 +158,7 @@ export async function labelSheet(rawHn: unknown, opts: { vn?: unknown; ids?: unk
     drugExpiries(icodes),
     // จำนวนที่เจ้าหน้าที่แก้ + ฉลากที่ต้องพิมพ์ใหม่ (ยังไม่ได้รัน migration 101 = error → ใช้จำนวนจาก iService)
     db().from("hb_meds").select("id, qty, unit, relabel").in("id", rows.map((r) => r.id)),
+    looksFor(icodes).catch(() => []),
   ]);
   const editOf = new Map(((edits ?? []) as { id: string; qty: number | string | null; unit: string | null; relabel: boolean | null }[]).map((e) => [e.id, e]));
   const lineOf = new Map(((lines ?? []) as { vn: string; icode: string; qty: number | string | null; unit: string | null }[]).map((l) => [`${l.vn}:${l.icode}`, l]));
@@ -179,6 +182,7 @@ export async function labelSheet(rawHn: unknown, opts: { vn?: unknown; ids?: unk
         status: have.has(r.icode) ? "ready" : "drafting",
         date: (r.vn && dateOf.get(r.vn)) || r.start_date,
         stock: stock.get(r.icode) ?? null,
+        look: lookOn(looks, r.icode, (r.vn && dateOf.get(r.vn)) || r.start_date),
         ...(e?.relabel ? { relabel: true } : {}),
       };
     }),

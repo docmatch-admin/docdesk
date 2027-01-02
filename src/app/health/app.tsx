@@ -7,6 +7,7 @@ import { PointsScreen, type PointsCode, type PointsData } from "./points";
 import { Btn, CHead, Card, Icon, Level, LEVEL_COLOR, Logo, Nav, Seg, Status, Switch, Tile, Top, type NavTab, type Tone } from "./ui";
 import { VitalChart, type VitalChartData } from "./vital-chart";
 import { BigMeds, BigRow, LookPicker, PackMeds, type HomeLayout } from "./home-looks";
+import type { DrugLook } from "@/lib/drug-look-rules";
 import { refillText } from "@/lib/refill-rules";
 import { spreadX, type VitalRange } from "@/lib/vitals-chart";
 import { mealText, normalizeDrugName, shortHn, thLongDate, thMonthYear, thShortDate, SLOT_PRESETS } from "@/lib/health-book-rules";
@@ -19,7 +20,7 @@ type Level = "ok" | "high" | "veryHigh" | "low";
 type LabLevel = "ok" | "high" | "veryHigh" | "low" | "abn";
 interface Person { subject: string; name: string; sub: string; hn: string | null; initial: string; self: boolean; relation: string }
 interface Prefs { activeSubject: string | null; homeCards: { id: "meds" | "lab" | "appt" | "bp" | "sugar" | "vaccine" | "labtrend"; on: boolean }[]; textSize: "normal" | "large"; theme: "system" | "light" | "dark"; reminders: boolean; lang: HealthLang; layout?: HomeLayout }
-interface DoseItem { medId: string; name: string; dose: string | null; taken: boolean; takenAt: string | null }
+interface DoseItem { medId: string; name: string; dose: string | null; taken: boolean; takenAt: string | null; look?: DrugLook | null; capsule?: boolean }
 interface Slot { time: string; label: string; meal: "before" | "after" | null; items: DoseItem[]; state: "done" | "now" | "next"; doneAt: string | null }
 interface Vital { id: string; kind: "bp" | "sugar"; sys: number | null; dia: number | null; pulse: number | null; glucose: number | null; meal: "before" | "after" | null; at: string; source: string; level: Level; label: string; mine: boolean }
 interface Home {

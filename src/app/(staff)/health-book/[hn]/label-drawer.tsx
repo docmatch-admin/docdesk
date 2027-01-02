@@ -8,6 +8,9 @@ import {
   LABEL_LIMITS, labelMissing, labelView, normalizeExp, validExp,
   type DrugLabelInfo, type LabelLang, type LabelTextField, type LabelView,
 } from "@/lib/drug-label-rules";
+import { Pill } from "@/components/pill";
+import { isCapsuleUnit, LOOK_COLORS, LOOK_SHAPES, lookText, type DrugLook, type LookColor } from "@/lib/drug-look-rules";
+import { pillShape } from "@/lib/home-looks-rules";
 import type { LabelSheet } from "@/lib/drug-label-store";
 
 /** รอ AI ร่างฉลากต่อยาสูงสุด 10 วินาที · เกินหรือไม่สำเร็จ = ช่องว่างให้เจ้าหน้าที่กรอกเอง */
@@ -24,6 +27,28 @@ const pickFields = (i: DrugLabelInfo | null): Fields => ({
   thName: i?.thName ?? "", formTh: i?.formTh ?? "", formEn: i?.formEn ?? "", indTh: i?.indTh ?? "", indEn: i?.indEn ?? "", warnTh: i?.warnTh ?? "", warnEn: i?.warnEn ?? "",
 });
 const sameFields = (a: Fields, b: Fields) => (Object.keys(a) as LabelTextField[]).every((k) => a[k].trim() === b[k].trim());
+
+/** รูปยาในสมุดคนไข้: เทียบกับเม็ดจริงในมือ เลือกรูปและสีแล้วบันทึกเอง · มีผลกับยาที่จ่ายตั้งแต่วันนี้ของ visit */
+function LookPicker({ look, capsule, busy, onSave }: { look: DrugLook | null; capsule: boolean; busy: boolean; onSave: (l: DrugLook | null) => void }) {
+  const [shape, setShape] = useState(look?.shape ?? (capsule ? "capsule" : "round"));
+  useEffect(() => { if (look) setShape(look.shape); }, [look]);
+  const colors = Object.entries(LOOK_COLORS) as [LookColor, readonly [string, string]][];
+  const row = (label: string, on: LookColor | null, pick: (c: LookColor) => void) => (
+    <div className="lk-colors" role="group" aria-label={label}>
+      {colors.map(([k, [name, hex]]) => <button key={k} type="button" title={name} aria-label={name} aria-pressed={on === k} className={on === k ? "on" : ""} style={{ background: hex }} disabled={busy} onClick={() => pick(k)} />)}
+    </div>
+  );
+  return (
+    <div className="lk">
+      <div className="lk-shapes" role="group" aria-label="รูปยา">
+        {LOOK_SHAPES.map((x) => <button key={x.key} type="button" aria-pressed={shape === x.key} className={shape === x.key ? "on" : ""} disabled={busy} onClick={() => { setShape(x.key); if (look) onSave({ shape: x.key, c1: look.c1, c2: look.c2 }); }}>{x.label}</button>)}
+      </div>
+      {row(shape === "capsule" ? "สีด้านซ้าย" : "สี", look?.c1 ?? null, (c) => onSave({ shape, c1: c, c2: look?.c2 ?? null }))}
+      {shape === "capsule" && look && row("สีด้านขวา", look.c2 ?? look.c1, (c) => onSave({ shape, c1: look.c1, c2: c }))}
+      <div className="muted small">{look ? lookText(look) : "ยังไม่ได้ตั้ง คนไข้เห็นเป็นสีกลาง"}</div>
+    </div>
+  );
+}
 
 /** ฉลาก 80 × 50 มม. 1 ดวง (พรีวิวและที่พิมพ์ใช้ตัวเดียวกัน) */
 export function RxLabel({ v }: { v: LabelView }) {
@@ -143,6 +168,14 @@ export function LabelDrawer({ hn, source, onClose, onPrinted }: { hn: string; so
       return true;
     } catch { setErr("บันทึกไม่สำเร็จ"); return false; } finally { setBusy(false); }
   }
+  /** รูปยา: บันทึกทันทีที่เลือก · ไม่เกี่ยวกับการพิมพ์ ไม่ตั้งก็พิมพ์ได้ */
+  async function saveLook(ic: string, day: string, look: DrugLook | null) {
+    const apply = (l: DrugLook | null) => setSheet((cur) => (cur ? { ...cur, items: cur.items.map((x) => (x.med.icode === ic && x.date >= day ? { ...x, look: l } : x)) } : cur));
+    const before = sheet;
+    apply(look); setErr(null);
+    const r = await fetch(`/api/health-book/staff/${encodeURIComponent(hn)}/labels`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "look", icode: ic, day, look }) }).catch(() => null);
+    if (!r?.ok) { setSheet(before); setErr("บันทึกรูปยาไม่สำเร็จ ลองใหม่อีกครั้ง"); }
+  }
   async function confirmAndNext(ic: string) {
     if (!(await save(ic, true))) return;
     const next = chosen.find((it) => it.med.icode !== ic && missingOf(it.med.icode!).length)?.med.icode ?? null;
@@ -213,7 +246,7 @@ export function LabelDrawer({ hn, source, onClose, onPrinted }: { hn: string; so
                     <div key={it.med.id} className={`lbl-item ${on && (miss.length || dirty(ic)) ? "need" : ""}`}>
                       <label className="lbl-row">
                         <input type="checkbox" checked={on} onChange={() => setOff((cur) => { const s = new Set(cur); if (s.has(it.med.id)) s.delete(it.med.id); else s.add(it.med.id); return s; })} />
-                        <span className="one" title={it.med.name}>{it.med.name}</span>
+                        <span className="one lk-name" title={it.look ? `${it.med.name} · ${lookText(it.look)}` : it.med.name}><Pill kind={pillShape(it.med.name, it.med.dose, isCapsuleUnit(it.med.unit))} look={it.look} size={26} /><span>{it.med.name}</span></span>
                         <span className={`lab-chip ${chip[0]}`}>{chip[1]}</span>
                       </label>
                       {busyAi ? (
@@ -239,6 +272,9 @@ export function LabelDrawer({ hn, source, onClose, onPrinted }: { hn: string; so
                               onChange={(e) => setExps((cur) => ({ ...cur, [ic]: e.target.value.slice(0, 10) }))} onBlur={(e) => setExps((cur) => ({ ...cur, [ic]: normalizeExp(e.target.value) }))} />
                             {it.stock && exps[ic] === it.stock.expiry && <span className="muted small">จากระบบยา{it.stock.lotNo ? ` · ล็อต ${it.stock.lotNo}` : ""}</span>}
                           </div>
+                          {["tablet", "capsule"].includes(pillShape(it.med.name, it.med.dose, isCapsuleUnit(it.med.unit))) && (
+                            <><span>รูปยาจริง</span><LookPicker look={it.look ?? null} capsule={isCapsuleUnit(it.med.unit)} busy={busy} onSave={(l) => saveLook(ic, it.date, l)} /></>
+                          )}
                           <div className="full">
                             {!info?.confirmed
                               ? <button type="button" className="btn primary small" disabled={busy} onClick={() => confirmAndNext(ic)}>ยืนยันข้อมูลยานี้</button>

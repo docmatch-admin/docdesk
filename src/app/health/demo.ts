@@ -21,7 +21,7 @@ let prefs = { activeSubject: people[0].subject, homeCards: [{ id: "meds", on: tr
 type M = MedLite & { source: "clinic" | "self"; remind: boolean; subject: string; method?: string | null; note?: string | null };
 const meds: M[] = [
   { id: "m1", subject: people[0].subject, name: "METFORMIN 500 MG", dose: "1 เม็ด", times: ["08:00", "12:00", "18:00"], meal: "after", start_date: add(T, -30), end_date: null, active: true, source: "clinic", remind: true },
-  { id: "m2", subject: people[0].subject, name: "AMLODIPINE 5 MG", dose: "1 เม็ด", times: ["12:00"], meal: "after", start_date: add(T, -30), end_date: null, active: true, source: "clinic", remind: true },
+  { id: "m2", subject: people[0].subject, name: "AMLODIPINE 5 MG", dose: "1/2 เม็ด", times: ["12:00"], meal: "after", start_date: add(T, -30), end_date: null, active: true, source: "clinic", remind: true },
   { id: "m3", subject: people[0].subject, name: "วิตามินดี 1,000 IU", dose: "1 เม็ด", times: ["08:00"], meal: "after", start_date: add(T, -30), end_date: null, active: true, source: "self", remind: false },
   { id: "m4", subject: people[0].subject, name: "PARACETAMOL 500 MG", dose: "1 เม็ด", times: [], meal: null, start_date: add(T, -1), end_date: add(T, 5), active: true, source: "clinic", remind: false, prn: true, note: "ห่างกันอย่างน้อย 4–6 ชั่วโมง" },
   { id: "m5", subject: people[0].subject, name: "TOBRADEX EYE DROP", dose: "1-2 หยด", times: ["08:00", "12:00", "18:00", "21:00"], meal: null, start_date: add(T, -1), end_date: add(T, 6), active: true, source: "clinic", remind: true, method: "หยอดตาขวา", note: "เขย่าขวดก่อนใช้" },
@@ -61,7 +61,10 @@ const view = (v: V) => {
   return { id: v.id, kind: v.kind, sys: v.sys, dia: v.dia, pulse: v.pulse, glucose: v.glucose, meal: v.meal, at: v.measured_at, source: v.source, level, label: levelLabel(v.kind, level), mine: true };
 };
 const medsOf = (sub: string) => meds.filter((m) => m.subject === sub && m.active);
-const slotsOf = (sub: string) => daySlots(medsOf(sub), logs.filter((l) => medsOf(sub).some((m) => m.id === l.med_id)), today(), clock());
+// รูปยาที่ตั้งไว้แล้ว (ตัวอย่าง) · m5 ยังไม่ตั้ง
+const FACES: Record<string, unknown> = { m1: { look: { shape: "round", c1: "white", c2: null } }, m2: { look: { shape: "round", c1: "yellow", c2: null } }, m3: { look: { shape: "capsule", c1: "red", c2: "orange" } } };
+const slotsOf = (sub: string) => slotsRaw(sub).map((x) => ({ ...x, items: x.items.map((i) => ({ ...i, ...(FACES[i.medId] as object) })) }));
+const slotsRaw = (sub: string) => daySlots(medsOf(sub), logs.filter((l) => medsOf(sub).some((m) => m.id === l.med_id)), today(), clock());
 const thresholds = DEFAULT_THRESHOLDS;
 const medsData = (sub: string) => ({ remindOn: true, subject: sub, today: today(), clock: clock(), slots: slotsOf(sub), meds: medsOf(sub).map((m) => ({ id: m.id, name: m.name, dose: m.dose, times: m.times, meal: m.meal, startDate: m.start_date, endDate: m.end_date, source: m.source, remind: m.remind, dueToday: !m.prn, method: m.method ?? null, note: m.note ?? null, prn: !!m.prn, altDay: !!m.alt_day, usage: usageText(m), how: usageText({ ...m, times: [] }), usedToday: prnUses[m.id] ?? [], course: m.name.startsWith("AMOXICILLIN"), changeAsked: false })), clinic: clinicOf(sub) });
 // ยาจาก visit ที่ยังไม่อยู่ในสมุด (ตัวอย่าง)
